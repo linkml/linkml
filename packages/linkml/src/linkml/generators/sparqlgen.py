@@ -22,7 +22,7 @@ template = """
 PREFIX {{ pfxn | sparql_prefix }}: <{{ pfx.prefix_reference | sparql_iri }}>
 {% endfor %}
 
-{% for cn, c in schema.classes.items() if not c.mixin and not c.abstract %}
+{% for cn, c in schema_view.all_classes(imports=imports).items() if not c.mixin and not c.abstract %}
 
 ## --
 ## Checks for {{ cn | sparql_name }}
@@ -239,7 +239,13 @@ class SparqlGenerator(Generator):
             limit = f"LIMIT {limit}"
         else:
             limit = ""
-        sparql = template_obj.render(schema_view=self.schemaview, schema=self.schema, limit=limit, extra=extra)
+        sparql = template_obj.render(
+            schema_view=self.schemaview,
+            schema=self.schema,
+            limit=limit,
+            extra=extra,
+            imports=bool(self.mergeimports),
+        )
         self.sparql = sparql
         queries = self.split_sparql(sparql)
         return queries
