@@ -1,0 +1,4 @@
+@prefix : <https://example.org/typeRange/float/> .
+
+[] a :SomeClass ;
+    :value "1.5" .

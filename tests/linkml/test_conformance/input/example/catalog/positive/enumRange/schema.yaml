@@ -1,0 +1,23 @@
+id: https://example.org/enumRange/
+name: enumRange
+title: Enum range
+description: A slot with an enum range accepts the enum's permissible values only
+
+prefixes:
+  linkml: https://w3id.org/linkml/
+
+imports:
+  - linkml:types
+
+classes:
+  SomeClass:
+    tree_root: true
+    attributes:
+      color:
+        range: Color
+
+enums:
+  Color:
+    permissible_values:
+      red:
+      green:
