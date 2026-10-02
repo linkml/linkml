@@ -206,6 +206,48 @@ You can control enum and permissible value representation directly in your schem
             implements:
               - rdfs:Literal
 
+**Metaclass membership with ``instantiates``** - ``instantiates`` types a schema element
+itself, not the element's data instances. The OWL generator asserts each membership as
+``rdf:type`` on the emitted resource of a schema, class, slot, type, enum or permissible
+value, and declares the instantiated class:
+
+.. code-block:: yaml
+
+    classes:
+      Reviewable:
+        attributes:
+          review: {range: string}
+      Person:
+        instantiates: [ex:Reviewable]
+        annotations: {review: well defined}
+    enums:
+      Status:
+        implements: [owl:NamedIndividual]
+        permissible_values:
+          active:
+            meaning: ex:active
+            instantiates: [vocab:ReviewedTerm]
+
+.. code-block:: turtle
+
+    ex:Person a owl:Class, ex:Reviewable .
+    ex:active a owl:NamedIndividual, ex:Status, vocab:ReviewedTerm .
+    vocab:ReviewedTerm a owl:Class .
+
+A value of ``instantiates`` is a URI of the class or, as for other references, its name. A class
+of the schema or its imports has the IRI it is emitted with, which depends on
+``--use-native-uris``, unless several classes share the ``class_uri`` that the value names.
+
+The membership is not an ``rdfs:subClassOf`` axiom, so instances of an emitted class do not
+inherit it. A resource that is also a class or property is used as an individual here, which
+OWL 2 DL permits (`metamodeling <https://www.w3.org/TR/owl2-syntax/#Metamodeling>`_).
+
+``instantiates`` is ignored with a warning on a permissible value rendered as a literal, on a
+resource in the `OWL 2 reserved vocabulary <https://www.w3.org/TR/owl2-syntax/#IRIs>`_ such as
+``xsd:integer``, and for a value that names no class and is neither a CURIE nor an IRI. See also the `LinkML
+instantiation guide
+<https://linkml.io/linkml/howtos/implements-instantiates-guide.html#instantiates-metamodel-extension>`_.
+
 **Using URIs vs. text for permissible values:**
 
 .. code-block:: yaml
