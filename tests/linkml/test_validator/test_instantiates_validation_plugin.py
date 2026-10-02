@@ -266,6 +266,32 @@ def test_violations_detected():
     assert all(r.severity == Severity.ERROR for r in results)
 
 
+@pytest.mark.parametrize("reference", ["ex:Quantity", "ex:ValueMicroschemaDefinition"])
+def test_violations_detected_if_the_class_is_named_by_uri(reference):
+    """The range of ``instantiates`` is ``uriorcurie``, so its value can be a URI of the class."""
+    schema = (
+        SCHEMA_WITH_VIOLATIONS.replace("prefixes:\n", "default_prefix: ex\nprefixes:\n  ex: https://example.org/\n")
+        .replace("ValueMicroschemaDefinition:\n", "ValueMicroschemaDefinition:\n    class_uri: ex:Quantity\n")
+        .replace("- ValueMicroschemaDefinition", f"- {reference}")
+    )
+    results = _results_from_schema(schema)
+    assert len(results) == len(_results_from_schema(SCHEMA_WITH_VIOLATIONS)) == 2
+    assert all(r.severity == Severity.ERROR for r in results)
+
+
+def test_uri_of_several_classes_is_reported():
+    """A ``class_uri`` that classes share doesn't tell which one is instantiated, so none is applied."""
+    schema = (
+        SCHEMA_WITH_VIOLATIONS.replace("prefixes:\n", "default_prefix: ex\nprefixes:\n  ex: https://example.org/\n")
+        .replace("ValueMicroschemaDefinition:\n", "ValueMicroschemaDefinition:\n    class_uri: ex:Quantity\n")
+        .replace("  BadQuantity:\n", "  Quantity: {}\n\n  BadQuantity:\n")
+        .replace("- ValueMicroschemaDefinition", "- ex:Quantity")
+    )
+    (result,) = _results_from_schema(schema)
+    assert result.severity == Severity.WARN
+    assert "'ex:Quantity' which is the URI of several classes" in result.message
+
+
 def test_compliant_schema_no_results():
     """A fully compliant schema should produce no results."""
     results = _results_from_schema(SCHEMA_COMPLIANT)

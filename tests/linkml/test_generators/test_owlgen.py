@@ -9,6 +9,7 @@ from rdflib.namespace import OWL, RDF, XSD
 
 from linkml import METAMODEL_CONTEXT_URI
 from linkml.generators.owlgen import MetadataProfile, OwlSchemaGenerator
+from linkml.generators.rdfgen import RDFGenerator
 from linkml_runtime.linkml_model import SlotDefinition
 from linkml_runtime.linkml_model.meta import (
     AnonymousClassExpression,
@@ -1301,3 +1302,231 @@ def test_cli_ontology_uri_suffix(kitchen_sink_path, args: list[str], expected_su
     g = Graph()
     g.parse(data=result.output, format="turtle")
     assert _ontology_iris(g) == {URIRef(f"https://w3id.org/linkml/tests/kitchen_sink{expected_suffix}")}
+
+
+_INSTANTIATES_SCHEMA = """
+id: http://example.org/test-schema
+name: instantiates_test
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: http://example.org/test-schema/
+  vocab: http://example.org/vocab/
+default_prefix: ex
+imports:
+  - linkml:types
+enums:
+  Status:
+    implements:
+      - owl:NamedIndividual
+    permissible_values:
+      active:
+        meaning: ex:active
+        instantiates:
+          - vocab:ReviewedTerm
+      retired:
+        meaning: ex:retired
+        instantiates:
+          - vocab:LegacyTerm
+          - vocab:Term
+      draft:
+        meaning: ex:draft
+"""
+
+VOCAB = Namespace("http://example.org/vocab/")
+
+
+def test_permissible_value_instantiates_types_the_value() -> None:
+    """Each ``instantiates`` value of a permissible value becomes an rdf:type of its IRI."""
+    g = Graph()
+    g.parse(data=OwlSchemaGenerator(_INSTANTIATES_SCHEMA, metaclasses=False).serialize(), format="turtle")
+
+    assert (EX.active, RDF.type, VOCAB.ReviewedTerm) in g
+    assert (EX.retired, RDF.type, VOCAB.LegacyTerm) in g
+    assert (EX.retired, RDF.type, VOCAB.Term) in g
+    # the value stays an individual of the enum, which still closes its own class
+    for pv in (EX.active, EX.retired, EX.draft):
+        assert (pv, RDF.type, OWL.NamedIndividual) in g
+        assert (pv, RDF.type, EX.Status) in g
+    one_of = g.value(EX.Status, OWL.oneOf)
+    assert set(Collection(g, one_of)) == {EX.active, EX.retired, EX.draft}
+    # a value without instantiates gets no further type, and the instantiated classes stay open
+    assert set(g.objects(EX.draft, RDF.type)) == {OWL.NamedIndividual, EX.Status}
+    assert g.value(VOCAB.ReviewedTerm, OWL.oneOf) is None
+
+
+def test_permissible_value_instantiates_ignored_on_literal(caplog: pytest.LogCaptureFixture) -> None:
+    """A permissible value rendered as a literal cannot be typed, so instantiates is ignored with a warning."""
+    schema = _INSTANTIATES_SCHEMA.replace("owl:NamedIndividual", "rdfs:Literal")
+    with caplog.at_level(logging.WARNING):
+        g = Graph()
+        g.parse(data=OwlSchemaGenerator(schema, metaclasses=False).serialize(), format="turtle")
+    assert not list(g.triples((None, RDF.type, VOCAB.ReviewedTerm)))
+    assert any("Instantiates on literal active" in rec.message for rec in caplog.records)
+
+
+def test_instantiates_ignored_on_reserved_vocabulary(caplog: pytest.LogCaptureFixture) -> None:
+    """Without type objects a type is emitted as its XSD datatype, which cannot be
+    an OWL 2 DL individual, so its ``instantiates`` is not asserted on that IRI."""
+    schema = """
+id: https://example.org/reserved
+name: reserved
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/
+default_prefix: ex
+types:
+  Count:
+    uri: xsd:integer
+    base: int
+    instantiates: [ex:Metadata]
+"""
+    with caplog.at_level(logging.WARNING):
+        output = OwlSchemaGenerator(schema, type_objects=False, metaclasses=False).serialize()
+    graph = Graph().parse(data=output, format="turtle")
+    assert (XSD.integer, RDF.type, URIRef("https://example.org/Metadata")) not in graph
+    assert "reserved vocabulary" in caplog.text
+
+
+def test_instantiates_ignored_for_an_unknown_name(caplog: pytest.LogCaptureFixture) -> None:
+    """A value that names no class and is neither a CURIE nor an IRI would become a relative IRI, so it is skipped."""
+    schema = (
+        _INSTANTIATES_SCHEMA
+        + """
+classes:
+  Entry:
+    instantiates: [Metadata, vocab:ClassProfile]
+"""
+    )
+    with caplog.at_level(logging.WARNING):
+        g = OwlSchemaGenerator(schema, metaclasses=False).as_graph()
+    assert set(g.objects(EX.Entry, RDF.type)) == {OWL.Class, VOCAB.ClassProfile}
+    assert (
+        "Instantiates 'Metadata' on http://example.org/test-schema/Entry, which is no class, CURIE or IRI, is ignored"
+    ) in caplog.text
+
+
+@pytest.mark.parametrize("use_native_uris", [True, False])
+@pytest.mark.parametrize("reference", ["vocab:Reviewable", "ex:Reviewable", "Reviewable"])
+def test_instantiates_refers_to_the_emitted_metaclass(reference: str, use_native_uris: bool) -> None:
+    """The type is the IRI that the metaclass is emitted with, whichever of its URIs or name refers to it."""
+    schema = (
+        _INSTANTIATES_SCHEMA
+        + f"""
+classes:
+  Reviewable:
+    class_uri: vocab:Reviewable
+    description: Whatever a reviewer has read.
+    attributes:
+      review: {{range: string}}
+  Person:
+    instantiates: [{reference}]
+    annotations: {{review: well defined}}
+"""
+    )
+    g = OwlSchemaGenerator(schema, metaclasses=False, use_native_uris=use_native_uris).as_graph()
+    (metaclass,) = g.subjects(SKOS.definition, Literal("Whatever a reviewer has read."))
+    assert metaclass == (EX.Reviewable if use_native_uris else VOCAB.Reviewable)
+    assert set(g.objects(EX.Person, RDF.type)) == {OWL.Class, metaclass}
+    assert set(g.subjects(RDF.type, OWL.Class)) >= {EX.Person, metaclass}
+    assert (VOCAB.Reviewable, RDF.type, OWL.Class) not in g or not use_native_uris
+
+
+@pytest.mark.parametrize("use_native_uris", [True, False])
+def test_instantiates_types_the_emitted_class_resource(use_native_uris: bool) -> None:
+    """The assertion goes on the resource the class is emitted as: its native IRI, or its ``class_uri``."""
+    schema = _INSTANTIATES_SCHEMA.replace(
+        "  vocab: http://example.org/vocab/\n", "  vocab: http://example.org/vocab/\n  schema: http://schema.org/\n"
+    )
+    schema += """
+classes:
+  Entry:
+    class_uri: schema:Thing
+    instantiates: [vocab:ClassProfile]
+"""
+    g = OwlSchemaGenerator(schema, metaclasses=False, use_native_uris=use_native_uris).as_graph()
+    expected = EX.Entry if use_native_uris else URIRef("http://schema.org/Thing")
+    assert set(g.subjects(RDF.type, VOCAB.ClassProfile)) == {expected}
+
+
+@pytest.mark.parametrize("metaclasses", [False, True])
+@pytest.mark.parametrize("type_objects", [False, True])
+def test_instantiates_applies_to_emitted_schema_elements(metaclasses: bool, type_objects: bool) -> None:
+    """Metaclass membership is explicit schema metadata, independent of generated metamodel types."""
+    schema = _INSTANTIATES_SCHEMA.replace(
+        "name: instantiates_test", "name: instantiates_test\ninstantiates: [vocab:SchemaProfile]"
+    ).replace("  Status:\n", "  Status:\n    instantiates: [vocab:EnumProfile]\n")
+    schema += """
+classes:
+  Entry:
+    instantiates: [vocab:ClassProfile]
+    slots: [code]
+slots:
+  code:
+    range: Code
+    instantiates: [vocab:SlotProfile]
+types:
+  Code:
+    typeof: string
+    uri: ex:Code
+    instantiates: [vocab:TypeProfile]
+"""
+    g = OwlSchemaGenerator(schema, metaclasses=metaclasses, type_objects=type_objects).as_graph()
+    for resource, metaclass in (
+        (URIRef("http://example.org/test-schema"), VOCAB.SchemaProfile),
+        (EX.Entry, VOCAB.ClassProfile),
+        (EX.code, VOCAB.SlotProfile),
+        (EX.Code, VOCAB.TypeProfile),
+        (EX.Status, VOCAB.EnumProfile),
+        (EX.active, VOCAB.ReviewedTerm),
+    ):
+        assert (resource, RDF.type, metaclass) in g
+        assert (resource, RDFS.subClassOf, metaclass) not in g
+    assert (EX.active, RDF.type, VOCAB.EnumProfile) not in g
+
+
+@pytest.mark.parametrize("owl_type", ["owl:NamedIndividual", "owl:Class"])
+@pytest.mark.parametrize("meaning", ["ex:active", "https://example.net/value", None])
+def test_instantiates_uses_the_emitted_value_resource(owl_type: str, meaning: str | None) -> None:
+    """Explicit and minted IRIs both carry membership, including class/individual punning."""
+    schema = _INSTANTIATES_SCHEMA.replace("owl:NamedIndividual", owl_type)
+    schema = schema.replace("        meaning: ex:active\n", f"        meaning: {meaning}\n" if meaning else "")
+    schema = schema.replace("vocab:ReviewedTerm", "https://example.net/Term")
+    g = OwlSchemaGenerator(schema, metaclasses=False).as_graph()
+    (resource,) = g.subjects(RDF.type, URIRef("https://example.net/Term"))
+    assert isinstance(resource, URIRef)
+    assert (resource, RDFS.label, Literal("active")) in g
+    assert (resource, RDF.type, OWL[owl_type.split(":")[1]]) in g
+    if meaning:
+        assert resource == (EX.active if meaning.startswith("ex:") else URIRef(meaning))
+
+
+@pytest.mark.parametrize("metaclasses", [False, True])
+def test_instantiated_class_is_declared(metaclasses: bool) -> None:
+    """OWL 2 DL requires a declaration for every class a class assertion uses (§5.8.1)."""
+    g = OwlSchemaGenerator(_INSTANTIATES_SCHEMA, metaclasses=metaclasses).as_graph()
+    for metaclass in (VOCAB.ReviewedTerm, VOCAB.LegacyTerm, VOCAB.Term):
+        assert (metaclass, RDF.type, OWL.Class) in g
+
+
+def test_instantiates_the_uri_of_several_classes() -> None:
+    """A ``class_uri`` that classes share doesn't tell which one is instantiated, so the type is that URI."""
+    schema = (
+        _INSTANTIATES_SCHEMA
+        + """
+classes:
+  Reviewable: {class_uri: vocab:Reviewable}
+  StrictlyReviewable: {is_a: Reviewable, class_uri: vocab:Reviewable}
+  Person: {instantiates: [vocab:Reviewable]}
+"""
+    )
+    g = OwlSchemaGenerator(schema, metaclasses=False).as_graph()
+    assert set(g.objects(EX.Person, RDF.type)) == {OWL.Class, VOCAB.Reviewable}
+
+
+def test_instantiates_rdf_schema_representation_is_distinct_from_owl_assertion() -> None:
+    """gen-rdf preserves the metamodel predicate; gen-owl interprets it as membership."""
+    schema = _INSTANTIATES_SCHEMA.replace("imports:\n  - linkml:types\n", "")
+    rdf = Graph().parse(data=RDFGenerator(schema).serialize(), format="turtle")
+    owl = OwlSchemaGenerator(schema, metaclasses=False).as_graph()
+    assert {str(value) for value in rdf.objects(EX.active, LINKML.instantiates)} == {"vocab:ReviewedTerm"}
+    assert (EX.active, RDF.type, VOCAB.ReviewedTerm) in owl
