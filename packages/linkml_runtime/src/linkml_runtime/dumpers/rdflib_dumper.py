@@ -109,7 +109,8 @@ class RDFLibDumper(Dumper):
                 logger.warning(f"No datatype specified for : {target_type}, using plain Literal")
                 return Literal(element)
             return value_term(schemaview, target_type, element)
-        element_vars = {k: v for k, v in vars(element).items() if not k.startswith("_")}
+        aliases = getattr(element, "_slot_aliases", {})
+        element_vars = {aliases.get(k, k): v for k, v in vars(element).items() if not k.startswith("_")}
         if len(element_vars) == 0:
             id_slot = schemaview.get_identifier_slot(target_type)
             return self._as_uri(element, id_slot, schemaview)
