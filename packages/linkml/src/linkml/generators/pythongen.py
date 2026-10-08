@@ -13,7 +13,12 @@ from rdflib import URIRef
 
 import linkml
 from linkml._version import __version__
-from linkml.generators.common.naming import check_python_name, check_python_type, escape_python_keyword
+from linkml.generators.common.naming import (
+    check_keyword_collisions,
+    check_python_name,
+    check_python_type,
+    escape_python_keyword,
+)
 from linkml.generators.common.python_literals import (
     python_comment,
     python_raw_pattern,
@@ -88,6 +93,7 @@ class PythonGenerator(Generator):
         # to HTTP on the first lazy access via ``PythonIfAbsentProcessor``.
         self.schemaview = SchemaView(self.schema, base_dir=self.base_dir, importmap=self.importmap)
         self.ifabsent_processor = PythonIfAbsentProcessor(self.schemaview)
+        self._slot_aliases_cache: dict[str, dict[str, str]] = {}  # class name -> slot_aliases_for(cls)
         super().__post_init__()
         if self.format is None:
             self.format = self.valid_formats[0]
@@ -131,23 +137,21 @@ class PythonGenerator(Generator):
         """
         Map each escaped Python field of cls, inherited ones included, to the slot name data uses, so that
         the generated class loads and dumps ``from`` rather than the field name ``from_``.
+        The result is cached per class, as both the imports and the class definition need it.
 
         :param cls: class whose dataclass fields are checked
         :return: Python field name -> slot name, empty if no field is escaped
         :raises ValueError: if an escaped name is also the name of another slot of cls, e.g. ``from`` and ``from_``
         """
-        aliases = {}
-        names = {super().slot_name(slot.name) for slot in self.all_slots(cls)}
-        for slot in self.all_slots(cls):
-            pyname = self.slot_name(slot.name)
-            name = super().slot_name(slot.name)
-            if pyname != name:
-                if pyname in names:
-                    raise ValueError(
-                        f"Class {cls.name}: slots {name!r} and {pyname!r} would both be the Python field {pyname!r}"
-                    )
-                aliases[pyname] = name
-        return aliases
+        if cls.name not in self._slot_aliases_cache:
+            names = []
+            for slot in self.all_slots(cls):
+                names.append(super().slot_name(slot.name))
+            check_keyword_collisions(cls.name, names)
+            self._slot_aliases_cache[cls.name] = {
+                escape_python_keyword(name): name for name in names if escape_python_keyword(name) != name
+            }
+        return self._slot_aliases_cache[cls.name]
 
     def compile_module(self, **kwargs) -> ModuleType:
         """
@@ -1218,7 +1222,7 @@ version = {python_string(self.schema.version) if self.schema.version else None}
 
         if slot.required:
             rlines.append(f"if self._is_empty(self.{aliased_slot_name}):")
-            rlines.append(f'\tself.MissingRequiredField("{aliased_slot_name}")')
+            rlines.append(f'\tself.MissingRequiredField("{super().slot_name(slot.name)}")')
 
         # Resolve each branch's runtime (unquoted) type name via the same single-range
         # call class_reference_type already makes for a plain slot, then de-dup by that
@@ -1335,7 +1339,7 @@ version = {python_string(self.schema.version) if self.schema.version else None}
         # You can't have required elements after optional elements in the parent class
         if slot.required:
             rlines.append(f"if self._is_empty(self.{aliased_slot_name}):")
-            rlines.append(f'\tself.MissingRequiredField("{aliased_slot_name}")')
+            rlines.append(f'\tself.MissingRequiredField("{super().slot_name(slot.name)}")')
 
         # Generate the type co-ercion for the various types.
         # NOTE: if you set this to true, we will cast all types.   This may be what we really want
