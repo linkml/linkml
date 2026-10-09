@@ -42,6 +42,18 @@ from linkml_runtime.utils.yamlutils import extended_str
 
 logger = logging.getLogger(__name__)
 
+# Sample diagrams for the legend. The ERD lines use the notation that ERDiagramGenerator writes.
+_ERD_LEGEND_SOURCE = """erDiagram
+    Owner ||--|| ExactlyOne : "1..1"
+    Owner ||--|o ZeroOrOne : "0..1"
+    Owner ||--}| OneOrMore : "1..*"
+    Owner ||--}o ZeroOrMore : "0..*"
+"""
+_CLASS_LEGEND_SOURCE = """classDiagram
+    Parent <|-- Child : is_a
+    Child ..> Mixin : mixin
+"""
+
 
 class MarkdownTable:
     """Simple markdown table generator."""
@@ -369,6 +381,7 @@ class MarkdownDataDictGen(Generator):
     kroki_server: str | None = None
     diagram_dir: str | None = None
     pretty_format_svg: bool = False
+    erd_legend: bool = False
     _diagram_counter: int = 0
 
     schema_classes = set[ClassDefinition]
@@ -427,6 +440,9 @@ class MarkdownDataDictGen(Generator):
         """Generate class and ERD diagrams."""
         items: list[str | None] = []
 
+        if self.erd_legend:
+            items.extend(self._generate_diagram_legend())
+
         # Class Diagram
         items.append(self.header(2, "Class Diagram"))
         items.append(self._diagram_renderer.render(str(self.full_class_diagram()), diagram_name="class_diagram"))
@@ -440,6 +456,49 @@ class MarkdownDataDictGen(Generator):
             items.append(self.header(2, "ERD Diagram"))
             items.append(self._diagram_renderer.render(erd_gen.serialize(), diagram_name="erd_diagram"))
 
+        return items
+
+    def _generate_diagram_legend(self) -> list[str | None]:
+        """Explain the connector shapes of the ERD and the class diagram."""
+        items: list[str | None] = [self.header(2, "Diagram Legend")]
+        items.append(
+            self.para(
+                "An ERD line runs from the class that owns a slot to the class that is the range of the slot. "
+                "The label is the slot name. The owner end is always exactly one. "
+                "The shape at the range end shows the cardinality of the slot."
+            )
+        )
+        rows = [
+            {"Cardinality": "1..1", "Shape at the range end": "two bars", "Meaning": "Exactly one", "Slot": "Required"},
+            {
+                "Cardinality": "0..1",
+                "Shape at the range end": "circle and bar",
+                "Meaning": "Zero or one",
+                "Slot": "Optional",
+            },
+            {
+                "Cardinality": "1..\\*",
+                "Shape at the range end": "crow's foot and bar",
+                "Meaning": "One or more",
+                "Slot": "Required, multivalued",
+            },
+            {
+                "Cardinality": "0..\\*",
+                "Shape at the range end": "crow's foot and circle",
+                "Meaning": "Zero or more",
+                "Slot": "Optional, multivalued",
+            },
+        ]
+        items.append(MarkdownTable(rows).get_markdown())
+        items.append(self._diagram_renderer.render(_ERD_LEGEND_SOURCE, diagram_name="erd_legend"))
+        items.append(
+            self.para(
+                "A many-to-many link appears as two one-to-many lines that meet at an association class. "
+                "In the class diagram, a solid line with a hollow triangle joins a parent class to a class "
+                "that inherits from it (`is_a`). A dashed arrow joins a class to a mixin that it uses."
+            )
+        )
+        items.append(self._diagram_renderer.render(_CLASS_LEGEND_SOURCE, diagram_name="class_diagram_legend"))
         return items
 
     def _generate_component_erd_diagrams(self) -> list[str | None]:
@@ -1629,6 +1688,12 @@ def pad_heading(text: str) -> str:
     default=False,
     help="Pretty-format SVG files with proper HTML-style indentation (2 spaces). "
     "Makes SVGs more readable but increases file size.",
+)
+@click.option(
+    "--erd-legend",
+    is_flag=True,
+    default=False,
+    help="Add a legend that explains the connector shapes of the class diagram and the ERD diagrams",
 )
 @click.version_option(__version__, "-V", "--version")
 def cli(yamlfile, **kwargs):
