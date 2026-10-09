@@ -42,14 +42,15 @@ from linkml_runtime.utils.yamlutils import extended_str
 
 logger = logging.getLogger(__name__)
 
-# Sample diagrams for the legend. The ERD lines use the notation that ERDiagramGenerator writes.
-# Mermaid reads a bare * in a label as emphasis, so the labels use the entity code #42; for it.
-_ERD_LEGEND_SOURCE = """erDiagram
-    Owner ||--|| ExactlyOne : "1..1"
-    Owner ||--|o ZeroOrOne : "0..1"
-    Owner ||--}| OneOrMore : "1..#42;"
-    Owner ||--}o ZeroOrMore : "0..#42;"
-"""
+# Legend rows: cardinality, Mermaid marker at the range end, meaning, slot, shape in words.
+# The markers are the ones that ERDiagramGenerator writes. A markdown cell shows * as emphasis, so the
+# cardinality text escapes it.
+_ERD_LEGEND_ROWS = [
+    ("1..1", "||", "Exactly one", "Required", "two bars"),
+    ("0..1", "|o", "Zero or one", "Optional", "circle and bar"),
+    ("1..\\*", "}|", "One or more", "Required, multivalued", "crow's foot and bar"),
+    ("0..\\*", "}o", "Zero or more", "Optional, multivalued", "crow's foot and circle"),
+]
 _CLASS_LEGEND_SOURCE = """classDiagram
     direction LR
     Parent <|-- Child : is_a
@@ -470,30 +471,16 @@ class MarkdownDataDictGen(Generator):
                 "The shape at the range end shows the cardinality of the slot."
             )
         )
-        rows = [
-            {"Cardinality": "1..1", "Shape at the range end": "two bars", "Meaning": "Exactly one", "Slot": "Required"},
-            {
-                "Cardinality": "0..1",
-                "Shape at the range end": "circle and bar",
-                "Meaning": "Zero or one",
-                "Slot": "Optional",
-            },
-            {
-                "Cardinality": "1..\\*",
-                "Shape at the range end": "crow's foot and bar",
-                "Meaning": "One or more",
-                "Slot": "Required, multivalued",
-            },
-            {
-                "Cardinality": "0..\\*",
-                "Shape at the range end": "crow's foot and circle",
-                "Meaning": "Zero or more",
-                "Slot": "Optional, multivalued",
-            },
-        ]
+        rows = []
+        for cardinality, marker, meaning, slot, shape_words in _ERD_LEGEND_ROWS:
+            source = f'erDiagram\n    direction LR\n    Owner ||--{marker} Range : "slot"\n'
+            name = "erd_legend_" + meaning.lower().replace(" ", "_")
+            picture = self._diagram_renderer.render(source, diagram_name=name)
+            # A table cell holds an image reference. Without one, the cell describes the shape in words.
+            shape = re.sub(r"^!\[[^\]]*\]", f"![{shape_words}]", picture) if picture.startswith("![") else shape_words
+            rows.append({"Cardinality": cardinality, "Shape at the range end": shape, "Meaning": meaning, "Slot": slot})
         # The blank line keeps the diagram that follows out of the table.
         items.append(MarkdownTable(rows).get_markdown() + "\n")
-        items.append(self._diagram_renderer.render(_ERD_LEGEND_SOURCE, diagram_name="erd_legend"))
         items.append(
             self.para(
                 "A many-to-many link appears as two one-to-many lines that meet at an association class. "
