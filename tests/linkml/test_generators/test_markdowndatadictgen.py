@@ -384,3 +384,5 @@ def test_diagram_legend_is_optional_and_comes_first(input_path):
     assert '"1..#42;"' in output
     assert '"0..#42;"' in output
     assert "Child ..> Mixin" in output
+    # The class diagram legend reads left to right.
+    assert "classDiagram\n    direction LR" in output

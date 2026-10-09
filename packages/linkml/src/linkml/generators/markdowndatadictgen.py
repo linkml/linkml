@@ -51,6 +51,7 @@ _ERD_LEGEND_SOURCE = """erDiagram
     Owner ||--}o ZeroOrMore : "0..#42;"
 """
 _CLASS_LEGEND_SOURCE = """classDiagram
+    direction LR
     Parent <|-- Child : is_a
     Child ..> Mixin : mixin
 """
