@@ -43,11 +43,12 @@ from linkml_runtime.utils.yamlutils import extended_str
 logger = logging.getLogger(__name__)
 
 # Sample diagrams for the legend. The ERD lines use the notation that ERDiagramGenerator writes.
+# Mermaid reads a bare * in a label as emphasis, so the labels use the entity code #42; for it.
 _ERD_LEGEND_SOURCE = """erDiagram
     Owner ||--|| ExactlyOne : "1..1"
     Owner ||--|o ZeroOrOne : "0..1"
-    Owner ||--}| OneOrMore : "1..*"
-    Owner ||--}o ZeroOrMore : "0..*"
+    Owner ||--}| OneOrMore : "1..#42;"
+    Owner ||--}o ZeroOrMore : "0..#42;"
 """
 _CLASS_LEGEND_SOURCE = """classDiagram
     Parent <|-- Child : is_a
@@ -489,7 +490,8 @@ class MarkdownDataDictGen(Generator):
                 "Slot": "Optional, multivalued",
             },
         ]
-        items.append(MarkdownTable(rows).get_markdown())
+        # The blank line keeps the diagram that follows out of the table.
+        items.append(MarkdownTable(rows).get_markdown() + "\n")
         items.append(self._diagram_renderer.render(_ERD_LEGEND_SOURCE, diagram_name="erd_legend"))
         items.append(
             self.para(

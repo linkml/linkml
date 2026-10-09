@@ -376,6 +376,11 @@ def test_diagram_legend_is_optional_and_comes_first(input_path):
     assert output.index("## Diagram Legend") < output.index("## Class Diagram")
     for meaning in ("Exactly one", "Zero or one", "One or more", "Zero or more"):
         assert meaning in output
+    # A blank line after the table keeps the diagram out of the table.
+    assert "| Optional, multivalued |\n\n" in output
     # Without a Kroki server the legend diagrams stay as Mermaid blocks.
     assert "Owner ||--}o ZeroOrMore" in output
+    # The entity code keeps Mermaid from reading the * as emphasis and dropping it.
+    assert '"1..#42;"' in output
+    assert '"0..#42;"' in output
     assert "Child ..> Mixin" in output
