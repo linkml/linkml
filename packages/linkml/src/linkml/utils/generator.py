@@ -61,6 +61,7 @@ from linkml_runtime.linkml_model.meta import (
 )
 from linkml_runtime.utils.formatutils import camelcase, underscore
 from linkml_runtime.utils.namespaces import Namespaces
+from linkml_runtime.utils.rdf_terms import TermKind, type_term
 
 logger = logging.getLogger(__name__)
 
@@ -815,32 +816,57 @@ class Generator(GeneratorBase, metaclass=abc.ABCMeta):
             slot = self.schema.slots[cast(SlotDefinitionName, slot)]
         return slot.alias if slot.alias else slot.name
 
+    def _curie(self, element: Element) -> str:
+        """Return the CURIE for a schema element using the generator's schema source.
+
+        SchemaView-based generators use their initialized view. SchemaLoader-based
+        generators may not have one, so construct a view from the schema source,
+        preserving relative-source, import-map, and base-directory handling.
+        """
+        if self.schemaview is not None:
+            schemaview = self.schemaview
+        else:
+            source = self.schema.source_file or self.schema
+            if isinstance(source, str) and self.base_dir and not Path(source).is_absolute():
+                source = str(Path(self.base_dir) / source)
+            schemaview = SchemaView(source, importmap=self.importmap, base_dir=self.base_dir)
+        return schemaview.get_curie(element)
+
     def serialized_slot_name(
         self,
         slot: SlotDefinition,
         *,
         use_curies: bool,
-        curie_name: Callable[[], str],
         alias_name: str,
-        identifier_name: str,
+        identifier_name: str | None = None,
     ) -> str:
         """Resolve the serialized property name for a slot.
 
         This name is used for JSON-LD context terms, JSON Schema properties, and
         Go JSON tags.
 
-        Identifier naming takes precedence over CURIE naming. A non-identifier
-        slot mapped to the expanded RDF ``type`` predicate is serialized under
+        Identifier naming takes precedence over CURIE naming. An IRI-valued
+        RDF ``type`` slot is serialized under
         its normalized alias, matching the JSON-LD keyword alias convention.
         Other slots retain the calling generator's existing alias/CURIE policy.
         """
         if slot.identifier:
-            return identifier_name
-        if self.is_rdf_type_slot(slot):
+            return identifier_name if identifier_name is not None else alias_name
+        if self._is_type_alias(slot, slot.range):
             return underscore(self.aliased_slot_name(slot))
         if use_curies:
-            return curie_name()
+            return self._curie(slot)
         return alias_name
+
+    def _is_type_alias(self, slot: SlotDefinition, range_name: str | None) -> bool:
+        """Whether the slot has an unambiguous scalar IRI-valued rdf:type range."""
+        return bool(
+            self.is_rdf_type_slot(slot)
+            and not slot.any_of
+            and range_name
+            and self.type_schemaview().get_type(range_name) is not None
+            and type_term(self.type_schemaview(), range_name).kind == TermKind.IRI
+        )
 
     def is_rdf_type_slot(self, slot: SlotDefinition) -> bool:
         """Return whether *slot* maps to RDF type, resolving prefixes first."""

@@ -18,7 +18,7 @@ from linkml.utils.deprecation import XSD_ANYURI_AS_IRI_OPTION, deprecated_fields
 from linkml.utils.generator import Generator, shared_arguments
 from linkml_runtime.linkml_model.meta import ClassDefinition, EnumDefinition, SlotDefinition
 from linkml_runtime.utils.formatutils import camelcase, underscore
-from linkml_runtime.utils.rdf_terms import TermKind, type_term
+from linkml_runtime.utils.rdf_terms import type_term
 from linkml_runtime.utils.schemaview import SchemaView
 
 ENUM_CONTEXT = {
@@ -241,16 +241,6 @@ class ContextGenerator(Generator):
 
         return str(as_json(context)) + "\n"
 
-    def _curie(self, element: ClassDefinition | SlotDefinition) -> str:
-        if self.schemaview is None:
-            source = self.schema.source_file or self.schema
-            if isinstance(source, str) and self.base_dir and not Path(source).is_absolute():
-                source = str(Path(self.base_dir) / source)
-            sv = SchemaView(source, importmap=self.importmap, base_dir=self.base_dir)
-        else:
-            sv = self.schemaview
-        return sv.get_curie(element)
-
     def visit_class(self, cls: ClassDefinition) -> bool:
         if self.exclude_imports and cls.name not in self._local_classes:
             return False
@@ -435,16 +425,11 @@ class ContextGenerator(Generator):
                     self.add_mappings(slot)
 
         if slot_def:
-            # Identifier slots keep their @id key precedence. RDF type is the
-            # one non-identifier predicate whose serialized term remains the
-            # aliased instance key even when CURIE output is requested.
             alias_key = underscore(aliased_slot_name)
             key = self.serialized_slot_name(
                 slot,
                 use_curies=self.use_curies,
-                curie_name=lambda: self._curie(slot),
                 alias_name=alias_key,
-                identifier_name=alias_key,
             )
             is_rdf_type = not slot.identifier and self.is_rdf_type_slot(slot)
             previous_slot = self._context_slot_names.get(key)
@@ -486,15 +471,6 @@ class ContextGenerator(Generator):
         if term.datatype is None or term.datatype == str(XSD.string):
             return None
         return view.induced_type(type_name).uri
-
-    def _is_type_alias(self, slot: SlotDefinition, range_name: str | None) -> bool:
-        """Whether the slot has an unambiguous scalar IRI-valued rdf:type range."""
-        return bool(
-            self.is_rdf_type_slot(slot)
-            and not slot.any_of
-            and range_name in self.schema.types
-            and type_term(self.type_schemaview(), range_name).kind == TermKind.IRI
-        )
 
     def _build_scoped_context(self, cls: ClassDefinition) -> dict:
         """Build a scoped JSON-LD context for class-level slot range overrides.
@@ -553,13 +529,15 @@ class ContextGenerator(Generator):
                         entry["@container"] = "@index"
                 else:
                     entry["@container"] = "@set"
-            if curie_key:
-                scoped_key = (
-                    self._source_view.get_curie(effective_slot) if different_predicate else self._curie(global_slot)
-                )
-                scoped[scoped_key] = entry
+            if curie_key and different_predicate:
+                scoped_key = self._source_view.get_curie(effective_slot)
             else:
-                scoped[underscore(self.aliased_slot_name(global_slot))] = entry
+                scoped_key = self.serialized_slot_name(
+                    global_slot,
+                    use_curies=self.use_curies,
+                    alias_name=underscore(self.aliased_slot_name(global_slot)),
+                )
+            scoped[scoped_key] = entry
 
         # Check attributes that shadow global slots
         for attr_name, attr in cls.attributes.items():
