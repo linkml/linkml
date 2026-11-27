@@ -162,13 +162,14 @@ class RDFLibDumper(Dumper):
                 list_head = BNode()
                 Collection(graph, list_head, nodes)
                 graph.add((element_uri, slot_uri, list_head))
-                if slot.designates_type:
+                if slot.designates_type and slot_uri == RDF.type:
                     type_added = True
                 continue
             for v in vs:
                 v_node = self.inject_triples(v, schemaview, graph, slot.range)
                 graph.add((element_uri, slot_uri, v_node))
-                if slot.designates_type:
+                # a type designator on any other predicate does not type the node
+                if slot.designates_type and slot_uri == RDF.type:
                     type_added = True
         if not type_added:
             graph.add((element_uri, RDF.type, URIRef(schemaview.get_uri(cn, expand=True))))

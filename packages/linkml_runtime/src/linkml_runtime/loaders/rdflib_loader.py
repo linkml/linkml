@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from rdflib import Graph, URIRef
 from rdflib.collection import Collection
 from rdflib.namespace import RDF
-from rdflib.term import BNode, Literal
+from rdflib.term import BNode, Literal, Node
 
 from linkml_runtime import DataNotFoundError, MappingError
 from linkml_runtime.linkml_model import (
@@ -113,11 +113,12 @@ class RDFLibLoader(Loader):
                 root_dicts.append(dict_obj)
             obj_map[subject] = dict_obj
             type_designator_slot = schemaview.get_type_designator_slot(subject_class)
+            td_iri = None
             if type_designator_slot:
-                td_iri = schemaview.get_uri(type_designator_slot, expand=True)
-                type_vals = list(graph.objects(subject, URIRef(td_iri)))
+                td_iri = URIRef(schemaview.get_uri(type_designator_slot, expand=True))
+                type_vals = list(graph.objects(subject, td_iri))
                 if len(type_vals) > 0:
-                    type_classes = [uri_to_class_map[str(x)] for x in type_vals]
+                    type_classes = [self._designated_class(x, uri_to_class_map, schemaview) for x in type_vals]
                     if len(type_classes) > 1:
                         raise ValueError(f"Ambiguous types for {subject} == {type_classes}")
                     logger.info(f"Replacing {subject_class} with {type_classes}")
@@ -126,7 +127,8 @@ class RDFLibLoader(Loader):
             for _, p, o in graph.triples((subject, None, None)):
                 processed_triples.add((subject, p, o))
                 logger.debug(f" Processing triple {subject} {p} {o}, subject type = {subject_class}")
-                if p == RDF.type:
+                # rdf:type is read as a slot only when the type designator is written on it
+                if p == RDF.type and p != td_iri:
                     logger.debug(
                         f"Ignoring RDF.type for {subject} {o}, we automatically infer this from {subject_class}"
                     )
@@ -314,6 +316,28 @@ class RDFLibLoader(Loader):
                 # we store a pointer to o, and then replace this later
                 v = Pointer(o)
             return v
+
+    @staticmethod
+    def _designated_class(
+        value: Node, uri_to_class_map: dict[str, ClassDefinition], schemaview: SchemaView
+    ) -> ClassDefinition:
+        """Return the class that a type designator value names.
+
+        A designator with a ``uri`` or ``uriorcurie`` range holds the class URI,
+        and one with a ``string`` range holds the class name.
+
+        :param value: object of the type designator triple
+        :param uri_to_class_map: classes by expanded class URI
+        :param schemaview: schema the data conforms to
+        :return: the class the value names
+        """
+        key = str(value)
+        if key in uri_to_class_map:
+            return uri_to_class_map[key]
+        cls = schemaview.get_class(key)
+        if cls is None:
+            raise ValueError(f"Type designator value {key!r} names no class in the schema")
+        return cls
 
     def _get_id_dict(self, node: VALID_SUBJECT, schemaview: SchemaView, cn: ClassDefinitionName) -> ANYDICT:
         id_slot = schemaview.get_identifier_slot(cn)
