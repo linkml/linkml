@@ -1,4 +1,5 @@
 import logging
+import sys
 import urllib
 from copy import copy
 from dataclasses import dataclass
@@ -91,9 +92,7 @@ class RDFLibLoader(Loader):
                     graph.namespace_manager.bind(k, URIRef(v))
         # Step 1: Create stub root dict-objects
         target_class_name = self._class_name(target_class, schemaview)
-        target_class_uriref = URIRef(schemaview.get_uri(target_class_name, expand=True))
-        root_dicts: list[ANYDICT] = []
-        root_subjects: list[VALID_SUBJECT] = list(graph.subjects(RDF.type, target_class_uriref))
+        root_subjects = self._root_subjects(graph, target_class_name, schemaview)
         logger.debug(f"ROOTS = {root_subjects}")
         # Step 2: walk RDF graph starting from root subjects, constructing dict tree
         node_tuples_to_visit: list[tuple[VALID_SUBJECT, ClassDefinitionName]]  ## nodes and their type still to visit
@@ -104,14 +103,13 @@ class RDFLibLoader(Loader):
         for n, _ in node_tuples_to_visit:
             processed.add(n)
         obj_map: dict[VALID_SUBJECT, ANYDICT] = {}  ## map from an RDF node to its dict representation
+        class_map: dict[VALID_SUBJECT, ClassDefinitionName] = {}  ## map from an RDF node to its class
         unmapped_predicates = set()
         processed_triples: set[tuple] = set()
         while len(node_tuples_to_visit) > 0:
             subject, subject_class = node_tuples_to_visit.pop()
             processed.add(subject)
             dict_obj = self._get_id_dict(subject, schemaview, subject_class)
-            if subject in root_subjects:
-                root_dicts.append(dict_obj)
             obj_map[subject] = dict_obj
             type_designator_slot = schemaview.get_type_designator_slot(subject_class)
             td_iri = None
@@ -124,6 +122,7 @@ class RDFLibLoader(Loader):
                         raise ValueError(f"Ambiguous types for {subject} == {type_classes}")
                     logger.info(f"Replacing {subject_class} with {type_classes}")
                     subject_class = type_classes[0].name
+            class_map[subject] = subject_class
             # process all triples for this node
             for _, p, o in graph.triples((subject, None, None)):
                 processed_triples.add((subject, p, o))
@@ -204,6 +203,16 @@ class RDFLibLoader(Loader):
                     logger.warning(f"  Unprocessed: {t}")
                 raise ValueError(f"Unprocessed triples: {len(unprocessed_triples)}")
 
+        # A node that another record holds inlined is part of that record, not a root.
+        inlined = {
+            v.obj
+            for dict_obj in obj_map.values()
+            for value in dict_obj.values()
+            for v in (value if isinstance(value, list) else [value])
+            if isinstance(v, Pointer)
+        }
+        root_dicts: list[ANYDICT] = [obj_map[s] for s in root_subjects if s not in inlined]
+
         # Step 2: replace inline pointers with object dicts
         def repl(v):
             if isinstance(v, Pointer):
@@ -238,8 +247,12 @@ class RDFLibLoader(Loader):
                     if isinstance(v, dict):
                         objs_to_visit.append(v)
                 obj[k] = v
-        # Final step: translate dicts into instances of target_class
-        return [target_class(**x) for x in root_dicts]
+        # Final step: translate dicts into instances of target_class, or of the subclass a designator names
+        return [
+            self._root_class(target_class, class_map[s], schemaview)(**obj_map[s])
+            for s in root_subjects
+            if s not in inlined
+        ]
 
     def _object_to_value(
         self,
@@ -339,6 +352,46 @@ class RDFLibLoader(Loader):
         if target_class.__name__ not in name_map:
             raise ValueError(f"Class {target_class.__name__} not found in schema")
         return name_map[target_class.__name__].name
+
+    @staticmethod
+    def _root_class(
+        target_class: type[BaseModel | YAMLRoot], class_name: ClassDefinitionName, schemaview: SchemaView
+    ) -> type[BaseModel | YAMLRoot]:
+        """Return the Python class to build a root record with.
+
+        A type designator can name a subclass of the target class. That subclass is looked up
+        beside the target class, in the module that holds it.
+
+        :param target_class: class the caller asked for
+        :param class_name: schema name of the class the record instantiates
+        :param schemaview: schema the data conforms to
+        :return: the subclass if the module holds it, else the target class
+        """
+        python_names = {c.name: name for name, c in schemaview.class_name_mappings().items()}
+        cls = getattr(sys.modules[target_class.__module__], python_names.get(class_name, ""), None)
+        if isinstance(cls, type) and issubclass(cls, target_class):
+            return cls
+        return target_class
+
+    @staticmethod
+    def _root_subjects(graph: Graph, class_name: ClassDefinitionName, schemaview: SchemaView) -> list[VALID_SUBJECT]:
+        """Return the nodes typed with a class or one of its descendants.
+
+        A record of a subclass is a record of the class. The ``rdf:type`` object is the class IRI,
+        or a literal CURIE where a type designator on ``rdf:type`` was written by an older dumper.
+
+        :param graph: graph that holds the records
+        :param class_name: class the records instantiate
+        :param schemaview: schema the data conforms to
+        :return: the typed nodes, each once, in graph order
+        """
+        class_uris = {schemaview.get_uri(c, expand=True) for c in schemaview.class_descendants(class_name)}
+        subjects: dict[VALID_SUBJECT, None] = {}
+        for subject, o in graph.subject_objects(RDF.type):
+            uri = schemaview.expand_curie(str(o)) if isinstance(o, Literal) else str(o)
+            if uri in class_uris:
+                subjects[subject] = None
+        return list(subjects)
 
     @staticmethod
     def _designated_class(
