@@ -90,13 +90,14 @@ class RDFLibLoader(Loader):
                     namespaces[k] = v
                     graph.namespace_manager.bind(k, URIRef(v))
         # Step 1: Create stub root dict-objects
-        target_class_uriref: URIRef = target_class.class_class_uri
+        target_class_name = self._class_name(target_class, schemaview)
+        target_class_uriref = URIRef(schemaview.get_uri(target_class_name, expand=True))
         root_dicts: list[ANYDICT] = []
         root_subjects: list[VALID_SUBJECT] = list(graph.subjects(RDF.type, target_class_uriref))
         logger.debug(f"ROOTS = {root_subjects}")
         # Step 2: walk RDF graph starting from root subjects, constructing dict tree
         node_tuples_to_visit: list[tuple[VALID_SUBJECT, ClassDefinitionName]]  ## nodes and their type still to visit
-        node_tuples_to_visit = [(subject, target_class.class_name) for subject in root_subjects]
+        node_tuples_to_visit = [(subject, target_class_name) for subject in root_subjects]
         uri_to_slot: dict[str, SlotDefinition]  ## lookup table for RDF predicates -> slots
         uri_to_slot = {URIRef(schemaview.get_uri(s, expand=True)): s for s in schemaview.all_slots().values()}
         processed: set[VALID_SUBJECT] = set()  ## track nodes already visited, or already scheduled
@@ -319,6 +320,25 @@ class RDFLibLoader(Loader):
                 # we store a pointer to o, and then replace this later
                 v = Pointer(o)
             return v
+
+    @staticmethod
+    def _class_name(target_class: type[BaseModel | YAMLRoot], schemaview: SchemaView) -> ClassDefinitionName:
+        """Return the schema name of the class to load into.
+
+        A gen-python dataclass holds it in ``class_name``. A Pydantic model has no such attribute,
+        so its Python name is looked up in the schema, as the dumper does.
+
+        :param target_class: dataclass or Pydantic model to load into
+        :param schemaview: schema the data conforms to
+        :return: the name of the class in the schema
+        :raises ValueError: if no class in the schema has that Python name
+        """
+        if hasattr(target_class, "class_name"):
+            return target_class.class_name
+        name_map = schemaview.class_name_mappings()
+        if target_class.__name__ not in name_map:
+            raise ValueError(f"Class {target_class.__name__} not found in schema")
+        return name_map[target_class.__name__].name
 
     @staticmethod
     def _designated_class(

@@ -4,9 +4,11 @@ import pytest
 from rdflib import Graph, URIRef
 from rdflib.namespace import RDF
 
+from linkml.generators.pydanticgen import PydanticGenerator
 from linkml.generators.pythongen import PythonGenerator
 from linkml_runtime.dumpers import rdflib_dumper
 from linkml_runtime.loaders import rdflib_loader
+from linkml_runtime.utils.compile_python import compile_python
 from linkml_runtime.utils.schemaview import SchemaView
 
 SCHEMA = """
@@ -120,6 +122,18 @@ def test_type_designator_round_trip(designator: str, value: str) -> None:
     loaded = rdflib_loader.loads(ttl, target_class=model.Baz, schemaview=schemaview)
     assert isinstance(loaded.foos[0], model.Bar)
     assert loaded.foos[0].type == value
+
+
+@pytest.mark.parametrize("designator,value", DESIGNATORS)
+def test_type_designator_round_trip_pydantic(designator: str, value: str) -> None:
+    """A Pydantic model, which has no class_name, loads from RDF too."""
+    schema = SCHEMA.format(designator=designator)
+    schemaview = SchemaView(schema)
+    model = compile_python(PydanticGenerator(schema).serialize())
+    data = model.Baz(foos=[{"id": "ex:bar1", "type": value}])
+
+    ttl = rdflib_dumper.dumps(data, schemaview=schemaview)
+    assert rdflib_loader.loads(ttl, target_class=model.Baz, schemaview=schemaview) == data
 
 
 @pytest.mark.parametrize("designator,value", DESIGNATORS)
