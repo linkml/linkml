@@ -1,5 +1,9 @@
 """Round trips of type designators through the rdflib dumper and loader."""
 
+from collections.abc import Callable
+from pathlib import Path
+from types import ModuleType
+
 import pytest
 from rdflib import Graph, URIRef
 from rdflib.namespace import RDF
@@ -95,6 +99,18 @@ classes:
     is_a: Qux
 """
 
+IMPORTING_SCHEMA = """
+id: https://example.org/importing
+name: importing
+prefixes:
+  linkml: https://w3id.org/linkml/
+  im: https://example.org/importing/
+default_prefix: im
+imports:
+  - linkml:types
+  - foo
+"""
+
 DESIGNATORS = [
     pytest.param("    range: string", "Bar", id="string"),
     pytest.param("    range: uriorcurie", "ex:Bar", id="uriorcurie"),
@@ -105,6 +121,16 @@ DESIGNATORS = [
 
 EX_BAR = URIRef("https://example.org/Bar")
 EX_BAR1 = URIRef("https://example.org/bar1")
+
+
+def dataclasses_module(schema: str) -> ModuleType:
+    """Return the gen-python dataclasses for a schema."""
+    return PythonGenerator(schema).compile_module()
+
+
+def pydantic_module(schema: str) -> ModuleType:
+    """Return the gen-pydantic models for a schema."""
+    return compile_python(PydanticGenerator(schema).serialize())
 
 
 @pytest.mark.parametrize("designator,value", DESIGNATORS)
@@ -145,6 +171,35 @@ def test_type_designator_on_root_record(designator: str, value: str) -> None:
     data = model.Bar(id="ex:bar1", type=value)
 
     ttl = rdflib_dumper.dumps(data, schemaview=schemaview)
+    assert rdflib_loader.loads(ttl, target_class=model.Bar, schemaview=schemaview) == data
+
+
+@pytest.mark.parametrize("designator,value", DESIGNATORS)
+@pytest.mark.parametrize("generate", [dataclasses_module, pydantic_module], ids=["dataclasses", "pydantic"])
+def test_type_designator_from_imported_schema(
+    request: pytest.FixtureRequest,
+    tmp_path: Path,
+    generate: Callable[[str], ModuleType],
+    designator: str,
+    value: str,
+) -> None:
+    """A class from an imported schema keeps that schema's prefix in RDF, and its records load back as roots."""
+    if generate is dataclasses_module and value.startswith("https://"):
+        request.applymarker(
+            pytest.mark.xfail(
+                strict=True,
+                reason="gen-python sets a uri designator to class_model_uri, which takes the importing schema's prefix",
+            )
+        )
+    (tmp_path / "foo.yaml").write_text(SCHEMA.format(designator=designator))
+    (tmp_path / "importing.yaml").write_text(IMPORTING_SCHEMA)
+    schema = str(tmp_path / "importing.yaml")
+    schemaview = SchemaView(schema)
+    model = generate(schema)
+    data = model.Bar(id="ex:bar1", type=value)
+
+    ttl = rdflib_dumper.dumps(data, schemaview=schemaview)
+    assert list(Graph().parse(data=ttl, format="turtle").objects(EX_BAR1, RDF.type)) == [EX_BAR]
     assert rdflib_loader.loads(ttl, target_class=model.Bar, schemaview=schemaview) == data
 
 
