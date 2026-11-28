@@ -127,7 +127,7 @@ class RDFLibLoader(Loader):
             for _, p, o in graph.triples((subject, None, None)):
                 processed_triples.add((subject, p, o))
                 logger.debug(f" Processing triple {subject} {p} {o}, subject type = {subject_class}")
-                # rdf:type is read as a slot only when the type designator is written on it
+                # Skip rdf:type unless it is the type designator's predicate.
                 if p == RDF.type and p != td_iri:
                     logger.debug(
                         f"Ignoring RDF.type for {subject} {o}, we automatically infer this from {subject_class}"
@@ -138,7 +138,10 @@ class RDFLibLoader(Loader):
                     else:
                         raise MappingError(f"No pred for {p} {type(p)}")
                 else:
-                    slot = schemaview.induced_slot(uri_to_slot[p].name, subject_class)
+                    # Read the type designator's triples into the designator slot.
+                    # Another slot can have the same predicate, such as rdf:type.
+                    slot_def = type_designator_slot if p == td_iri else uri_to_slot[p]
+                    slot = schemaview.induced_slot(slot_def.name, subject_class)
                     range_applicable_elements = schemaview.slot_applicable_range_elements(slot)
                     is_inlined = schemaview.is_inlined(slot)
                     slot_name = underscore(slot.name)
@@ -330,6 +333,7 @@ class RDFLibLoader(Loader):
         :param uri_to_class_map: classes by expanded class URI
         :param schemaview: schema the data conforms to
         :return: the class the value names
+        :raises ValueError: if the value names no class in the schema
         """
         key = str(value)
         if key in uri_to_class_map:

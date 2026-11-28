@@ -1,9 +1,4 @@
-"""Round trip of type designators through RDF.
-
-The dumper gives each node one ``rdf:type``, and the loader reads the designator back,
-whether it holds a class name (``range: string``) or a class CURIE (``range: uriorcurie``),
-and whether or not it is written on ``rdf:type``.
-"""
+"""Round trips of type designators through the rdflib dumper and loader."""
 
 import pytest
 from rdflib import Graph, URIRef
@@ -48,19 +43,69 @@ classes:
     is_a: Foo
 """
 
+TWO_DESIGNATORS = """
+id: https://example.org/foo
+name: foo
+prefixes:
+  linkml: https://w3id.org/linkml/
+  rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+  ex: https://example.org/
+default_prefix: ex
+imports:
+  - linkml:types
+default_range: string
+slots:
+  id:
+    identifier: true
+  type:
+    designates_type: true
+    range: uriorcurie
+    slot_uri: rdf:type
+  kind:
+    designates_type: true
+    range: uriorcurie
+    slot_uri: rdf:type
+  foos:
+    range: Foo
+    multivalued: true
+    inlined_as_list: true
+  quxes:
+    range: Qux
+    multivalued: true
+    inlined_as_list: true
+classes:
+  Baz:
+    tree_root: true
+    slots:
+      - foos
+      - quxes
+  Foo:
+    slots:
+      - id
+      - type
+  Bar:
+    is_a: Foo
+  Qux:
+    slots:
+      - id
+      - kind
+  Quux:
+    is_a: Qux
+"""
+
+DESIGNATORS = [
+    pytest.param("    range: string", "Bar", id="string"),
+    pytest.param("    range: uriorcurie", "ex:Bar", id="uriorcurie"),
+    pytest.param("    range: uriorcurie\n    slot_uri: rdf:type", "ex:Bar", id="uriorcurie-on-rdf-type"),
+    pytest.param("    range: uri", "https://example.org/Bar", id="uri"),
+    pytest.param("    range: uri\n    slot_uri: rdf:type", "https://example.org/Bar", id="uri-on-rdf-type"),
+]
+
 EX_BAR = URIRef("https://example.org/Bar")
 EX_BAR1 = URIRef("https://example.org/bar1")
 
 
-@pytest.mark.parametrize(
-    "designator,value",
-    [
-        ("    range: string", "Bar"),
-        ("    range: uriorcurie", "ex:Bar"),
-        ("    range: uriorcurie\n    slot_uri: rdf:type", "ex:Bar"),
-    ],
-    ids=["string", "uriorcurie", "uriorcurie-on-rdf-type"],
-)
+@pytest.mark.parametrize("designator,value", DESIGNATORS)
 def test_type_designator_round_trip(designator: str, value: str) -> None:
     """A record keeps its class and designator value through RDF, and has one rdf:type."""
     schema = SCHEMA.format(designator=designator)
@@ -77,8 +122,30 @@ def test_type_designator_round_trip(designator: str, value: str) -> None:
     assert loaded.foos[0].type == value
 
 
+@pytest.mark.parametrize("designator,value", DESIGNATORS)
+def test_type_designator_on_root_record(designator: str, value: str) -> None:
+    """The loader finds a root record with a type designator by its rdf:type."""
+    schema = SCHEMA.format(designator=designator)
+    schemaview = SchemaView(schema)
+    model = PythonGenerator(schema).compile_module()
+    data = model.Bar(id="ex:bar1", type=value)
+
+    ttl = rdflib_dumper.dumps(data, schemaview=schemaview)
+    assert rdflib_loader.loads(ttl, target_class=model.Bar, schemaview=schemaview) == data
+
+
+def test_two_type_designators_on_rdf_type() -> None:
+    """Each record keeps its class when two type designators share rdf:type."""
+    schemaview = SchemaView(TWO_DESIGNATORS)
+    model = PythonGenerator(TWO_DESIGNATORS).compile_module()
+    data = model.Baz(foos=[{"id": "ex:bar1", "type": "ex:Bar"}], quxes=[{"id": "ex:quux1", "kind": "ex:Quux"}])
+
+    ttl = rdflib_dumper.dumps(data, schemaview=schemaview)
+    assert rdflib_loader.loads(ttl, target_class=model.Baz, schemaview=schemaview) == data
+
+
 def test_type_designator_value_naming_no_class() -> None:
-    """A designator value that names no class fails with the value in the message."""
+    """The loader rejects a designator value that names no class, and quotes the value."""
     schema = SCHEMA.format(designator="    range: string")
     schemaview = SchemaView(schema)
     model = PythonGenerator(schema).compile_module()
