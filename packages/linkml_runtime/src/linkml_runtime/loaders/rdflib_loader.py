@@ -1,5 +1,6 @@
 import logging
 import urllib
+from collections.abc import Iterable
 from copy import copy
 from dataclasses import dataclass
 from typing import Any, TextIO
@@ -115,15 +116,16 @@ class RDFLibLoader(Loader):
             obj_map[subject] = dict_obj
             type_designator_slot = schemaview.get_type_designator_slot(subject_class)
             td_iri = None
+            td_values: set[Node] = set()  ## designator values to read into the designator slot
             if type_designator_slot:
                 td_iri = URIRef(schemaview.get_uri(type_designator_slot, expand=True))
-                type_vals = list(graph.objects(subject, td_iri))
-                if len(type_vals) > 0:
-                    type_classes = [self._designated_class(x, uri_to_class_map, schemaview) for x in type_vals]
-                    if len(type_classes) > 1:
-                        raise ValueError(f"Ambiguous types for {subject} == {type_classes}")
-                    logger.info(f"Replacing {subject_class} with {type_classes}")
-                    subject_class = type_classes[0].name
+                designated = self._designated_classes(graph, subject, td_iri, uri_to_class_map, schemaview)
+                if designated:
+                    designated_class = self._most_specific_class(subject, designated.values(), schemaview)
+                    logger.info(f"Replacing {subject_class} with {designated_class.name}")
+                    subject_class = designated_class.name
+                    # The designator holds the value that names the chosen class, not its superclasses.
+                    td_values = {v for v, c in designated.items() if c.name == subject_class}
             # process all triples for this node
             for _, p, o in graph.triples((subject, None, None)):
                 processed_triples.add((subject, p, o))
@@ -133,6 +135,8 @@ class RDFLibLoader(Loader):
                     logger.debug(
                         f"Ignoring RDF.type for {subject} {o}, we automatically infer this from {subject_class}"
                     )
+                elif p == td_iri and o not in td_values:
+                    logger.debug(f"Ignoring type designator value {o} for {subject}, of class {subject_class}")
                 elif p not in uri_to_slot:
                     if ignore_unmapped_predicates:
                         unmapped_predicates.add(p)
@@ -343,7 +347,7 @@ class RDFLibLoader(Loader):
     @staticmethod
     def _designated_class(
         value: Node, uri_to_class_map: dict[str, ClassDefinition], schemaview: SchemaView
-    ) -> ClassDefinition:
+    ) -> ClassDefinition | None:
         """Return the class that a type designator value names.
 
         A designator with a ``uri`` or ``uriorcurie`` range holds the class URI,
@@ -353,17 +357,67 @@ class RDFLibLoader(Loader):
         :param value: object of the type designator triple
         :param uri_to_class_map: classes by expanded class URI
         :param schemaview: schema the data conforms to
-        :return: the class the value names
-        :raises ValueError: if the value names no class in the schema
+        :return: the class the value names, or ``None`` if it names no class in the schema
         """
         key = str(value)
         for uri in (key, schemaview.expand_curie(key)):
             if uri in uri_to_class_map:
                 return uri_to_class_map[uri]
-        cls = schemaview.get_class(key)
-        if cls is None:
-            raise ValueError(f"Type designator value {key!r} names no class in the schema")
-        return cls
+        return schemaview.get_class(key)
+
+    def _designated_classes(
+        self,
+        graph: Graph,
+        subject: VALID_SUBJECT,
+        td_iri: URIRef,
+        uri_to_class_map: dict[str, ClassDefinition],
+        schemaview: SchemaView,
+    ) -> dict[Node, ClassDefinition]:
+        """Return the classes that a node's type designator values name.
+
+        A node can have more than one ``rdf:type``: a reasoner adds the superclasses,
+        and another vocabulary can add a type of its own, such as ``owl:NamedIndividual``.
+        When the designator is written on ``rdf:type``, a value that names no class in
+        the schema is left out.
+
+        :param graph: graph that holds the node
+        :param subject: the node
+        :param td_iri: predicate of the type designator
+        :param uri_to_class_map: classes by expanded class URI
+        :param schemaview: schema the data conforms to
+        :return: the class each value names, by value
+        :raises ValueError: if a value on another predicate names no class in the schema
+        """
+        designated: dict[Node, ClassDefinition] = {}
+        for value in graph.objects(subject, td_iri):
+            cls = self._designated_class(value, uri_to_class_map, schemaview)
+            if cls is not None:
+                designated[value] = cls
+            elif td_iri != RDF.type:
+                raise ValueError(f"Type designator value {str(value)!r} names no class in the schema")
+        return designated
+
+    @staticmethod
+    def _most_specific_class(
+        subject: VALID_SUBJECT, classes: Iterable[ClassDefinition], schemaview: SchemaView
+    ) -> ClassDefinition:
+        """Return the class that descends from all the others.
+
+        The type designators page says that the most specific class is chosen.
+
+        :param subject: node the classes are designated for, used only for the error
+        :param classes: classes that the designator values name
+        :param schemaview: schema the data conforms to
+        :return: the class whose ancestors include all the others
+        :raises ValueError: if no class descends from all the others
+        """
+        by_name = {c.name: c for c in classes}
+        for name, cls in by_name.items():
+            if by_name.keys() <= set(schemaview.class_ancestors(name)):
+                return cls
+        raise ValueError(
+            f"Ambiguous types for {subject}: none of {', '.join(sorted(by_name))} descends from all the others"
+        )
 
     def _get_id_dict(self, node: VALID_SUBJECT, schemaview: SchemaView, cn: ClassDefinitionName) -> ANYDICT:
         id_slot = schemaview.get_identifier_slot(cn)

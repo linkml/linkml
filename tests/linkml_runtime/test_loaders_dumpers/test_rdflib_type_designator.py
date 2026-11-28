@@ -248,3 +248,74 @@ def test_type_designator_value_naming_no_class() -> None:
     """
     with pytest.raises(ValueError, match="'Qux' names no class"):
         rdflib_loader.loads(ttl, target_class=model.Baz, schemaview=schemaview)
+
+
+ON_RDF_TYPE = [
+    pytest.param("    range: uriorcurie\n    slot_uri: rdf:type", "{prefix}:{name}", id="uriorcurie-on-rdf-type"),
+    pytest.param("    range: uri\n    slot_uri: rdf:type", "{namespace}{name}", id="uri-on-rdf-type"),
+]
+
+TYPE_PREFIXES = """
+    @prefix ex: <https://example.org/> .
+    @prefix im: <https://example.org/importing/> .
+    @prefix owl: <http://www.w3.org/2002/07/owl#> .
+"""
+
+
+@pytest.mark.parametrize(
+    "types,name",
+    [
+        pytest.param("ex:Bar, ex:Foo", "Bar", id="superclass"),
+        pytest.param("ex:Foo, ex:Bar", "Bar", id="superclass-first"),
+        pytest.param("ex:Bar, owl:NamedIndividual", "Bar", id="other-vocabulary"),
+        pytest.param("owl:NamedIndividual", "Foo", id="other-vocabulary-only"),
+    ],
+)
+@pytest.mark.parametrize("designator,value", ON_RDF_TYPE)
+@pytest.mark.parametrize("generate", [dataclasses_module, pydantic_module], ids=["dataclasses", "pydantic"])
+def test_type_designator_with_second_rdf_type(
+    generate: Callable[[str], ModuleType], designator: str, value: str, types: str, name: str
+) -> None:
+    """A record with a second rdf:type loads as the most specific class that its types name."""
+    schema = SCHEMA.format(designator=designator)
+    schemaview = SchemaView(schema)
+    model = generate(schema)
+    ttl = f"""{TYPE_PREFIXES}
+        [] a ex:Baz ; ex:foos ex:bar1 .
+        ex:bar1 a {types} .
+    """
+    loaded = rdflib_loader.loads(ttl, target_class=model.Baz, schemaview=schemaview)
+    assert type(loaded.foos[0]) is getattr(model, name)
+    assert loaded.foos[0].type == value.format(prefix="ex", namespace="https://example.org/", name=name)
+
+
+@pytest.mark.parametrize("designator,value", ON_RDF_TYPE)
+@pytest.mark.parametrize("generate", [dataclasses_module, pydantic_module], ids=["dataclasses", "pydantic"])
+def test_type_designator_with_second_rdf_type_from_imported_schema(
+    tmp_path: Path, generate: Callable[[str], ModuleType], designator: str, value: str
+) -> None:
+    """A subclass from the importing schema is more specific than the imported classes it descends from."""
+    (tmp_path / "foo.yaml").write_text(SCHEMA.format(designator=designator))
+    (tmp_path / "importing.yaml").write_text(IMPORTING_SCHEMA + "classes:\n  Qux:\n    is_a: Bar\n")
+    schema = str(tmp_path / "importing.yaml")
+    schemaview = SchemaView(schema)
+    model = generate(schema)
+    ttl = f"""{TYPE_PREFIXES}
+        [] a ex:Baz ; ex:foos ex:qux1 .
+        ex:qux1 a ex:Foo, ex:Bar, im:Qux, owl:NamedIndividual .
+    """
+    loaded = rdflib_loader.loads(ttl, target_class=model.Baz, schemaview=schemaview)
+    assert type(loaded.foos[0]) is model.Qux
+    assert loaded.foos[0].type == value.format(prefix="im", namespace="https://example.org/importing/", name="Qux")
+
+
+def test_type_designator_naming_unrelated_classes() -> None:
+    """The loader rejects types of which none descends from all the others, and names their classes."""
+    schemaview = SchemaView(TWO_DESIGNATORS)
+    model = PythonGenerator(TWO_DESIGNATORS).compile_module()
+    ttl = f"""{TYPE_PREFIXES}
+        [] a ex:Baz ; ex:foos ex:bar1 .
+        ex:bar1 a ex:Bar, ex:Quux .
+    """
+    with pytest.raises(ValueError, match="none of Bar, Quux descends from all the others"):
+        rdflib_loader.loads(ttl, target_class=model.Baz, schemaview=schemaview)
