@@ -144,6 +144,29 @@ def test_two_type_designators_on_rdf_type() -> None:
     assert rdflib_loader.loads(ttl, target_class=model.Baz, schemaview=schemaview) == data
 
 
+@pytest.mark.parametrize(
+    "designator,predicate",
+    [
+        pytest.param("    range: uriorcurie", "ex:type", id="uriorcurie"),
+        pytest.param("    range: uriorcurie\n    slot_uri: rdf:type", "a", id="uriorcurie-on-rdf-type"),
+    ],
+)
+def test_type_designator_value_as_literal_curie(designator: str, predicate: str) -> None:
+    """The loader reads a designator value written as a literal CURIE, as older versions of the dumper wrote it."""
+    schema = SCHEMA.format(designator=designator)
+    schemaview = SchemaView(schema)
+    model = PythonGenerator(schema).compile_module()
+    ttl = f"""
+        @prefix ex: <https://example.org/> .
+        @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+        [] a ex:Baz ; ex:foos ex:bar1 .
+        ex:bar1 {predicate} "ex:Bar"^^xsd:anyURI .
+    """
+    loaded = rdflib_loader.loads(ttl, target_class=model.Baz, schemaview=schemaview)
+    assert isinstance(loaded.foos[0], model.Bar)
+    assert loaded.foos[0].type == "ex:Bar"
+
+
 def test_type_designator_value_naming_no_class() -> None:
     """The loader rejects a designator value that names no class, and quotes the value."""
     schema = SCHEMA.format(designator="    range: string")

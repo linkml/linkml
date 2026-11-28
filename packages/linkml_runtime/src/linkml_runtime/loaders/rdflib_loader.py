@@ -327,7 +327,8 @@ class RDFLibLoader(Loader):
         """Return the class that a type designator value names.
 
         A designator with a ``uri`` or ``uriorcurie`` range holds the class URI,
-        and one with a ``string`` range holds the class name.
+        and one with a ``string`` range holds the class name. Older versions of the
+        dumper wrote a ``uriorcurie`` value as a literal CURIE, which is expanded here.
 
         :param value: object of the type designator triple
         :param uri_to_class_map: classes by expanded class URI
@@ -336,8 +337,9 @@ class RDFLibLoader(Loader):
         :raises ValueError: if the value names no class in the schema
         """
         key = str(value)
-        if key in uri_to_class_map:
-            return uri_to_class_map[key]
+        for uri in (key, schemaview.expand_curie(key)):
+            if uri in uri_to_class_map:
+                return uri_to_class_map[uri]
         cls = schemaview.get_class(key)
         if cls is None:
             raise ValueError(f"Type designator value {key!r} names no class in the schema")
