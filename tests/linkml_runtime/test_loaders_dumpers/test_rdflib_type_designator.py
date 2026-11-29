@@ -309,6 +309,32 @@ def test_type_designator_with_second_rdf_type_from_imported_schema(
     assert loaded.foos[0].type == value.format(prefix="im", namespace="https://example.org/importing/", name="Qux")
 
 
+@pytest.mark.parametrize(
+    "types",
+    [
+        pytest.param("ex:Bar, ex:Foo", id="superclass"),
+        pytest.param("ex:Foo, ex:Bar", id="superclass-first"),
+        pytest.param("ex:Bar, owl:NamedIndividual", id="other-vocabulary"),
+    ],
+)
+@pytest.mark.parametrize("designator,value", ON_RDF_TYPE)
+def test_multivalued_type_designator_with_second_rdf_type(designator: str, value: str, types: str) -> None:
+    """A multivalued designator also holds only the value that names the most specific class.
+
+    gen-python cannot build a record with a multivalued designator, so this test loads into Pydantic models.
+    """
+    schema = SCHEMA.format(designator=f"{designator}\n    multivalued: true")
+    schemaview = SchemaView(schema)
+    model = pydantic_module(schema)
+    ttl = f"""{TYPE_PREFIXES}
+        [] a ex:Baz ; ex:foos ex:bar1 .
+        ex:bar1 a {types} .
+    """
+    loaded = rdflib_loader.loads(ttl, target_class=model.Baz, schemaview=schemaview)
+    assert type(loaded.foos[0]) is model.Bar
+    assert loaded.foos[0].type == [value.format(prefix="ex", namespace="https://example.org/", name="Bar")]
+
+
 def test_type_designator_naming_unrelated_classes() -> None:
     """The loader rejects types of which none descends from all the others, and names their classes."""
     schemaview = SchemaView(TWO_DESIGNATORS)
