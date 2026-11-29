@@ -168,6 +168,8 @@ class RDFLibDumper(Dumper):
                 continue
             for v in vs:
                 v_node = self.inject_triples(v, schemaview, graph, slot.range)
+                if slot.designates_type and slot_uri == RDF.type and isinstance(v_node, Literal):
+                    v_node = self._class_uri(v, schemaview)
                 graph.add((element_uri, slot_uri, v_node))
         if not type_added:
             graph.add((element_uri, RDF.type, URIRef(schemaview.get_uri(cn, expand=True))))
@@ -220,3 +222,20 @@ class RDFLibDumper(Dumper):
             return URIRef(urllib.parse.quote(element_id))
         else:
             return checked_iri(schemaview.namespaces().uri_for(element_id), f"Identifier {str(element_id)!r}")
+
+    @staticmethod
+    def _class_uri(class_name: str, schemaview: SchemaView) -> URIRef:
+        """Return the IRI of the class that a type designator value names.
+
+        A designator with a ``string`` range holds the class name. The object of
+        ``rdf:type`` is the class IRI, so a designator on ``rdf:type`` writes that.
+
+        :param class_name: value of the type designator
+        :param schemaview: schema the data conforms to
+        :return: the class IRI
+        :raises ValueError: if the value names no class in the schema
+        """
+        cls = schemaview.get_class(str(class_name))
+        if cls is None:
+            raise ValueError(f"Type designator value {str(class_name)!r} names no class in the schema")
+        return URIRef(schemaview.get_uri(cls, expand=True))

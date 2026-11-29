@@ -184,9 +184,21 @@ class RDFLibLoader(Loader):
                             if member not in processed and slot.range in schemaview.all_classes():
                                 node_tuples_to_visit.append((member, ClassDefinitionName(slot.range)))
                         continue
-                    v = self._object_to_value(
-                        o, slot, range_applicable_elements, is_inlined, namespaces, schemaview, cast_literals, subject
-                    )
+                    range_kind = self._range_term_kind(slot, schemaview)
+                    if p == td_iri and isinstance(o, URIRef) and range_kind is not None and not range_kind.is_node:
+                        # A designator whose values are literals, such as a class name, is written as the class IRI.
+                        v = subject_class
+                    else:
+                        v = self._object_to_value(
+                            o,
+                            slot,
+                            range_applicable_elements,
+                            is_inlined,
+                            namespaces,
+                            schemaview,
+                            cast_literals,
+                            subject,
+                        )
                     if slot.multivalued:
                         if slot_name not in dict_obj:
                             dict_obj[slot_name] = []

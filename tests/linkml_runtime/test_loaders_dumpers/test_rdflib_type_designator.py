@@ -113,6 +113,7 @@ imports:
 
 DESIGNATORS = [
     pytest.param("    range: string", "Bar", id="string"),
+    pytest.param("    range: string\n    slot_uri: rdf:type", "Bar", id="string-on-rdf-type"),
     pytest.param("    range: uriorcurie", "ex:Bar", id="uriorcurie"),
     pytest.param("    range: uriorcurie\n    slot_uri: rdf:type", "ex:Bar", id="uriorcurie-on-rdf-type"),
     pytest.param("    range: uri", "https://example.org/Bar", id="uri"),
@@ -250,7 +251,33 @@ def test_type_designator_value_naming_no_class() -> None:
         rdflib_loader.loads(ttl, target_class=model.Baz, schemaview=schemaview)
 
 
+def test_string_type_designator_on_rdf_type_as_literal() -> None:
+    """The loader reads a class name on rdf:type, as older versions of the dumper wrote a string designator."""
+    schema = SCHEMA.format(designator="    range: string\n    slot_uri: rdf:type")
+    schemaview = SchemaView(schema)
+    model = PythonGenerator(schema).compile_module()
+    ttl = """
+        @prefix ex: <https://example.org/> .
+        [] a ex:Baz ; ex:foos ex:bar1 .
+        ex:bar1 a "Bar" .
+    """
+    loaded = rdflib_loader.loads(ttl, target_class=model.Baz, schemaview=schemaview)
+    assert isinstance(loaded.foos[0], model.Bar)
+    assert loaded.foos[0].type == "Bar"
+
+
+def test_string_type_designator_on_rdf_type_naming_no_class() -> None:
+    """The dumper rejects a string designator value on rdf:type that names no class, and quotes the value."""
+    schema = SCHEMA.format(designator="    range: string\n    slot_uri: rdf:type")
+    model = PythonGenerator(schema).compile_module()
+    data = model.Bar(id="ex:bar1")
+    data.type = "Qux"
+    with pytest.raises(ValueError, match="'Qux' names no class"):
+        rdflib_dumper.dumps(data, schemaview=SchemaView(schema))
+
+
 ON_RDF_TYPE = [
+    pytest.param("    range: string\n    slot_uri: rdf:type", "{name}", id="string-on-rdf-type"),
     pytest.param("    range: uriorcurie\n    slot_uri: rdf:type", "{prefix}:{name}", id="uriorcurie-on-rdf-type"),
     pytest.param("    range: uri\n    slot_uri: rdf:type", "{namespace}{name}", id="uri-on-rdf-type"),
 ]
