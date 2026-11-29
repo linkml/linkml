@@ -188,7 +188,7 @@ def test_type_designator_from_imported_schema(
         request.applymarker(
             pytest.mark.xfail(
                 strict=True,
-                reason="gen-python sets a uri designator to class_model_uri, which takes the importing schema's prefix",
+                reason="gen-python sets a uri designator to class_model_uri, not the class URI (#4321)",
             )
         )
     (tmp_path / "foo.yaml").write_text(SCHEMA.format(designator=designator))
