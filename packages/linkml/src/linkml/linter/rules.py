@@ -9,6 +9,7 @@ from functools import cache
 from itertools import chain
 
 from prefixmaps.io.parser import load_multi_context
+from rdflib.namespace import RDF
 
 from linkml import LOCAL_METAMODEL_YAML_FILE
 from linkml.linter.config.datamodel.config import (
@@ -31,6 +32,7 @@ from linkml_runtime.linkml_model import (
     TypeDefinition,
     TypeDefinitionName,
 )
+from linkml_runtime.utils.rdf_terms import type_term
 from linkml_runtime.utils.schemaview import SchemaView
 
 
@@ -547,3 +549,33 @@ class NoUndeclaredSubsetsRule(LinterRule):
         # types
         for type_name, type_def in schema_view.all_types().items():
             yield from check_element(type_def, f"Type '{type_name}'")
+
+
+class NoLiteralRdfTypeRule(LinterRule):
+    """Disallow a range with literal values on a slot whose `slot_uri` is `rdf:type`.
+
+    The object of `rdf:type` is a class, named by its IRI. On a slot with a range such
+    as `string`, the JSON-LD context and the SHACL shapes treat the values as literals,
+    so a record's type is a string, not a class. This covers a type designator with a
+    `string` range. `uriorcurie` and `uri` are the ranges whose values are IRIs.
+    Not auto-fixable.
+    """
+
+    id = "no_literal_rdf_type"
+
+    def check(self, schema_view: SchemaView, fix: bool = False) -> Iterable[LinterProblem]:
+        all_types = schema_view.all_types()
+        reported: set[tuple[str, str]] = set()
+        for class_name in schema_view.all_classes(imports=False):
+            for slot in schema_view.class_induced_slots(class_name):
+                if not slot.slot_uri or slot.range not in all_types or (slot.name, slot.range) in reported:
+                    continue
+                if schema_view.expand_curie(slot.slot_uri) != str(RDF.type):
+                    continue
+                if type_term(schema_view, slot.range).kind.is_node:
+                    continue
+                reported.add((slot.name, slot.range))
+                yield LinterProblem(
+                    f"Slot '{slot.name}' is on rdf:type with range '{slot.range}', whose values are literals. "
+                    "The object of rdf:type is a class IRI: use range uriorcurie or uri."
+                )
