@@ -555,10 +555,9 @@ class NoLiteralRdfTypeRule(LinterRule):
     """Disallow a range with literal values on a slot whose `slot_uri` is `rdf:type`.
 
     The object of `rdf:type` is a class, named by its IRI. On a slot with a range such
-    as `string`, the JSON-LD context and the SHACL shapes treat the values as literals,
-    so a record's type is a string, not a class. This covers a type designator with a
-    `string` range. `uriorcurie` and `uri` are the ranges whose values are IRIs.
-    Not auto-fixable.
+    as `string`, the JSON-LD context gives the values as literals, so a record's type is
+    a string, not a class. This covers a type designator with a `string` range.
+    `uriorcurie` and `uri` are the ranges whose values are IRIs. Not auto-fixable.
     """
 
     id = "no_literal_rdf_type"

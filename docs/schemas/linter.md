@@ -82,7 +82,7 @@ Disallow `slot_usage` definitions where the name of the slot does not refer to a
 
 ### no_literal_rdf_type ⭐
 
-Disallow a range with literal values, such as `string`, on a slot whose `slot_uri` is `rdf:type`. The object of `rdf:type` is a class, named by its IRI, but the JSON-LD context and the SHACL shapes treat the values of such a slot as literals. This includes a [type designator](type-designators.md) with a `string` range. Use `uriorcurie` or `uri` instead.
+Disallow a range with literal values, such as `string`, on a slot whose `slot_uri` is `rdf:type`. The object of `rdf:type` is a class, named by its IRI, but the JSON-LD context gives the values of such a slot as literals, so a record's type is a string. This includes a [type designator](type-designators.md) with a `string` range. Use `uriorcurie` or `uri` instead.
 
 ### no_xsd_int_type ⭐
 

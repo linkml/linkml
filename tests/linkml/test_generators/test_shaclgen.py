@@ -6,10 +6,13 @@ import rdflib
 from rdflib import RDF, RDFS, SH, Literal, URIRef
 from rdflib.collection import Collection
 
+from linkml.generators.pythongen import PythonGenerator
 from linkml.generators.shacl.shacl_data_type import ShaclDataType
 from linkml.generators.shaclgen import ShaclGenerator
+from linkml_runtime.dumpers import rdflib_dumper
 from linkml_runtime.linkml_model import SlotDefinition
 from linkml_runtime.utils.schema_builder import SchemaBuilder
+from linkml_runtime.utils.schemaview import SchemaView
 
 EXPECTED = [
     (
@@ -2972,3 +2975,49 @@ def test_any_of_with_pattern_pyshacl_end_to_end(input_path):
     for value in ('"x1"', '"za"'):
         ok, _ = conforms(f"{prefixes}\nex:t2 a ex:SlotPatternWithAnyOf ; ex:tag {value} .")
         assert not ok, f"tag {value} violates the slot pattern or matches no branch and must be rejected"
+
+
+_TYPE_DESIGNATOR_SCHEMA = """
+id: https://example.org/foo
+name: foo
+prefixes:
+  linkml: https://w3id.org/linkml/
+  rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+  ex: https://example.org/
+default_prefix: ex
+imports:
+  - linkml:types
+slots:
+  id:
+    identifier: true
+  type:
+    designates_type: true
+    range: {designator_range}
+    slot_uri: rdf:type
+classes:
+  Foo:
+    slots:
+      - id
+      - type
+  Bar:
+    is_a: Foo
+"""
+
+
+@pytest.mark.parametrize("designator_range", ["string", "uriorcurie", "uri"])
+def test_type_designator_on_rdf_type_is_iri(designator_range: str) -> None:
+    """A type designator on rdf:type names a class by its IRI, whatever its range, as the RDF dumper writes it."""
+    import pyshacl
+
+    schema = _TYPE_DESIGNATOR_SCHEMA.format(designator_range=designator_range)
+    shapes = rdflib.Graph().parse(data=ShaclGenerator(schema).serialize(), format="turtle")
+    type_shapes = list(shapes.subjects(SH.path, RDF.type))
+    assert type_shapes
+    for type_shape in type_shapes:
+        assert shapes.value(type_shape, SH.nodeKind) == SH.IRI
+        assert shapes.value(type_shape, SH.datatype) is None
+
+    record = PythonGenerator(schema).compile_module().Bar(id="ex:bar1")
+    data = rdflib_dumper.as_rdf_graph(record, schemaview=SchemaView(schema))
+    conforms, _, text = pyshacl.validate(data_graph=data, shacl_graph=shapes)
+    assert conforms, text
