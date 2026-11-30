@@ -61,6 +61,14 @@ Several projects in the bioimaging community have adopted or are on the verge of
 
 This broadening adoption creates a need to ensure that independently developed LinkML schemas are interoperable. To that effect, we are establishing a set of guidelines and recommendations for schema authors, that we propose as a complement to LinkML’s own documentation. The guidelines aim to promote schemas that are easily reusable, composable, and extensible while preserving backward, and ideally forward, compatibility.
 
+### A Shared LinkML Metadata Schema for FAIR, Machine-Actionable Scientific Data, Models, Agents, and Resources
+
+- **Presenter:** Diana McSpadden
+- **Affiliation:** Thomas Jefferson National Accelerator Facility
+- **Project:** [doi.org/10.18141/3376151](https://doi.org/10.18141/3376151)
+
+As AI, scientific machine learning, and agentic workflows become central to Department of Energy (DOE) science, machine-actionable metadata must cover not only datasets but also models, agents, software, and computing resources. This talk presents a shared LinkML-based framework and extensible “xCards” for describing these resources. Each card pairs validated structured data with human-readable context, enabling automated processing and understanding. FAIR-aligned features include discovery, access, interoperability, reuse, governance, and AI use. Controlled vocabularies, persistent identifiers, and typed relationships connect artifacts into a navigable scientific resource network. Relationships such as is derived from, is trained on, processes, and runs on support provenance, workflow composition, and grounded agent reasoning. Governance, sensitivity, licensing, and access details enable responsible reuse by humans and machines. The presentation covers the schema, standards alignment, validation tools, and integration with emerging xCard registries and discovery services.
+
 ## Session 2: Public-sector, library, geo & cross-domain schemas
 
 ### Making the “Common” in CDEs More Common Using LinkML and Microschemas
@@ -174,7 +182,7 @@ To put this into practice, we built converters in both directions, in ohi LinkML
 
 We will close with a discussion of where the two communities could align, including metamodel features, handling non-standard extensions, and common tooling.
 
-## Session 4: LinkML × AI / agentic
+## Session 4: LinkML × AI / agentic and curation workflows
 
 ### litschema: Turn a folder of PDFs into a dataset you can defend
 
@@ -200,15 +208,17 @@ Scientific dataset documentation is scattered across publications, protocols, an
 
 Knowledge Trust Ladder keeps a repository's scattered knowledge as a collection: catalogued, authenticated and explained, with the trust in every claim left visible
 
-### Fixing category errors in single cell annotation
+### ORINOCO and ORINOCO-Lite: one LinkML-modelled knowledge base behind a research group’s website, slides, etc
 
-- **Presenter:** Sid Cox
-- **Affiliation:** Broad Institute
-- **Project:** [broadinstitute.github.io/warp/docs/Pipelines/scANVI_Pipeline/README](https://broadinstitute.github.io/warp/docs/Pipelines/scANVI_Pipeline/README)
+- **Presenter:** Yaroslav Halchenko
+- **Affiliation:** Center for Open Neuroscience
+- **Project:** [github.com/ORINOCO-Lite](https://github.com/ORINOCO-Lite)
 
-Modern single-cell reference atlases combine high-throughput transcriptomic measurements with multi-level biological taxonomies and curated ontologies. In the Allen Institute and BICAN Whole Mouse Brain consensus atlas (AIT33), 7.64 million cells across 372 donors are organised into five nested levels of detail: 9 neighbourhoods at the top, 43 classes, 414 subclasses, 1,386 supertypes, and 6,721 clusters at the leaf level, cross-referenced to the Cell Ontology (CL) and the Uberon anatomy ontology. In production pipelines such as Broad DSP's WARP scANVI workflow, semi-supervised deep generative models take raw transcript counts across 21,205 genes and assign cell-type labels at each level of this taxonomy.
+Research groups keep the same facts about people, projects, publications and funding in many places: the website, reports, CVs, slides. ORINOCO, developed by Michael Hanke’s Psychoinformatics group (Forschungszentrum Jülich), turns these facts into structured, linked records. They follow LinkML schemas from concepts.datalad.org, are edited through forms that the shacl-vue editor generates from the model, and are stored and served by dedicated services.
 
-When cell-type predictions are exported into downstream tables, knowledge graphs, or ontology files, data pipelines routinely commit a category error: they collapse three fundamentally different kinds of statement into a single representation.
+ORINOCO-Lite, developed and used at the Center for Open Neuroscience, brings the same model and editor to GitHub, so a group need not deploy any services. Records live in a repository in YAML files, edits made with agentic AI (or via shacl-vue) as pull requests, and CI validates and builds the outputs. A template lets a new group start its own site.
+
+We will introduce the schemas, compare the two deployments, and show what one set of records yields: the group website at centerforopenneuroscience.org, a graph explorer, and materializations such as an acknowledgement slide.
 
 ### ohi.dev: An ontology and LinkML schema package manager, for humans and agents
 
@@ -222,13 +232,13 @@ ohi.dev addresses this by treating ontologies as versioned packages. It provides
 
 In this talk we explain the problem ohi.dev solves and show the main ways to use it, from single searches on the command line to managing the ontologies of a whole project. We then demonstrate how AI agents can use ohi.dev as a tool, through sample workflows, and what are the benefits of this approach.
 
-### A Shared LinkML Metadata Schema for FAIR, Machine-Actionable Scientific Data, Models, Agents, and Resources
+### From the Lab to the Knowledge Graph: Building BICAN Metadata Models with LinkML
 
-- **Presenter:** Diana McSpadden
-- **Affiliation:** Thomas Jefferson National Accelerator Facility
-- **Project:** [doi.org/10.18141/3376151](https://doi.org/10.18141/3376151)
+- **Presenter:** Dorota Jarecka
+- **Affiliation:** Massachusetts Institute of Technology
+- **Project:** [brain-bican.github.io/models](https://brain-bican.github.io/models/)
 
-As AI, scientific machine learning, and agentic workflows become central to Department of Energy (DOE) science, machine-actionable metadata must cover not only datasets but also models, agents, software, and computing resources. This talk presents a shared LinkML-based framework and extensible “xCards” for describing these resources. Each card pairs validated structured data with human-readable context, enabling automated processing and understanding. FAIR-aligned features include discovery, access, interoperability, reuse, governance, and AI use. Controlled vocabularies, persistent identifiers, and typed relationships connect artifacts into a navigable scientific resource network. Relationships such as is derived from, is trained on, processes, and runs on support provenance, workflow composition, and grounded agent reasoning. Governance, sensitivity, licensing, and access details enable responsible reuse by humans and machines. The presentation covers the schema, standards alignment, validation tools, and integration with emerging xCard registries and discovery services.
+In BICAN, metadata models are built together with the scientists who produce the data. We start by collecting the fields a lab records, with their definitions, units and example values, in simple tables. These tables are submitted as pull requests to the BICAN Metadata and Ontology Working Group repository, where they are reviewed, aligned with existing fields and ontologies, and versioned. The same CSV tables are the source of the LinkML model: schemasheets turns them into a LinkML schema, and automated workflows generate the other formats (JSON Schema, Python classes, diagrams and documentation). Finally, bkbit, our Python toolkit, reads the data files, creates objects validated against the model, links them through provenance, and writes JSON-LD or Turtle that can be ingested  into the BICAN knowledge graph.
 
 ## Session 5: Tools, generators & workflows II
 
