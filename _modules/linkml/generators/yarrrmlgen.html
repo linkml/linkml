@@ -447,6 +447,28 @@
 <span class="n">DEFAULT_SOURCE_JSON</span> <span class="o">=</span> <span class="s2">&quot;data.json~jsonpath&quot;</span>
 <span class="n">DEFAULT_ITERATOR</span> <span class="o">=</span> <span class="s2">&quot;$[*]&quot;</span>
 
+<span class="c1"># Prefixes that are always available but never stand in as a schema&#39;s own namespace.</span>
+<span class="n">RESERVED_PREFIXES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;rdf&quot;</span><span class="p">,</span> <span class="s2">&quot;linkml&quot;</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_bind_prefix</span><span class="p">(</span><span class="n">px</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="n">namespace</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">preferred</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;ex&quot;</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Return the CURIE prefix in ``px`` bound to ``namespace``, declaring one if needed.</span>
+
+<span class="sd">    An existing declaration of the namespace is reused; otherwise ``preferred`` is</span>
+<span class="sd">    added, suffixed (``ex1``, ``ex2``, ...) if that name is already taken by a</span>
+<span class="sd">    different namespace.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">for</span> <span class="n">prefix</span><span class="p">,</span> <span class="n">reference</span> <span class="ow">in</span> <span class="n">px</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="k">if</span> <span class="n">reference</span> <span class="o">==</span> <span class="n">namespace</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">prefix</span>
+
+    <span class="n">prefix</span><span class="p">,</span> <span class="n">n</span> <span class="o">=</span> <span class="n">preferred</span><span class="p">,</span> <span class="mi">1</span>
+    <span class="k">while</span> <span class="n">prefix</span> <span class="ow">in</span> <span class="n">px</span><span class="p">:</span>
+        <span class="n">prefix</span><span class="p">,</span> <span class="n">n</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">preferred</span><span class="si">}{</span><span class="n">n</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span> <span class="n">n</span> <span class="o">+</span> <span class="mi">1</span>
+
+    <span class="n">px</span><span class="p">[</span><span class="n">prefix</span><span class="p">]</span> <span class="o">=</span> <span class="n">namespace</span>
+    <span class="k">return</span> <span class="n">prefix</span>
+
 
 <div class="viewcode-block" id="YarrrmlGenerator">
 <a class="viewcode-back" href="../../../generators/yarrrml.html#linkml.generators.yarrrmlgen.YarrrmlGenerator">[docs]</a>
@@ -489,6 +511,11 @@
 
     <span class="k">def</span><span class="w"> </span><span class="nf">as_dict</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
         <span class="n">sv</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">schemaview</span>
+        <span class="c1"># Resolve prefixes (and the default CURIE prefix) before building mappings.</span>
+        <span class="c1"># LinkML synthesises default_prefix from the full schema IRI when it is</span>
+        <span class="c1"># omitted; left unresolved that IRI would be emitted in subject position</span>
+        <span class="c1"># (e.g. &quot;https://ex.org/:$(id)&quot;).</span>
+        <span class="n">prefixes</span><span class="p">,</span> <span class="n">default_prefix</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prefixes_with_defaults</span><span class="p">()</span>
         <span class="n">mappings</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
 
         <span class="n">inline_owners</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="p">{}</span>
@@ -591,21 +618,29 @@
             <span class="k">else</span><span class="p">:</span>
                 <span class="n">mapping_dict</span><span class="p">[</span><span class="s2">&quot;sources&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="p">[[</span><span class="bp">self</span><span class="o">.</span><span class="n">source</span><span class="p">]]</span>
 
-            <span class="n">subject</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_subject_template_for_class</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">inline_owners</span><span class="p">)</span>
+            <span class="n">subject</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_subject_template_for_class</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">inline_owners</span><span class="p">,</span> <span class="n">default_prefix</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">subject</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="n">mapping_dict</span><span class="p">[</span><span class="s2">&quot;s&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">subject</span>
 
-            <span class="n">mapping_dict</span><span class="p">[</span><span class="s2">&quot;po&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_po_list_for_class</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">inline_owners</span><span class="p">)</span>
+            <span class="n">mapping_dict</span><span class="p">[</span><span class="s2">&quot;po&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_po_list_for_class</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">inline_owners</span><span class="p">,</span> <span class="n">default_prefix</span><span class="p">)</span>
 
             <span class="n">mappings</span><span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">name</span><span class="p">)]</span> <span class="o">=</span> <span class="n">mapping_dict</span>
 
-        <span class="n">prefixes</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prefixes_with_defaults</span><span class="p">()</span>
         <span class="k">return</span> <span class="p">{</span><span class="s2">&quot;prefixes&quot;</span><span class="p">:</span> <span class="n">prefixes</span><span class="p">,</span> <span class="s2">&quot;mappings&quot;</span><span class="p">:</span> <span class="n">mappings</span><span class="p">}</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_is_json_source</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
         <span class="k">return</span> <span class="s2">&quot;~jsonpath&quot;</span> <span class="ow">in</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">source</span> <span class="ow">or</span> <span class="s2">&quot;&quot;</span><span class="p">)</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_prefixes_with_defaults</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_prefixes_with_defaults</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="nb">str</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Build the output prefix map and resolve the default CURIE prefix.</span>
+
+<span class="sd">        Returns ``(prefixes, default_prefix)``, where ``prefixes`` always includes</span>
+<span class="sd">        ``rdf`` and ``default_prefix`` is always one of its keys. LinkML synthesises</span>
+<span class="sd">        ``schema.default_prefix`` from the schema IRI when it is omitted; that IRI is</span>
+<span class="sd">        not a usable CURIE prefix, so it is declared under a prefix name here — which</span>
+<span class="sd">        keeps the schema&#39;s own namespace rather than substituting a placeholder. The</span>
+<span class="sd">        schema is not modified.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">px</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
 
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">schema</span><span class="o">.</span><span class="n">prefixes</span><span class="p">:</span>
@@ -615,35 +650,36 @@
 
         <span class="n">px</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">&quot;rdf&quot;</span><span class="p">,</span> <span class="s2">&quot;http://www.w3.org/1999/02/22-rdf-syntax-ns#&quot;</span><span class="p">)</span>
 
-        <span class="n">has_user_prefix</span> <span class="o">=</span> <span class="nb">any</span><span class="p">(</span><span class="n">k</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;rdf&quot;</span><span class="p">,</span> <span class="s2">&quot;linkml&quot;</span><span class="p">)</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">px</span><span class="p">)</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">has_user_prefix</span><span class="p">:</span>
-            <span class="n">px</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">&quot;ex&quot;</span><span class="p">,</span> <span class="s2">&quot;https://example.org/default#&quot;</span><span class="p">)</span>
+        <span class="n">default_prefix</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">schema</span><span class="o">.</span><span class="n">default_prefix</span><span class="p">)</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">schema</span><span class="o">.</span><span class="n">default_prefix</span> <span class="k">else</span> <span class="s2">&quot;&quot;</span>
 
-        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">schema</span><span class="o">.</span><span class="n">default_prefix</span><span class="p">:</span>
-            <span class="k">if</span> <span class="s2">&quot;ex&quot;</span> <span class="ow">in</span> <span class="n">px</span><span class="p">:</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">schema</span><span class="o">.</span><span class="n">default_prefix</span> <span class="o">=</span> <span class="s2">&quot;ex&quot;</span>
-            <span class="k">else</span><span class="p">:</span>
-                <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">px</span><span class="p">:</span>
-                    <span class="k">if</span> <span class="n">k</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;rdf&quot;</span><span class="p">,</span> <span class="s2">&quot;linkml&quot;</span><span class="p">):</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">schema</span><span class="o">.</span><span class="n">default_prefix</span> <span class="o">=</span> <span class="n">k</span>
-                        <span class="k">break</span>
+        <span class="k">if</span> <span class="n">default_prefix</span> <span class="ow">in</span> <span class="n">px</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">px</span><span class="p">,</span> <span class="n">default_prefix</span>
 
-        <span class="k">return</span> <span class="n">px</span>
+        <span class="k">if</span> <span class="n">default_prefix</span><span class="p">:</span>
+            <span class="c1"># A namespace IRI rather than a declared prefix: bind it to a name so</span>
+            <span class="c1"># CURIEs are well formed and the schema&#39;s namespace is preserved.</span>
+            <span class="k">return</span> <span class="n">px</span><span class="p">,</span> <span class="n">_bind_prefix</span><span class="p">(</span><span class="n">px</span><span class="p">,</span> <span class="n">default_prefix</span><span class="p">)</span>
+
+        <span class="c1"># No default_prefix at all: use a declared prefix, else an example namespace.</span>
+        <span class="k">for</span> <span class="n">prefix</span> <span class="ow">in</span> <span class="n">px</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">prefix</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">RESERVED_PREFIXES</span><span class="p">:</span>
+                <span class="k">return</span> <span class="n">px</span><span class="p">,</span> <span class="n">prefix</span>
+
+        <span class="k">return</span> <span class="n">px</span><span class="p">,</span> <span class="n">_bind_prefix</span><span class="p">(</span><span class="n">px</span><span class="p">,</span> <span class="s2">&quot;https://example.org/default#&quot;</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_iterator_for_class</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">c</span><span class="p">:</span> <span class="n">ClassDefinition</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">iterator_template</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">&quot;</span><span class="si">{Class}</span><span class="s2">&quot;</span><span class="p">,</span> <span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_subject_template_for_class</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">c</span><span class="p">:</span> <span class="n">ClassDefinition</span><span class="p">,</span> <span class="n">inline_owners</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_subject_template_for_class</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">c</span><span class="p">:</span> <span class="n">ClassDefinition</span><span class="p">,</span> <span class="n">inline_owners</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">default_prefix</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">sv</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">schemaview</span>
         <span class="n">id_slot</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">get_identifier_slot</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
-        <span class="n">prefix</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">schema</span><span class="o">.</span><span class="n">default_prefix</span> <span class="ow">or</span> <span class="s2">&quot;ex&quot;</span>
 
         <span class="k">if</span> <span class="n">id_slot</span><span class="p">:</span>
-            <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">prefix</span><span class="si">}</span><span class="s2">:$(</span><span class="si">{</span><span class="n">id_slot</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">)&quot;</span>
+            <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">default_prefix</span><span class="si">}</span><span class="s2">:$(</span><span class="si">{</span><span class="n">id_slot</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">)&quot;</span>
 
         <span class="n">key_slot</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">get_key_slot</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">key_slot</span><span class="p">:</span>
-            <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">prefix</span><span class="si">}</span><span class="s2">:$(</span><span class="si">{</span><span class="n">key_slot</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">)&quot;</span>
+            <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">default_prefix</span><span class="si">}</span><span class="s2">:$(</span><span class="si">{</span><span class="n">key_slot</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">)&quot;</span>
 
         <span class="c1"># YARRRML parsers fail to execute RML Joins (`condition: equal`) on generated Blank Nodes.</span>
         <span class="c1"># For inlined objects lacking an ID, we synthesize a deterministic IRI using the parent&#39;s ID</span>
@@ -652,24 +688,28 @@
             <span class="n">owner_name</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">inline_owners</span><span class="p">[</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span>
             <span class="n">parent_id</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">get_identifier_slot</span><span class="p">(</span><span class="n">owner_name</span><span class="p">)</span> <span class="ow">or</span> <span class="n">sv</span><span class="o">.</span><span class="n">get_key_slot</span><span class="p">(</span><span class="n">owner_name</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">parent_id</span><span class="p">:</span>
-                <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">prefix</span><span class="si">}</span><span class="s2">:</span><span class="si">{</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">_$(</span><span class="si">{</span><span class="n">parent_id</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">)&quot;</span>
+                <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">default_prefix</span><span class="si">}</span><span class="s2">:</span><span class="si">{</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">_$(</span><span class="si">{</span><span class="n">parent_id</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">)&quot;</span>
 
-        <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">prefix</span><span class="si">}</span><span class="s2">:</span><span class="si">{</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">/$(id)&quot;</span>
+        <span class="c1"># No identifier, key, or owning parent id to template on: a class with no</span>
+        <span class="c1"># identity is a blank node, which YARRRML expresses by omitting the subject.</span>
+        <span class="c1"># Returning None lets the caller drop the `s` key rather than emit an IRI</span>
+        <span class="c1"># referencing a non-existent `id` field.</span>
+        <span class="k">return</span> <span class="kc">None</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_po_list_for_class</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">c</span><span class="p">:</span> <span class="n">ClassDefinition</span><span class="p">,</span> <span class="n">inline_owners</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_po_list_for_class</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">c</span><span class="p">:</span> <span class="n">ClassDefinition</span><span class="p">,</span> <span class="n">inline_owners</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">default_prefix</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
         <span class="n">sv</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">schemaview</span>
         <span class="n">po</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="p">[]</span>
 
         <span class="n">types</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="n">class_uri</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">get_uri</span><span class="p">(</span><span class="n">c</span><span class="p">,</span> <span class="n">expand</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-        <span class="n">class_term</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">class_uri</span><span class="p">)</span> <span class="k">if</span> <span class="n">class_uri</span> <span class="k">else</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">sv</span><span class="o">.</span><span class="n">schema</span><span class="o">.</span><span class="n">default_prefix</span><span class="w"> </span><span class="ow">or</span><span class="w"> </span><span class="s1">&#39;ex&#39;</span><span class="si">}</span><span class="s2">:</span><span class="si">{</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">&quot;</span>
+        <span class="n">class_term</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">class_uri</span><span class="p">)</span> <span class="k">if</span> <span class="n">class_uri</span> <span class="k">else</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">default_prefix</span><span class="si">}</span><span class="s2">:</span><span class="si">{</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">&quot;</span>
         <span class="n">types</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">class_term</span><span class="p">)</span>
 
         <span class="k">for</span> <span class="n">mixin_name</span> <span class="ow">in</span> <span class="n">c</span><span class="o">.</span><span class="n">mixins</span><span class="p">:</span>
             <span class="n">m_cls</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">get_class</span><span class="p">(</span><span class="n">mixin_name</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">m_cls</span><span class="p">:</span>
                 <span class="n">m_uri</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">get_uri</span><span class="p">(</span><span class="n">m_cls</span><span class="p">,</span> <span class="n">expand</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-                <span class="n">m_term</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">m_uri</span><span class="p">)</span> <span class="k">if</span> <span class="n">m_uri</span> <span class="k">else</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">sv</span><span class="o">.</span><span class="n">schema</span><span class="o">.</span><span class="n">default_prefix</span><span class="w"> </span><span class="ow">or</span><span class="w"> </span><span class="s1">&#39;ex&#39;</span><span class="si">}</span><span class="s2">:</span><span class="si">{</span><span class="n">m_cls</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">&quot;</span>
+                <span class="n">m_term</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">m_uri</span><span class="p">)</span> <span class="k">if</span> <span class="n">m_uri</span> <span class="k">else</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">default_prefix</span><span class="si">}</span><span class="s2">:</span><span class="si">{</span><span class="n">m_cls</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">&quot;</span>
                 <span class="k">if</span> <span class="n">m_term</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">types</span><span class="p">:</span>
                     <span class="n">types</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">m_term</span><span class="p">)</span>
 
@@ -677,8 +717,6 @@
             <span class="n">po</span><span class="o">.</span><span class="n">append</span><span class="p">({</span><span class="s2">&quot;p&quot;</span><span class="p">:</span> <span class="s2">&quot;a&quot;</span><span class="p">,</span> <span class="s2">&quot;o&quot;</span><span class="p">:</span> <span class="n">types</span><span class="p">[</span><span class="mi">0</span><span class="p">]})</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">po</span><span class="o">.</span><span class="n">append</span><span class="p">({</span><span class="s2">&quot;p&quot;</span><span class="p">:</span> <span class="s2">&quot;a&quot;</span><span class="p">,</span> <span class="s2">&quot;o&quot;</span><span class="p">:</span> <span class="n">FlowList</span><span class="p">(</span><span class="n">types</span><span class="p">)})</span>
-
-        <span class="n">default_prefix</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">schema</span><span class="o">.</span><span class="n">default_prefix</span> <span class="ow">or</span> <span class="s2">&quot;ex&quot;</span>
 
         <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">sv</span><span class="o">.</span><span class="n">class_induced_slots</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">):</span>
             <span class="n">decl</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">get_slot</span><span class="p">(</span><span class="n">s</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
