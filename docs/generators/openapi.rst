@@ -177,7 +177,7 @@ By default enumerations are declared as separate schemas in the
 
 An enumeration that lists no permissible values becomes a ``type: string``
 schema. An open enumeration has no value-set constraint, so it accepts any
-string, and the schema matches it exactly. The generator does not derive values
+string. The generator does not derive values
 from other value-set constraints, such as ``inherits``, ``include`` or
 ``reachable_from``. For an enumeration with such a constraint, the schema is a
 fallback that also accepts strings outside the enumeration's value set.
