@@ -53,7 +53,7 @@ Total Session 3 time: 15:10 to 16:20 (70 min)
 | -- | -- | -- | -- |
 | 15:10–15:20 | Term Harvester | Damion Dooley | Simon Fraser University |
 | 15:20–15:30 | LinkML Explorer: A highly interactive visualization tool for understanding schemas | Sigfried Gold | |
-| 15:30–15:40 | Standardizing Prefixes, CURIEs, and URIs in LinkML Schemas with the Bioregistry/Semantic Farm | Charles Tapley Hoyt | RWTH Aachen University |
+| 15:30–15:40 | [Standardizing Prefixes, CURIEs, and URIs in LinkML Schemas with the Bioregistry/Semantic Farm](https://doi.org/10.5281/zenodo.24753476) | Charles Tapley Hoyt | RWTH Aachen University |
 | 15:40–15:50 | Tesserops: computable collaboration infrastructure | Julie McMurry | University of North Carolina Chapel Hill |
 | 15:50–16:00 | Native semantic storage: TypeDB as a LinkML store | Alex Walker | TypeDB |
 | 16:00–16:10 | LinkML and Apache Ossie (incubating): two approaches to semantic modeling | Piotr Sowiński | NeverBlink |
