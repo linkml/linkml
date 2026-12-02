@@ -1,7 +1,5 @@
 # Symposium 2026 Schedule
 
-**The schedule is currently under review and is subject to change.**
-
 ## Wednesday, December 2, 2026
 
 In Sessions 1 and 2, each presentation is 12 minutes, followed by 3 minutes for questions (15 minutes in total).
