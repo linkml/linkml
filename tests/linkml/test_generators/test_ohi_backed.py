@@ -15,7 +15,6 @@ import pytest
 import yaml
 
 from linkml.generators.common.ohi import (
-    IN_MEMORY_IMPORTS_DIR,
     OhiBackedGenerator,
     bindings,
     build_info,
@@ -225,7 +224,29 @@ def test_importmap_with_a_schema_in_memory(project):
     in_memory = yaml.safe_load(UNITS_SCHEMA.replace("A unit of measure", "From memory"))
     generator = _CountingGenerator(str(project / "model" / "measures.yaml"), importmap={"units:core": in_memory})
     assert "From memory" in _concepts(generator)
-    assert not Path(IN_MEMORY_IMPORTS_DIR).exists()
+
+
+def test_importmap_schema_in_memory_reads_relative_imports_from_the_schema_directory(
+    project, tmp_path_factory, monkeypatch
+):
+    """As in LinkML-Python, which resolves them against the schema being generated, not the current directory.
+
+    Nothing is written next to the schema, and nothing to the current directory.
+    """
+    helper = UNITS_SCHEMA.replace("https://example.org/units/core", "https://example.org/units/helper")
+    (project / "model" / "helper.yaml").write_text(helper.replace("Unit:", "HelperNextToSchema:"))
+    cwd = tmp_path_factory.mktemp("cwd")
+    (cwd / "helper.yaml").write_text(helper.replace("Unit:", "HelperInCwd:"))
+    monkeypatch.chdir(cwd)
+    in_memory = yaml.safe_load(UNITS_SCHEMA) | {"imports": ["linkml:types", "helper"]}
+    before = {path for root in (project, cwd) for path in root.rglob("*")}
+
+    generator = _CountingGenerator(str(project / "model" / "measures.yaml"), importmap={"units:core": in_memory})
+    concepts = _concepts(generator)
+
+    assert "concept: HelperNextToSchema" in concepts
+    assert "HelperInCwd" not in concepts
+    assert {path for root in (project, cwd) for path in root.rglob("*")} == before
 
 
 def test_importmap_to_a_url_is_not_downloaded(project):

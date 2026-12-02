@@ -54,7 +54,6 @@ class OssieGenerator(OhiBackedGenerator):
     ontology:
       - concept: Person
         type: EntityType
-        iri: personinfo:Person
         description: A human being
         relationships:
           - name: age

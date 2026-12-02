@@ -62,21 +62,24 @@ What gets generated
 The full mapping is described in the `ohi LinkML documentation
 <https://linkml.ohi.dev/docs/generators/ossie/>`_.
 
-Schemas and imports
--------------------
+Imports
+-------
 
-The generator takes the same schemas as the other generators: a path, YAML text, an open file, a
-dict, a parsed ``SchemaDefinition`` or ``SchemaView``, or another generator. ``--importmap``,
-``base_dir`` and ``include`` work as in the other generators too. ohi LinkML then reads the schema
-and resolves its imports itself.
+ohi LinkML resolves the imports of the schema itself, and never downloads them. Imports have to
+be local files, or the ``linkml:`` schemas, which come with ohi LinkML. To import a schema that is
+published at a URL, save a copy of it, and point the import to the copy with ``--importmap``:
 
-There are some differences:
+.. code-block:: bash
 
-- ohi LinkML refuses to download imported schemas from URLs. The built-in ``linkml:`` schemas are
-  bundled, so they always load.
-- Without ``base_dir``, a relative location in the import map is joined to the directory of the
-  schema being generated, not to the directory of the schema that has the import. The two are the
-  same unless an import map entry is used by a schema in another directory.
+   gen-ossie --importmap importmap.json personinfo.yaml
+
+.. code-block:: json
+
+   {"https://example.org/core": "vendor/core"}
+
+Locations in an import map file are relative to the file. In an import map given to
+``OssieGenerator`` as a dict, they are relative to ``base_dir``, or else to the directory of the
+schema being generated.
 
 Docs
 ----

@@ -34,10 +34,12 @@ logger = logging.getLogger(__name__)
 SchemaInput = str | Path | TextIO | Mapping[str, Any] | SchemaDefinition | SchemaView | GeneratorBase
 """Everything a generator takes as its schema. See :attr:`OhiBackedGenerator.schema`."""
 
-IN_MEMORY_IMPORTS_DIR = ".linkml-importmap"
-"""Directory, under the current one, of the made-up locations of the schemas that an import map
-holds in memory, as dicts. Nothing is read from or written to it. It's only there so that the
-relative imports of these schemas are read from the current directory, as in LinkML-Python."""
+IN_MEMORY_IMPORT_NAME = ".linkml-importmap-{index}.yaml"
+"""File name under which ohi LinkML gets each schema that an import map holds in memory, as a dict.
+
+ohi LinkML knows every schema by a path, also the ones it gets as text. These schemas get one in
+the directory of the schema being generated, because LinkML-Python reads their relative imports
+from there too. No such file is read or written: ohi LinkML gets the text from memory."""
 
 
 def bindings():
@@ -62,28 +64,34 @@ def bindings():
 
 
 def ohi_import_options(
-    importmap: str | Path | Mapping[str, Any] | TextIO | None, base: str | Path
+    importmap: str | Path | Mapping[str, Any] | TextIO | None, base: str | Path, schema_directory: str | Path
 ) -> tuple[dict[str, str], dict[str, str]]:
     """Turn a LinkML-Python import map into ohi LinkML's import options.
 
     The map is read with LinkML-Python's own ``parse_import_map``, so it takes the same forms, and
     relative locations are resolved the same way: against the directory of the map file when the
-    map is a path, otherwise against ``base``. Then each schema the map holds in memory, as a dict,
-    gets a made-up location in :data:`IN_MEMORY_IMPORTS_DIR`, and is handed over under it.
+    map is a path, otherwise against ``base``. Each schema the map holds in memory, as a dict, is
+    handed over as text, under a path in ``schema_directory`` named by :data:`IN_MEMORY_IMPORT_NAME`.
 
     >>> import_map, imports = ohi_import_options(
-    ...     {"units:": "deps/units", "https://example.org/core": "/shared/core"}, "/models"
+    ...     {"units:": "deps/units", "https://example.org/core": "/shared/core"}, "/models", "/models/schema"
     ... )
     >>> import_map == {"units:": "/models/deps/units", "https://example.org/core": "/shared/core"}
     True
     >>> imports
     {}
-    >>> import_map, imports = ohi_import_options({"units:core": {"id": "https://example.org/units/core"}}, "/models")
+    >>> import_map, imports = ohi_import_options(
+    ...     {"units:core": {"id": "https://example.org/units/core"}}, "/models", "/models/schema"
+    ... )
+    >>> Path(import_map["units:core"]).as_posix()
+    '/models/schema/.linkml-importmap-0.yaml'
     >>> import_map["units:core"] in imports
     True
 
     :param importmap: the import map, in any form that LinkML-Python's ``--importmap`` takes.
     :param base: the directory to resolve relative locations against when the map is not a file.
+    :param schema_directory: the directory of the schema being generated, where the relative imports
+        of the schemas in memory are read from.
     :return: the import map, and the text of each schema to load from memory, by location.
     """
     if importmap is None:
@@ -93,7 +101,7 @@ def ohi_import_options(
     imports: dict[str, str] = {}
     for index, (key, location) in enumerate(entries.items()):
         if isinstance(location, Mapping):
-            in_memory = str(Path(IN_MEMORY_IMPORTS_DIR, f"{index}.yaml").absolute())
+            in_memory = str(Path(schema_directory, IN_MEMORY_IMPORT_NAME.format(index=index)).absolute())
             imports[in_memory] = yaml.safe_dump(dict(location), sort_keys=False)
             location = in_memory
         import_map[key] = location
@@ -434,7 +442,7 @@ class OhiBackedGenerator(GeneratorBase, metaclass=ABCMeta):
         :return: a ``ohi_linkml.Schema``.
         """
         source = self.source
-        import_map, imports = ohi_import_options(self.importmap, self.base_dir or source.directory)
+        import_map, imports = ohi_import_options(self.importmap, self.base_dir or source.directory, source.directory)
         if source.location is None:
             return ohi_linkml.load_string(source.text, imports, base_dir=source.directory, import_map=import_map)
         if source.text is not None:
