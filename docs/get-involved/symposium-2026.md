@@ -16,7 +16,7 @@ Zoom. The Zoom link for the Symposium will be shared after you register.
 The symposium will be posted on the [LinkML YouTube channel](https://www.youtube.com/@LinkML-org), so you can watch any talks you miss.
 
 ## Register for the Symposium
-**While participation is free, registration via [this form](https://forms.gle/V6CxJkqx3FdqPjqn8) is required to join.** <br> Once you submit the registration form, you will receive an .ics calendar link via email to block the time on your calendar.
+Registration closed at 23:00 on December 1, 2026.
 
 ## Schedule and Abstracts
 Here is a quick look at both days. All times are in UTC, and the schedule is currently under review and subject to change. Select a session to see its talks on the schedule page. You can read the abstract for every presentation on the [abstracts page](symposium-2026-abstracts.md).
