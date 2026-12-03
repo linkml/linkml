@@ -258,6 +258,7 @@ DataHarmonizer's 2.0 vision will be demonstrated - the smooth incorporation of m
 - **Presenter:** James Overton
 - **Affiliation:** Knocean Inc.
 - **Project:** [github.com/rltbl/relatable](https://github.com/rltbl/relatable)
+- **Slides:** <https://doi.org/10.5281/zenodo.24789106>
 
 Relatable is a new tool for connecting your data. Backed by a SQL database, it handles large collections of messy data while you clean them and connect them to terminologies and ontologies. We will demonstrate how you can use your LinkML schema with a Relatable project to load, validate, edit, and share your data.
 
