@@ -8,7 +8,7 @@ In Sessions 1 and 2, each presentation is 12 minutes, followed by 3 minutes for 
 | Time (UTC) | Presentation Title | Presenter | Affiliation |
 | -- | -- | -- | -- |
 | 15:00–15:15 | Welcome & how this works | Nico Matentzoglu | Semanticly |
-| 15:15–15:45 | Keynote: Title TBD | Chris Mungall | Lawrence Berkeley National Laboratory |
+| 15:15–15:45 | Keynote: LinkML: Things new and old | Chris Mungall | Lawrence Berkeley National Laboratory |
 | 15:45-15:55 | Break (10 minutes) | | |
 
 ### Session 1: Schemas & domain modelling
