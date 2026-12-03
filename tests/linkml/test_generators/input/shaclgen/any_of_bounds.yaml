@@ -1,0 +1,67 @@
+id: https://w3id.org/linkml/examples/any_of_bounds
+name: any_of_bounds
+description: Value bounds on any_of branches, on types, and on slots that narrow a bounded type
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://w3id.org/linkml/examples/any_of_bounds/
+default_prefix: ex
+default_range: string
+imports:
+  - linkml:types
+
+types:
+  Percentage:
+    typeof: decimal
+    minimum_value: 0
+    maximum_value: 100
+  Noughties:
+    typeof: date
+    minimum_value: "2000-01-01"
+    maximum_value: "2009-12-31"
+  SeatCount:
+    typeof: integer
+    minimum_value: 0.5
+
+classes:
+  Interval:
+    attributes:
+      low:
+        range: integer
+  Lane:
+    attributes:
+      count:
+        any_of:
+          - range: integer
+            minimum_value: 1
+            maximum_value: 9
+          - range: Interval
+      share:
+        range: Percentage
+      occupancy:
+        any_of:
+          - range: Percentage
+          - range: Interval
+      opened:
+        range: Noughties
+      ratio:
+        any_of:
+          - range: decimal
+            minimum_value: 0.1
+            maximum_value: 0.3
+          - range: Interval
+      founded:
+        any_of:
+          - range: date
+            minimum_value: "2000-01-01"
+          - range: Interval
+      pass_mark:
+        range: Percentage
+        minimum_value: 50
+      level:
+        range: integer
+        any_of:
+          - minimum_value: 1
+            maximum_value: 5
+          - minimum_value: 10
+      seats:
+        range: SeatCount
