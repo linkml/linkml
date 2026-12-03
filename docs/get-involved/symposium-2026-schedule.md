@@ -78,7 +78,7 @@ Total Session 5 time: 17:50 to 18:50 (60 min)
 | Time (UTC) | Presentation Title | Presenter | Affiliation |
 | -- | -- | -- | -- |
 | 17:50–18:00 | DataHarmonizer 2.0 | Damion Dooley | Simon Fraser University |
-| 18:00–18:10 | LinkML is Relatable | James Overton | Knocean Inc. |
+| 18:00–18:10 | [LinkML is Relatable](https://doi.org/10.5281/zenodo.24789106) | James Overton | Knocean Inc. |
 | 18:10–18:20 | ohi LinkML: a modern tool stack for LinkML | Piotr Sowiński | NeverBlink |
 | 18:20–18:30 | From Spec to Study: LinkML-Map in Production with dm-bip | Corey Cox | University of North Carolina Chapel Hill |
 | 18:30–18:40 | From Pydantic to LinkML without changing the schema: migrating the DANDI archive metadata models | Yaroslav Halchenko | Center for Open Neuroscience |
