@@ -143,8 +143,9 @@ The application allows users to selectively render classes in a left-to-right ow
 - **Presenter:** Charles Tapley Hoyt
 - **Affiliation:** RWTH Aachen University
 - **Project:** [github.com/biopragmatics/bioregistry](https://github.com/biopragmatics/bioregistry/)
+- **Slides:** <https://doi.org/10.5281/zenodo.24753476>
 
-LinkML schemas have a first-class notion of a prefix map, which connects CURIE prefixes to URI prefix expansions. The Bioregistry (and its domain-agnostic counterpart, the Semantic Farm) provides an actionable standard for CURIE prefixes and URI prefixes. This presentation introduces a new workflow for validating the prefix map in a given LinkML schema and suggesting improvements to bolster the schema's semantic interoperability. It's available through the Bioregistry Python package and CLI (bioregistry validate linkml).
+LinkML schemas have a first-class notion of a prefix map, which connects CURIE prefixes to URI prefix expansions. The Bioregistry (and its domain-agnostic counterpart, the Semantic Farm) provides an actionable standard for CURIE prefixes and URI prefixes. This presentation introduces a new workflow for validating the prefix map in a given LinkML schema and suggesting improvements to bolster the schema's semantic interoperability. It's available through the Bioregistry Python package and CLI (`bioregistry validate linkml`).
 
 For further reading, see <https://cthoyt.com/2026/01/06/bioregistry-linkml-validation.html>
 
