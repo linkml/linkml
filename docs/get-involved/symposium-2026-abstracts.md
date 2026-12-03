@@ -92,6 +92,7 @@ The National Institutes of Health (NIH) Strategic Plan for Data Science promotes
 - **Presenter:** Bruce W. Herr II
 - **Affiliation:** Indiana University
 - **Project:** [humanatlas.io](https://humanatlas.io)
+- **Slides:** <https://doi.org/10.5281/zenodo.24793891>
 
 The Human Reference Atlas (HRA) for the healthy, adult body is being developed by a team of international, interdisciplinary experts across 25+ consortia. It provides standard terminologies and data structures for describing specimens, biological structures, and spatial positions of experimental datasets and ontology-linked reference anatomical structures (ASs), cell types (CTs), and biomarkers (Bs). The presentation explains how the HRA Knowledge Graph is constructed including its extensible architecture, LinkML usage, automated normalization, enrichment, and publishing pipeline, Linked Open Data deployment, and access through SPARQL, REST APIs, and interactive applications.
 
@@ -143,8 +144,9 @@ The application allows users to selectively render classes in a left-to-right ow
 - **Presenter:** Charles Tapley Hoyt
 - **Affiliation:** RWTH Aachen University
 - **Project:** [github.com/biopragmatics/bioregistry](https://github.com/biopragmatics/bioregistry/)
+- **Slides:** <https://doi.org/10.5281/zenodo.24753476>
 
-LinkML schemas have a first-class notion of a prefix map, which connects CURIE prefixes to URI prefix expansions. The Bioregistry (and its domain-agnostic counterpart, the Semantic Farm) provides an actionable standard for CURIE prefixes and URI prefixes. This presentation introduces a new workflow for validating the prefix map in a given LinkML schema and suggesting improvements to bolster the schema's semantic interoperability. It's available through the Bioregistry Python package and CLI (bioregistry validate linkml).
+LinkML schemas have a first-class notion of a prefix map, which connects CURIE prefixes to URI prefix expansions. The Bioregistry (and its domain-agnostic counterpart, the Semantic Farm) provides an actionable standard for CURIE prefixes and URI prefixes. This presentation introduces a new workflow for validating the prefix map in a given LinkML schema and suggesting improvements to bolster the schema's semantic interoperability. It's available through the Bioregistry Python package and CLI (`bioregistry validate linkml`).
 
 For further reading, see <https://cthoyt.com/2026/01/06/bioregistry-linkml-validation.html>
 
@@ -210,9 +212,10 @@ Knowledge Trust Ladder keeps a repository's scattered knowledge as a collection:
 
 ### ORINOCO and ORINOCO-Lite: one LinkML-modelled knowledge base behind a research group’s website, slides, etc
 
-- **Presenter:** Yaroslav Halchenko
+- **Presenter:** John Lee
 - **Affiliation:** Center for Open Neuroscience
 - **Project:** [github.com/ORINOCO-Lite](https://github.com/ORINOCO-Lite)
+- **Slides:** <https://doi.org/10.5281/zenodo.24787903>
 
 Research groups keep the same facts about people, projects, publications and funding in many places: the website, reports, CVs, slides. ORINOCO, developed by Michael Hanke’s Psychoinformatics group (Forschungszentrum Jülich), turns these facts into structured, linked records. They follow LinkML schemas from concepts.datalad.org, are edited through forms that the shacl-vue editor generates from the model, and are stored and served by dedicated services.
 
@@ -257,6 +260,7 @@ DataHarmonizer's 2.0 vision will be demonstrated - the smooth incorporation of m
 - **Presenter:** James Overton
 - **Affiliation:** Knocean Inc.
 - **Project:** [github.com/rltbl/relatable](https://github.com/rltbl/relatable)
+- **Slides:** <https://doi.org/10.5281/zenodo.24789106>
 
 Relatable is a new tool for connecting your data. Backed by a SQL database, it handles large collections of messy data while you clean them and connect them to terminologies and ontologies. We will demonstrate how you can use your LinkML schema with a Relatable project to load, validate, edit, and share your data.
 
