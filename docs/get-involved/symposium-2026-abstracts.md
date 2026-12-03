@@ -212,9 +212,10 @@ Knowledge Trust Ladder keeps a repository's scattered knowledge as a collection:
 
 ### ORINOCO and ORINOCO-Lite: one LinkML-modelled knowledge base behind a research group’s website, slides, etc
 
-- **Presenter:** Yaroslav Halchenko
+- **Presenter:** John Lee
 - **Affiliation:** Center for Open Neuroscience
 - **Project:** [github.com/ORINOCO-Lite](https://github.com/ORINOCO-Lite)
+- **Slides:** <https://doi.org/10.5281/zenodo.24787903>
 
 Research groups keep the same facts about people, projects, publications and funding in many places: the website, reports, CVs, slides. ORINOCO, developed by Michael Hanke’s Psychoinformatics group (Forschungszentrum Jülich), turns these facts into structured, linked records. They follow LinkML schemas from concepts.datalad.org, are edited through forms that the shacl-vue editor generates from the model, and are stored and served by dedicated services.
 
