@@ -92,6 +92,7 @@ The National Institutes of Health (NIH) Strategic Plan for Data Science promotes
 - **Presenter:** Bruce W. Herr II
 - **Affiliation:** Indiana University
 - **Project:** [humanatlas.io](https://humanatlas.io)
+- **Slides:** <https://doi.org/10.5281/zenodo.24793891>
 
 The Human Reference Atlas (HRA) for the healthy, adult body is being developed by a team of international, interdisciplinary experts across 25+ consortia. It provides standard terminologies and data structures for describing specimens, biological structures, and spatial positions of experimental datasets and ontology-linked reference anatomical structures (ASs), cell types (CTs), and biomarkers (Bs). The presentation explains how the HRA Knowledge Graph is constructed including its extensible architecture, LinkML usage, automated normalization, enrichment, and publishing pipeline, Linked Open Data deployment, and access through SPARQL, REST APIs, and interactive applications.
 

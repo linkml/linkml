@@ -29,7 +29,7 @@ Total Session 2 time: 17:35 to 18:50 (75 min)
 | -- | -- | -- | -- |
 | 17:35–17:50 | Making the “Common” in CDEs More Common Using LinkML and Microschemas | Anne Thessen | University of North Carolina Chapel Hill |
 | 17:50–18:05 | LinkML Common Data Element Microschemas to Support Reuse of Myositis Clinical Research Data | Matthew Diller | National Library of Medicine |
-| 18:05–18:20 | Generating the Human Reference Atlas KG | Bruce W. Herr II | Indiana University |
+| 18:05–18:20 | [Generating the Human Reference Atlas KG](https://doi.org/10.5281/zenodo.24793891) | Bruce W. Herr II | Indiana University |
 | 18:20–18:35 | Heritage/Data Custodian | Simon Kemper | National Archives of the Netherlands, TextPast |
 | 18:35–18:50 | SOMA: An Open Framework for Linking Outcomes, Measurements, Assays, and Evidence Across Biological Scales | Sierra Moxon | Lawrence Berkeley National Laboratory |
 
