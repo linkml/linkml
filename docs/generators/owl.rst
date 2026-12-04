@@ -128,9 +128,11 @@ element, is written as ``skos:inScheme``, and ``title`` as ``dcterms:title``.
 
    gen-owl --exclude-metaslot from_schema --exclude-metaslot title my_schema.yaml
 
-This applies to classes, slots, types, enums, permissible values and the ontology
-header, and the declarations of the predicates that are left out go with them.
-``annotations`` are not affected. A name that is not a metamodel slot is an error.
+This applies to classes, slots, enums, permissible values and the ontology header, and
+the declarations of the predicates that are left out go with them. ``annotations`` are
+not affected. A name the generator never writes is an error: one that is not a metamodel
+slot, one mapped to the ``linkml:`` namespace such as ``is_a``, or one whose range is a
+metamodel class. The error message lists the names that can be excluded.
 
 ``skos:inScheme`` points at the schema ``id``, while the ontology IRI is the ``id`` with
 ``--ontology-uri-suffix`` (``.owl.ttl`` by default) appended. Use ``--ontology-uri-suffix ""``
