@@ -1,7 +1,7 @@
 {{ python_imports }}
 
-metamodel_version = "{{metamodel_version}}"
-version = "{{version if version else None}}"
+metamodel_version = {{ metamodel_version | string | pystr }}
+version = {{ (version if version else None) | string | pystr }}
 
 
 {{ base_model }}

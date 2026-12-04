@@ -14,6 +14,12 @@ from rdflib import URIRef
 import linkml
 from linkml._version import __version__
 from linkml.generators.common.naming import escape_python_keyword
+from linkml.generators.common.python_literals import (
+    python_comment,
+    python_raw_pattern,
+    python_string,
+    python_triple_quoted,
+)
 from linkml.generators.pydanticgen.template import Import, Imports, ObjectImport
 from linkml.generators.python.python_ifabsent_processor import PythonIfAbsentProcessor
 from linkml.utils.deprecation import deprecated_fields, deprecation_warning
@@ -258,28 +264,32 @@ class PythonGenerator(Generator):
 
         split_description = ""
         if self.schema.description:
-            split_description = "\n#   ".join(d for d in self.schema.description.split("\n") if d is not None)
+            description = self.schema.description.replace("\r\n", "\n").replace("\r", "\n")
+            split_description = "\n#   ".join(description.split("\n"))
         # The generation_date line is omitted when the timestamp is suppressed, but the rest
         # of the metadata banner is still emitted.
-        generation_date = f"# Generation date: {self.schema.generation_date}\n" if self.schema.generation_date else ""
+        generation_date = (
+            f"# Generation date: {python_comment(self.schema.generation_date)}\n" if self.schema.generation_date else ""
+        )
+        source_file = python_comment(self.schema.source_file)
         head = (
-            f"""# Auto generated from {self.schema.source_file} by {self.generatorname} version: {self.generatorversion}
-{generation_date}# Schema: {self.schema.name}
+            f"""# Auto generated from {source_file} by {self.generatorname} version: {self.generatorversion}
+{generation_date}# Schema: {python_comment(self.schema.name)}
 #
 """
             if self.metadata
             else ""
         )
 
-        return f"""{head}# id: {self.schema.id}
+        return f"""{head}# id: {python_comment(self.schema.id)}
 # description: {split_description}
-# license: {be(self.schema.license)}
+# license: {python_comment(be(self.schema.license))}
 
 {all_imports.render()}
 {self.gen_imports()}
 
-metamodel_version = "{self.schema.metamodel_version}"
-version = {'"' + self.schema.version + '"' if self.schema.version else None}
+metamodel_version = {python_string(self.schema.metamodel_version)}
+version = {python_string(self.schema.version) if self.schema.version else None}
 
 # Namespaces
 {self.gen_namespaces()}
@@ -419,11 +429,13 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
 
     def gen_namespaces(self) -> str:
         dflt_prefix = self._default_curie_or_uri()
-        dflt = f"CurieNamespace('', '{sfx(dflt_prefix)}')" if ":/" in dflt_prefix else dflt_prefix.upper()
+        dflt = (
+            f"CurieNamespace('', {sfx(dflt_prefix)!r})" if ":/" in dflt_prefix else _safe_python_identifier(dflt_prefix)
+        )
         curienamespace_defs = [
             {
                 "variable": _safe_python_identifier(pfx),
-                "value": f"CurieNamespace('{pfx.replace('.', '_')}', '{self.namespaces[pfx]}')",
+                "value": f"CurieNamespace({pfx.replace('.', '_')!r}, {str(self.namespaces[pfx])!r})",
             }
             for pfx in sorted(self.emit_prefixes)
             if pfx in self.namespaces
@@ -600,7 +612,7 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
         typname = camelcase(typ.name)
         desc = ""
         if typ.description:
-            description = typ.description.replace('"""', "---")
+            description = python_triple_quoted(typ.description.replace('"""', "---"))
             desc = f'\n\t""" {description} """'
         rval.append(f"class {typname}({superclass}):{desc}\n\t{self.gen_type_meta(typ)}\n\n")
         emitted_types.append(typ.name)
@@ -621,7 +633,9 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
         constructor = self.gen_constructor(cls)
 
         wrapped_description = (
-            f'\n\t"""\n\t{wrapped_annotation(be(cls.description))}\n\t"""' if be(cls.description) else ""
+            f'\n\t"""\n\t{python_triple_quoted(wrapped_annotation(be(cls.description)))}\n\t"""'
+            if be(cls.description)
+            else ""
         )
 
         if self.is_class_unconstrained(cls):
@@ -647,7 +661,7 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
             slot = self.schema.slots[slotname]
             if slot.inherited:
                 inherited_slots.append(slot.alias if slot.alias else slotname)
-        inherited_slots_str = ", ".join([f'"{underscore(s)}"' for s in inherited_slots])
+        inherited_slots_str = ", ".join([python_string(underscore(s)) for s in inherited_slots])
         return f"\n\t_inherited_slots: ClassVar[list[str]] = [{inherited_slots_str}]\n"
 
     def gen_class_meta(self, cls: ClassDefinition) -> str:
@@ -661,21 +675,22 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
             cls_python_uri = None
             class_class_curie = None
         if class_class_curie:
-            class_class_curie = f'"{class_class_curie}"'
-        class_class_uri = cls_python_uri if cls_python_uri else f'URIRef("{class_class_uri}")'
+            class_class_curie = python_string(class_class_curie)
+        class_class_uri = cls_python_uri if cls_python_uri else f"URIRef({python_string(class_class_uri)})"
         class_model_uri = self.namespaces.uri_or_curie_for(
             self.schema.default_prefix or "DEFAULT_", camelcase(cls.name)
         )
         if ":/" in class_model_uri:
-            class_model_uri = f'URIRef("{class_model_uri}")'
+            class_model_uri = f"URIRef({python_string(class_model_uri)})"
         else:
             ns, ln = class_model_uri.split(":", 1)
-            class_model_uri = f"{_safe_python_identifier(ns)}.{ln}"
+            ln_suffix = f".{ln}" if ln.isidentifier() and not keyword.iskeyword(ln) else f"[{python_string(ln)}]"
+            class_model_uri = f"{_safe_python_identifier(ns)}{ln_suffix}"
 
         vars = [
             f"class_class_uri: ClassVar[URIRef] = {class_class_uri}",
             f"class_class_curie: ClassVar[str] = {class_class_curie}",
-            f'class_name: ClassVar[str] = "{cls.name}"',
+            f"class_name: ClassVar[str] = {python_string(cls.name)}",
             f"class_model_uri: ClassVar[URIRef] = {class_model_uri}",
         ]
         return "\n\t" + "\n\t".join(vars) + "\n"
@@ -689,19 +704,19 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
             type_python_uri = None
             type_class_curie = None
         if type_class_curie:
-            type_class_curie = f'"{type_class_curie}"'
-        type_class_uri = type_python_uri if type_python_uri else f'URIRef("{type_class_uri}")'
+            type_class_curie = python_string(type_class_curie)
+        type_class_uri = type_python_uri if type_python_uri else f"URIRef({python_string(type_class_uri)})"
         type_model_uri = self.namespaces.uri_or_curie_for(self.schema.default_prefix, camelcase(typ.name))
         if ":/" in type_model_uri:
-            type_model_uri = f'URIRef("{type_model_uri}")'
+            type_model_uri = f"URIRef({python_string(type_model_uri)})"
         else:
             ns, ln = type_model_uri.split(":", 1)
-            ln_suffix = f".{ln}" if ln.isidentifier() and not keyword.iskeyword(ln) else f'["{ln}"]'
+            ln_suffix = f".{ln}" if ln.isidentifier() and not keyword.iskeyword(ln) else f"[{python_string(ln)}]"
             type_model_uri = f"{_safe_python_identifier(ns)}{ln_suffix}"
         type_meta = [
             f"type_class_uri = {type_class_uri}",
             f"type_class_curie = {type_class_curie}",
-            f'type_name = "{typ.name}"',
+            f"type_name = {python_string(typ.name)}",
             f"type_model_uri = {type_model_uri}",
         ]
         return "\n\t".join(type_meta)
@@ -938,7 +953,7 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
         if slot.range in self.schema.enums or (
             cls and slot.inlined and slot.range in self.schema.classes and self.forward_reference(slot.range, cls.name)
         ):
-            rangelist[-1] = f'"{rangelist[-1]}"'
+            rangelist[-1] = python_string(rangelist[-1])
         return str(self.gen_class_reference(rangelist)), prox_type, prox_type_name
 
     @staticmethod
@@ -1435,8 +1450,8 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
             return '"str(uriorcurie)"', None
         safe_ns = _safe_python_identifier(ns)
         return (
-            safe_ns + (f".{ln}" if ln.isidentifier() and not keyword.iskeyword(ln) else f"['{ln}']"),
-            safe_ns + f".curie('{ln}')",
+            safe_ns + (f".{ln}" if ln.isidentifier() and not keyword.iskeyword(ln) else f"[{ln!r}]"),
+            safe_ns + f".curie({ln!r})",
         )
 
     def gen_slotdefs(self) -> str:
@@ -1477,8 +1492,11 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
         # induced_slot(), so resolve structured patterns explicitly here
         # without changing the source SlotDefinition.
         resolved_pattern = self.schemaview.resolve_pattern(slot)
-        pattern = f",\n                   pattern=re.compile(r'{resolved_pattern}')" if resolved_pattern else ""
-        return f"""slots.{python_slot_name} = Slot(uri={slot_uri}, name="{slot.name}", curie={slot_curie},
+        pattern = ""
+        if resolved_pattern:
+            pattern_literal = python_raw_pattern(resolved_pattern, quote="'")
+            pattern = f",\n                   pattern=re.compile({pattern_literal})"
+        return f"""slots.{python_slot_name} = Slot(uri={slot_uri}, name={python_string(slot.name)}, curie={slot_curie},
                    model_uri={slot_model_uri}, domain={domain}, range={rnge}{mappings}{pattern})"""
 
     def gen_enumerations(self) -> str:
@@ -1502,7 +1520,7 @@ class {enum_name}(EnumDefinitionImpl):
         if not be(enum.description):
             return ""
         desc_text = enum.description.replace('"""', "---")
-        return f'"""\n\t{wrapped_annotation(be(desc_text))}\n\t"""'
+        return f'"""\n\t{python_triple_quoted(wrapped_annotation(be(desc_text)))}\n\t"""'
 
     def gen_enum_description(self, enum: EnumDefinition, enum_name: str) -> str:
         return f"""
@@ -1521,11 +1539,11 @@ class {enum_name}(EnumDefinitionImpl):
             else None
         )
         cs = f"\t\tcode_set={enum_code_set},\n" if enum_code_set else ""
-        tag = f'\t\tcode_set_tag="{enum.code_set_tag}",\n' if enum.code_set_tag else ""
-        ver = f'\t\tcode_set_version="{enum.code_set_version}",\n' if enum.code_set_version else ""
+        tag = f"\t\tcode_set_tag={python_string(enum.code_set_tag)},\n" if enum.code_set_tag else ""
+        ver = f"\t\tcode_set_version={python_string(enum.code_set_version)},\n" if enum.code_set_version else ""
         vf = f"\t\tpv_formula=PvFormulaOptions.{enum.pv_formula.code.text},\n" if enum.pv_formula else ""
 
-        return f"""_defn = EnumDefinition(\n\t\tname="{enum_name}",\n{desc}{cs}{tag}{ver}{vf}\t)"""
+        return f"""_defn = EnumDefinition(\n\t\tname={python_string(enum_name)},\n{desc}{cs}{tag}{ver}{vf}\t)"""
 
     def gen_pvs(self, enum: EnumDefinition) -> str:
         """
@@ -1562,9 +1580,8 @@ class {enum_name}(EnumDefinitionImpl):
                     # first line is "        setattr("
                     indent = 12
                     indent_str = indent * " "
-                    pv_text = pv.text.replace('"', '\\"').replace(r"\n", r"\\n")
                     pv_parts = self.gen_pv_constructor(pv, indent)
-                    init_list.append(f'        setattr(cls, "{pv_text}",\n{indent_str}{pv_parts})')
+                    init_list.append(f"        setattr(cls, {python_string(pv.text)},\n{indent_str}{pv_parts})")
 
             add_vals_text = "\n".join(init_list).rstrip()
 
@@ -1592,15 +1609,15 @@ class {enum_name}(EnumDefinitionImpl):
         @return: Permissible value constructor
         """
         constructor = "PermissibleValue"
-        pv_text = pv.text.replace('"', '\\"')
+        pv_text = python_string(pv.text)
 
         if not pv.description and not pv.meaning and not pv.title:
-            return f'{constructor}(text="{pv_text}")'
+            return f"{constructor}(text={pv_text})"
 
         indent_str = (4 + indent) * " "
-        pv_attrs = [f'{indent_str}text="{pv_text}"']
+        pv_attrs = [f"{indent_str}text={pv_text}"]
         if pv.title:
-            pv_attrs.append(f'{indent_str}title="{pv.title}"')
+            pv_attrs.append(f"{indent_str}title={python_string(pv.title)}")
         if pv.description:
             pv_attrs.append(f"{self.process_multiline_string(pv.description, f'{indent_str}description=')}")
         if pv.meaning:
@@ -1620,11 +1637,11 @@ class {enum_name}(EnumDefinitionImpl):
         @param prefix_string: the text to prefix the first line of the output
         @return: formatted string
         """
-        string = input.rstrip().replace('"', '\\"')
-        if len(prefix_string + string) < split_col and input.find("\n") == -1:
-            return f'{prefix_string}"{string}"'
+        string = input.rstrip()
+        if len(prefix_string + string) < split_col and "\n" not in string and "\r" not in string:
+            return f"{prefix_string}{python_string(string)}"
 
-        return f'{prefix_string}"""{string}"""'
+        return f'{prefix_string}"""{python_triple_quoted(string, escape_all_quotes=True)}"""'
 
     def _default_curie_or_uri(self) -> str:
         dflt = self.schema.default_prefix if self.schema.default_prefix else sfx(self.schema.id)

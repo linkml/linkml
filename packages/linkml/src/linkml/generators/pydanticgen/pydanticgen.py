@@ -484,7 +484,7 @@ class PydanticGenerator(OOCodeGenerator, LifecycleMixin):
         pyclass = PydanticClass(
             name=class_python_name,
             bases=self.class_bases.get(class_python_name, PydanticBaseModel.default_name),
-            description=cls.description.replace('"', '\\"') if cls.description is not None else None,
+            description=cls.description,
         )
 
         imports = self._get_imports(cls) if self.split else None
@@ -588,7 +588,7 @@ class PydanticGenerator(OOCodeGenerator, LifecycleMixin):
             if "alias" in slot_args:
                 del slot_args["alias"]
 
-        slot_args["description"] = slot.description.replace('"', '\\"') if slot.description is not None else None
+        slot_args["description"] = slot.description
         predef = self.predefined_slot_values.get(self._get_class_python_name(cls.name), {}).get(slot.name, None)
         if predef is not None:
             slot_args["predefined"] = str(predef)

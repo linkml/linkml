@@ -3,6 +3,7 @@ import re
 from abc import ABC
 from typing import Any, TypeAlias
 
+from linkml.generators.common.python_literals import python_string
 from linkml_runtime import SchemaView
 from linkml_runtime.linkml_model import (
     Boolean,
@@ -362,14 +363,13 @@ class IfAbsentProcessor(ABC):
         return self.schema_view.namespaces().curie_for(uri, True, True) or self._strval(uri)
 
     def _strval(self, txt: str) -> str:
-        txt = str(txt).replace('"', '\\"')
-        return f'"{txt}"'
+        return python_string(txt)
 
     def _map_uri_special_case(self, default_value: str, slot: SlotDefinition, cls: ClassDefinition) -> str:
         if default_value == "class_uri":
-            return f'"{self.schema_view.get_uri(cls, expand=True)}"'
+            return python_string(self.schema_view.get_uri(cls, expand=True))
         elif default_value == "slot_uri":
-            return f'"{self.schema_view.get_uri(slot, expand=True)}"'
+            return python_string(self.schema_view.get_uri(slot, expand=True))
         else:
             raise ValueError(
                 f"Default value must be one of the URI special cases: {self.URI_SPECIAL_CASES}. Got: {default_value}"
@@ -377,9 +377,9 @@ class IfAbsentProcessor(ABC):
 
     def _map_curie_special_case(self, default_value: str, slot: SlotDefinition, cls: ClassDefinition) -> str:
         if default_value == "class_curie":
-            return f'"{self.schema_view.get_uri(cls, expand=False)}"'
+            return python_string(self.schema_view.get_uri(cls, expand=False))
         elif default_value == "slot_curie":
-            return f'"{self.schema_view.get_uri(slot, expand=False)}"'
+            return python_string(self.schema_view.get_uri(slot, expand=False))
         else:
             raise ValueError(
                 f"Default value must be one of the curie special cases: {self.CURIE_SPECIAL_CASES}. "
@@ -387,4 +387,4 @@ class IfAbsentProcessor(ABC):
             )
 
     def _map_default_range_special_case(self, default_value: str, slot: SlotDefinition, cls: ClassDefinition) -> str:
-        return f'"{self.schema_view.schema.default_range}"'
+        return python_string(self.schema_view.schema.default_range)
