@@ -24,6 +24,7 @@ The Human Tumor Atlas Network (HTAN) is a National Cancer Institute-funded progr
 - **Presenter:** Kacper Grzymkowski
 - **Affiliation:** NeverBlink
 - **Project:** [github.com/NeverBlink-OSS/ohi](https://github.com/NeverBlink-OSS/ohi)
+- **Slides:** <https://doi.org/10.5281/zenodo.24820875>
 
 While more ontology languages have appeared recently, most existing ontologies are still only available in OWL. Conversions to LinkML have so far been mostly done by hand or on a case-by-case basis. Our earlier work on SAREF-LinkML showed that ontologies can be converted with good results, but left open the question whether the approach can be scaled.
 
@@ -175,6 +176,7 @@ We present the end-to-end toolchain connecting the two ecosystems: compiling Lin
 - **Presenter:** Piotr Sowiński
 - **Affiliation:** NeverBlink
 - **Project:** [linkml.ohi.dev](https://linkml.ohi.dev/)
+- **Slides:** <https://doi.org/10.5281/zenodo.24821217>
 
 Apache Ossie (incubating), formerly OSI, is a new open initiative, creating specifications for exchanging semantic metadata between analytical and AI systems. Ossie is supported by many leading companies in data, AI, and finance. Ossie’s ontology layer describes business concepts, with mappings to BI metrics. LinkML, as a general-purpose modelling language addresses an overlapping problem. As both communities grow, it is worth asking how closely the two languages align and how to make them interoperable.
 
@@ -228,6 +230,7 @@ We will introduce the schemas, compare the two deployments, and show what one se
 - **Presenter:** Alireza Furutanpey
 - **Affiliation:** NeverBlink
 - **Project:** [ohi.dev](https://ohi.dev)
+- **Slides:** <https://doi.org/10.5281/zenodo.24820569>
 
 Ontologies are meant to be reused, but in practice reuse is difficult. They are published across many institutional websites, their locations change and websites go down, versions are unclear, and they are available in only one or two formats. As a result, both people and AI agents often create new terms instead of reusing established ones.
 
@@ -269,6 +272,7 @@ Relatable is a new tool for connecting your data. Backed by a SQL database, it h
 - **Presenter:** Piotr Sowiński
 - **Affiliation:** NeverBlink
 - **Project:** [linkml.ohi.dev](https://linkml.ohi.dev/)
+- **Slides:** <https://doi.org/10.5281/zenodo.24821037>
 
 Data models often need to be reused across many platforms, processed quickly, and turned reliably into code. LinkML is a mature language for semantic modelling, but its first implementation is written in Python. This makes it hard to use in the JVM or web browsers, and too slow for interactive apps or huge schemas.
 
