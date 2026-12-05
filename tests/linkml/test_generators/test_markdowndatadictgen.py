@@ -69,7 +69,10 @@ def test_format_svg_keeps_foreign_object_content_verbatim():
         '<div xmlns="http://www.w3.org/1999/xhtml" style="white-space: break-spaces;">'
         '<span class="nodeLabel"><p>MeasuredQuantity</p></span></div>'
     )
-    svg = f'<svg xmlns="http://www.w3.org/2000/svg"><g><foreignObject width="10" height="24">{label}</foreignObject></g></svg>'
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg"><g>'
+        f'<foreignObject width="10" height="24">{label}</foreignObject></g></svg>'
+    )
 
     result = DiagramRenderer(pretty_format=True).format_svg(svg)
 
