@@ -2289,7 +2289,7 @@ requires-dist = [
     { name = "jsonschema", extras = ["format"], specifier = ">=4.26.0" },
     { name = "linkml-runtime", editable = "packages/linkml_runtime" },
     { name = "linkml-runtime", extras = ["diff-stable"], marker = "extra == 'diff-stable'", editable = "packages/linkml_runtime" },
-    { name = "neverblink-linkml", specifier = ">=0.18.2,<0.19.0" },
+    { name = "neverblink-linkml", specifier = ">=0.18.8,<0.19.0" },
     { name = "openapi-spec-validator", specifier = ">=0.8.4" },
     { name = "openpyxl" },
     { name = "platformdirs", specifier = ">=4.12.2" },
@@ -2957,18 +2957,18 @@ wheels = [
 
 [[package]]
 name = "neverblink-linkml"
-version = "0.18.2"
+version = "0.18.8"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/ac/1e/d87b9565f951964e2163fc2addeb7d258d86f6e68cc15541ab7381c7003e/neverblink_linkml-0.18.2.tar.gz", hash = "sha256:31f225f9c9c08a7d26e374257a521f7f86502cb9e12fb41f72befec433008c21", size = 67957772, upload-time = "2026-11-10T07:23:29.523Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8d/fd/02817e49c1ab26e3d4e1386c33d3e667f4d72e505c83e32e5b78529890c1/neverblink_linkml-0.18.8.tar.gz", hash = "sha256:ed3787c000113cd9f1f13e54a08e6f5e8579397e0166394f83a888fc44812e08", size = 69752665, upload-time = "2026-12-02T09:58:11.13Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d0/3d/a9e4b22ebbf0e79ad255b29d2deee7104c64da7f900b5a08dc9495761b53/neverblink_linkml-0.18.2-py3-none-macosx_14_0_arm64.whl", hash = "sha256:b092caa47e47c7444781baf42c620c9f6620001276b962700d489c1371cc8361", size = 3626165, upload-time = "2026-11-10T07:23:15.564Z" },
-    { url = "https://files.pythonhosted.org/packages/3b/58/b57d4321e2f02edd73094d6436e4f3f1069a86fd4bb1bfa5ac671b651f6f/neverblink_linkml-0.18.2-py3-none-macosx_14_0_x86_64.whl", hash = "sha256:9eec74c91890a58ab5285724f7e60f5dede8381f89707e2f98257839f473d97f", size = 3762589, upload-time = "2026-11-10T07:23:17.189Z" },
-    { url = "https://files.pythonhosted.org/packages/7b/c2/63449e247f80a974c20083e34b76173d20123ac5a6ce5b921286efbec3ca/neverblink_linkml-0.18.2-py3-none-manylinux_2_17_aarch64.whl", hash = "sha256:4e33c429c1703dac5d796ff0ba4893f80fed968fbca8fb65f5bd89e9c0a0fac1", size = 4647289, upload-time = "2026-11-10T07:23:18.905Z" },
-    { url = "https://files.pythonhosted.org/packages/21/62/c03112ef8f784491df9b23e9ab72c97d5d6fdc1b935d168df250b8cadf36/neverblink_linkml-0.18.2-py3-none-manylinux_2_17_x86_64.whl", hash = "sha256:4c5c80c46a08e2123b4b9eccc10e91efc15a7468f7321deff05ee3bbcefcb815", size = 4935925, upload-time = "2026-11-10T07:23:20.729Z" },
-    { url = "https://files.pythonhosted.org/packages/83/3f/c1014ac095a4ef8263603aa7053f142625aced3c455ec74ffb53076b3719/neverblink_linkml-0.18.2-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:50ed1e4befb8ff7b6a953ee657f730212daf1451c073a50b38453ac67b67e78d", size = 4803906, upload-time = "2026-11-10T07:23:22.253Z" },
-    { url = "https://files.pythonhosted.org/packages/ae/86/f108f16671b02abf995a4fa9b0f582c0f9d84ddfd8672b2f8457f0c8461a/neverblink_linkml-0.18.2-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:fe9d55024198701700dd32a1cde08785dc775f8bac242df32bd0a79d6d25aadf", size = 4925542, upload-time = "2026-11-10T07:23:23.76Z" },
-    { url = "https://files.pythonhosted.org/packages/82/9e/f8024ddd2cd0d0c077eda285509410fb06f5fcfe97822f37366e03c7bd1d/neverblink_linkml-0.18.2-py3-none-win_amd64.whl", hash = "sha256:f29c222aa042b36f7f60ecfd624f10cd9e6d8626583f678164050e4aba7b16ae", size = 3494543, upload-time = "2026-11-10T07:23:25.305Z" },
-    { url = "https://files.pythonhosted.org/packages/07/6c/3784dc16904f792309f5cf6b39aea07cf79efbf966f1d94338605c560ba7/neverblink_linkml-0.18.2-py3-none-win_arm64.whl", hash = "sha256:0d5103c1b9f356f13a5270d383e620e5307402bdb26d3e61c3fa49fc6ae76ac2", size = 2981657, upload-time = "2026-11-10T07:23:27.108Z" },
+    { url = "https://files.pythonhosted.org/packages/20/9e/42c2afc29ea276c78897e50b11abe40ec3f63f61f6894b068a0407ee0a18/neverblink_linkml-0.18.8-py3-none-macosx_13_0_arm64.whl", hash = "sha256:71669f186d32edffc193032981d8dc3eb4c0451985722bf27710005e3fdcfb67", size = 2735839, upload-time = "2026-12-02T09:57:55.478Z" },
+    { url = "https://files.pythonhosted.org/packages/6c/f9/053f7a033bc35cb6328e1d2c74ed889527860eeef32147ae827cb3dcfa78/neverblink_linkml-0.18.8-py3-none-macosx_13_0_x86_64.whl", hash = "sha256:a4e670d27a66ccfb6d9ebf34edba7dde602de2f27fc8775e9c99fbcc80128f7c", size = 2817247, upload-time = "2026-12-02T09:57:57.18Z" },
+    { url = "https://files.pythonhosted.org/packages/24/21/21b47e1cd353f3cdae276081a0ea94716f82cf717b8be1a4bc2c23252bc0/neverblink_linkml-0.18.8-py3-none-manylinux_2_17_aarch64.whl", hash = "sha256:8a374ce5b2a3665481027596a8c980ef4750c857291dce23d59cfcd32a066810", size = 3340268, upload-time = "2026-12-02T09:57:58.971Z" },
+    { url = "https://files.pythonhosted.org/packages/3f/35/8407d9db81f0eec5d1ec8087b8d8ca1cd614062c49fd10f9aa444463d7ef/neverblink_linkml-0.18.8-py3-none-manylinux_2_17_x86_64.whl", hash = "sha256:938ea5ee3652b0867f1899e5e9df3af7bcdf2119f09fba0a97cc133e0f6ba505", size = 3628945, upload-time = "2026-12-02T09:58:00.46Z" },
+    { url = "https://files.pythonhosted.org/packages/2b/33/d6de5ef4f45f5822d8bc7d3bc96adf7821aa89a78a9df806786f52e7e890/neverblink_linkml-0.18.8-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:22661c6139354ea89668bf5c9043ae06869ce107e1617546205b365e2e3bc583", size = 3321468, upload-time = "2026-12-02T09:58:02.454Z" },
+    { url = "https://files.pythonhosted.org/packages/8e/0b/439efd06a8da68db5b2120bf7ec625fa18cc2c76d748177ffae17137fafc/neverblink_linkml-0.18.8-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:8b31f81fc055cbec85e2c6367378bde7eb9105e1317f645b17b93bd8b72266da", size = 3626033, upload-time = "2026-12-02T09:58:04.314Z" },
+    { url = "https://files.pythonhosted.org/packages/22/10/8e546b42d501625b858365ba0d31147f2822517b289bc62ceae9655b4251/neverblink_linkml-0.18.8-py3-none-win_amd64.whl", hash = "sha256:2c4d9d3f03fcc615a36bf0cf2bf0fedd16b0b744ad74f59edcdd6a47761bca6d", size = 3439677, upload-time = "2026-12-02T09:58:05.809Z" },
+    { url = "https://files.pythonhosted.org/packages/c7/10/c478bd2e9cfb381ad5d0196132909da6a4cb66092983a3b9600ce6f14eb5/neverblink_linkml-0.18.8-py3-none-win_arm64.whl", hash = "sha256:81820dd40825996da10a1aa67ba59d894270e191976da4a77b30acf1f2fbc322", size = 3032248, upload-time = "2026-12-02T09:58:07.413Z" },
 ]
 
 [[package]]
