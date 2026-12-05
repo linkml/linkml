@@ -1282,7 +1282,7 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
                 if slot_range == "string":
                     td_value_expression = "self.class_name"
                 elif slot_range == "uri":
-                    td_value_expression = "self.class_model_uri"
+                    td_value_expression = "self.class_class_uri"
                 elif slot_range == "uriorcurie":
                     td_value_expression = (
                         "self.class_class_curie if self.class_class_curie is not None else self.class_class_uri"
