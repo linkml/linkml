@@ -267,6 +267,9 @@ class RDFLibLoader(Loader):
                 raise ValueError(
                     f"Cannot map Literal {o} to a slot {slot.name} whose range {slot.range} is not a type;"
                 )
+            elif slot.range in schemaview.all_types() and schemaview.induced_type(slot.range).base == "str":
+                # str-based types keep the lexical form: o.value may be a datetime whose str() loses the "T" (#4287)
+                return str(o)
             return o.value
         elif isinstance(o, BNode):
             if self._range_term_kind(slot, schemaview) in (TermKind.BLANK_NODE, TermKind.BLANK_NODE_OR_IRI):
