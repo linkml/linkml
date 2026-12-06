@@ -10,9 +10,11 @@ import os
 import urllib.parse as urlparse
 from copy import deepcopy
 from dataclasses import dataclass
+from urllib.error import HTTPError
 
 import click
 from rdflib import Graph
+from rdflib.parser import create_input_source
 from rdflib.plugin import Parser as rdflib_Parser
 from rdflib.plugin import plugins as rdflib_plugins
 
@@ -66,6 +68,23 @@ def _strip_relative_context_refs(jsonld_str: str) -> str:
     return json.dumps(doc)
 
 
+class _RDFJSONLDGenerator(JSONLDGenerator):
+    """Keep generated remote contexts when they are available for RDF parsing."""
+
+    def _include_import_context(self, ref: str, context_list: list) -> bool:
+        if ref in context_list:
+            return False
+        if urlparse.urlparse(ref).scheme in {"http", "https"}:
+            try:
+                create_input_source(ref, format="json-ld").close()
+            except HTTPError as exc:
+                if exc.code == 404:
+                    exc.close()
+                    return False
+                raise
+        return True
+
+
 @dataclass
 class RDFGenerator(Generator):
     # ClassVars
@@ -95,7 +114,7 @@ class RDFGenerator(Generator):
         return canonicalize_rdf_graph(g, output_format=fmt, diff_stable=self.diff_stable)
 
     def end_schema(self, output: str | None = None, context: str = None, **_) -> str:
-        gen = JSONLDGenerator(
+        gen = _RDFJSONLDGenerator(
             self.original_schema,
             format=JSONLDGenerator.valid_formats[0],
             metadata=self.emit_metadata,
@@ -107,7 +126,7 @@ class RDFGenerator(Generator):
         for e in gen.schema.enums.values():
             for pv in e.permissible_values.values():
                 pv.text = urlparse.quote(pv.text)
-        jsonld_str = gen.serialize(context=context)
+        jsonld_str = gen.serialize(context=context.copy() if isinstance(context, list) else context)
 
         # Drop unresolvable per-module ``@context`` refs that
         # ``JSONLDGenerator`` adds for each loaded import (e.g.
