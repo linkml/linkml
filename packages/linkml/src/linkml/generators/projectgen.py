@@ -365,50 +365,25 @@ def cli(
     **kwargs,
 ):
     """
-    Generate an entire project LinkML schema
+    Generate an entire project LinkML schema.
 
-    Generate all downstream artefacts using default configuration:
+    Examples:
 
-    .. code-block: bash
+    gen-project -d . personinfo.yaml
 
-        gen-project -d . personinfo.yaml
+    gen-project --exclude shex -d . personinfo.yaml
 
-    Exclusion lists: all except ShEx:
+    gen-project -I python -I jsonschema -d . personinfo.yaml
 
-    .. code-block: bash
+    gen-project -A 'jsonschema: {top_class: Container}' -d . personinfo.yaml
 
-        gen-project --exclude shex -d . personinfo.yaml
+    gen-project --config-file config.yaml personinfo.yaml
 
-    Inclusion lists: only jsonschema and python:
+    The ``-A`` option is layered over the configuration file by setting, so naming
+    one setting on the command line keeps the other settings from the file.
 
-    .. code-block: bash
-
-       gen-project -I python -I jsonschema -d . personinfo.yaml
-
-    Configuration, on command line:
-
-    .. code-block: bash
-
-        gen-project -A 'jsonschema: {top_class: Container}' -d . personinfo.yaml
-
-    Configuration, via yaml file:
-
-    .. code-block: bash
-
-        gen-project --config config.yaml personinfo.yaml
-
-    config.yaml:
-
-    .. code-block: yaml
-
-        directory: .
-        generator_args:
-          json_schema:
-            top_class: Container
-
-    Both together: ``-A`` is layered over the file setting by setting, so naming one
-    setting on the command line keeps the rest of that generator's settings from the file.
-
+    See https://linkml.io/linkml/generators/project-generator.html#configuration-file
+    for a complete configuration-file example.
     """
     project_config = ProjectConfiguration()
     # Both sources are read together so a mistake in either is reported the same way.
