@@ -3,7 +3,7 @@ import logging
 import re
 from collections.abc import Iterable
 from contextlib import nullcontext as does_not_raise
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Literal
 
@@ -12,8 +12,10 @@ import numpy as np
 import pytest
 import yaml
 
+from linkml.generators.common.class_expression import _only_bounds_number_of_values
 from linkml.generators.jsonschemagen import JsonSchemaGenerator
 from linkml.generators.yamlgen import YAMLGenerator
+from linkml.validator import validate
 from linkml_runtime import SchemaView
 from linkml_runtime.dumpers import json_dumper
 from linkml_runtime.linkml_model import (
@@ -23,6 +25,7 @@ from linkml_runtime.linkml_model import (
     SchemaDefinition,
     SlotDefinition,
 )
+from linkml_runtime.linkml_model.meta import SlotExpression
 from linkml_runtime.loaders import yaml_loader
 from tests.linkml.test_generators.test_pythongen import make_python
 
@@ -2328,3 +2331,558 @@ def test_class_expression_is_a_of_a_class_no_instance_belongs_to(target_class, i
     schema = _SUBCLASS_UNION_SCHEMA.replace("OPERATOR", "none_of").replace("      - is_a: Person\n", "")
     json_schema = json.loads(JsonSchemaGenerator(schema, top_class=target_class).serialize())
     assert jsonschema.Draft7Validator(json_schema).is_valid(instance) == valid
+
+
+_RULE_CONDITION_SCHEMA = """
+id: https://example.org/rule-conditions
+name: rule_conditions
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_range: string
+slots:
+  single: {}
+  several:
+    multivalued: true
+classes:
+  Thing:
+    slots: [single, several]
+    slot_usage:
+      single:
+        multivalued: true
+      several:
+        multivalued: false
+    attributes:
+      guard: {}
+      target: {}
+      tags:
+        multivalued: true
+    rules:
+      - RULE
+"""
+
+
+def _rule_verdict(rule: str, instance: dict) -> bool:
+    """Whether *instance* of Thing is valid under the JSON Schema of the schema with *rule*."""
+    schema = _RULE_CONDITION_SCHEMA.replace("RULE", rule)
+    json_schema = json.loads(JsonSchemaGenerator(schema, top_class="Thing").serialize())
+    return jsonschema.Draft7Validator(json_schema).is_valid(instance)
+
+
+_GUARDED = "preconditions: {slot_conditions: {guard: {value_presence: PRESENT}}}\n        "
+
+
+@pytest.mark.parametrize(
+    "rule,instance,valid",
+    [
+        pytest.param(
+            "deactivated: true\n        "
+            + _GUARDED
+            + "postconditions: {slot_conditions: {target: {equals_string: x}}}",
+            {"guard": "g", "target": "y"},
+            True,
+            id="deactivated",
+        ),
+        *[
+            pytest.param(_GUARDED + f"postconditions: {{slot_conditions: {{tags: {post}}}}}", tags, valid, id=name)
+            for name, post, tags, valid in [
+                ("max-violated", "{maximum_cardinality: 1}", {"guard": "g", "tags": ["a", "b"]}, False),
+                ("max-met", "{maximum_cardinality: 1}", {"guard": "g", "tags": ["a"]}, True),
+                ("min-violated", "{minimum_cardinality: 2}", {"guard": "g", "tags": ["a"]}, False),
+                ("exact-violated", "{exact_cardinality: 1}", {"guard": "g", "tags": ["a", "b"]}, False),
+                ("has-member-violated", "{has_member: {equals_string: m}}", {"guard": "g", "tags": ["a", "b"]}, False),
+                ("has-member-met", "{has_member: {equals_string: m}}", {"guard": "g", "tags": ["a", "m"]}, True),
+                (
+                    "all-members-violated",
+                    "{all_members: {equals_string: m}}",
+                    {"guard": "g", "tags": ["m", "b"]},
+                    False,
+                ),
+                ("all-members-met", "{all_members: {equals_string: m}}", {"guard": "g", "tags": ["m", "m"]}, True),
+                ("not-triggered", "{maximum_cardinality: 1}", {"tags": ["a", "b"]}, True),
+            ]
+        ],
+        pytest.param(
+            "preconditions: {slot_conditions: {tags: {has_member: {equals_string: t}}}}\n        "
+            "postconditions: {slot_conditions: {target: {equals_string: x}}}",
+            {"tags": ["a", "t"], "target": "y"},
+            False,
+            id="has-member-precondition",
+        ),
+        pytest.param(
+            "preconditions: {slot_conditions: {tags: {has_member: {equals_string: t}}}}\n        "
+            "postconditions: {slot_conditions: {target: {equals_string: x}}}",
+            {"tags": ["a", "b"], "target": "y"},
+            True,
+            id="has-member-precondition-not-met",
+        ),
+        pytest.param(
+            "open_world: true\n        "
+            + _GUARDED
+            + "postconditions: {slot_conditions: {tags: {has_member: {equals_string: m}}}}",
+            {"guard": "g"},
+            True,
+            id="open-world-absent",
+        ),
+        *[
+            pytest.param(_GUARDED + f"postconditions: {{slot_conditions: {{tags: {post}}}}}", tags, valid, id=name)
+            for name, post, tags, valid in [
+                ("present-empty", "{value_presence: PRESENT}", {"guard": "g", "tags": []}, False),
+                ("required-empty", "{required: true}", {"guard": "g", "tags": []}, False),
+                ("absent-empty", "{value_presence: ABSENT}", {"guard": "g", "tags": []}, True),
+                ("absent-violated", "{value_presence: ABSENT}", {"guard": "g", "tags": ["a"]}, False),
+            ]
+        ],
+        *[
+            pytest.param(
+                "open_world: true\n        "
+                + _GUARDED
+                + "postconditions: {slot_conditions: {tags: {minimum_cardinality: 2}}}",
+                instance,
+                valid,
+                id=name,
+            )
+            for name, instance, valid in [
+                ("open-world-cardinality-absent", {"guard": "g"}, True),
+                ("open-world-cardinality-empty", {"guard": "g", "tags": []}, True),
+                ("open-world-cardinality-violated", {"guard": "g", "tags": ["a"]}, False),
+            ]
+        ],
+        pytest.param(
+            "preconditions: {slot_conditions: {tags: {maximum_cardinality: 0}}}\n        "
+            "postconditions: {slot_conditions: {target: {equals_string: x}}}",
+            {"target": "y"},
+            False,
+            id="max-zero-precondition-holds-when-absent",
+        ),
+        pytest.param(
+            _GUARDED + "postconditions: {slot_conditions: {target: {maximum_cardinality: 0}}}",
+            {"guard": "g", "target": "t"},
+            False,
+            id="single-valued-max-zero",
+        ),
+        pytest.param(
+            "postconditions: {slot_conditions: {target: {equals_string: x}}}",
+            {"target": "y"},
+            True,
+            id="no-preconditions-not-applied",
+        ),
+        *[
+            pytest.param(
+                f"preconditions: {empty}\n        "
+                "postconditions: {slot_conditions: {target: {equals_string: x}}}",
+                {"target": "y"},
+                True,
+                id=f"{name}-preconditions-not-applied",
+            )
+            for name, empty in [
+                ("empty", "{}"),
+                ("no-slot-conditions", "{slot_conditions: {}}"),
+                ("only-described", "{description: always}"),
+            ]
+        ],
+        pytest.param(
+            "bidirectional: true\n        "
+            + _GUARDED
+            + "postconditions: {slot_conditions: {target: {equals_string: x}}}",
+            {"target": "x"},
+            False,
+            id="bidirectional-inverse",
+        ),
+    ],
+)
+def test_rule_condition_verdicts(rule, instance, valid):
+    """A rule is not applied when deactivated; cardinalities, has_member and all_members constrain
+    the values of a multivalued slot in its conditions, as they do in a class-level expression."""
+    assert _rule_verdict(rule, instance) == valid
+
+
+@pytest.mark.parametrize(
+    "slot,instance,valid",
+    [
+        pytest.param("single", ["x"], True, id="made-multivalued"),
+        pytest.param("single", ["y"], False, id="made-multivalued-violated"),
+        pytest.param("several", "x", True, id="made-single-valued"),
+        pytest.param("several", "y", False, id="made-single-valued-violated"),
+    ],
+)
+def test_rule_condition_uses_the_induced_slot(slot, instance, valid):
+    """A rule condition constrains the slot as induced for the class, so slot_usage decides
+    whether the slot holds a list."""
+    rule = _GUARDED + f"postconditions: {{slot_conditions: {{{slot}: {{equals_string: x}}}}}}"
+    assert _rule_verdict(rule, {"guard": "g", slot: instance}) == valid
+
+
+@pytest.mark.parametrize("tags,valid", [(["m", "m"], True), (["m", "b"], False), ([], True)])
+def test_class_expression_all_members(tags, valid):
+    """all_members in a class-level expression constrains every value of the slot."""
+    schema = _RULE_CONDITION_SCHEMA.replace(
+        "    rules:\n      - RULE\n",
+        "    any_of:\n      - slot_conditions: {tags: {all_members: {equals_string: m}}}\n",
+    )
+    json_schema = json.loads(JsonSchemaGenerator(schema, top_class="Thing").serialize())
+    assert jsonschema.Draft7Validator(json_schema).is_valid({"tags": tags}) == valid
+
+
+def test_all_members_on_a_single_valued_slot_warns(caplog):
+    """all_members constrains the values of a multivalued slot; on another slot it is left out with a warning."""
+    rule = _GUARDED + "postconditions: {slot_conditions: {target: {all_members: {equals_string: m}}}}"
+    with caplog.at_level(logging.WARNING):
+        assert _rule_verdict(rule, {"guard": "g", "target": "b"})
+    assert "Slot 'target': all_members is not translated to JSON Schema, because the slot is not multivalued." in (
+        caplog.text
+    )
+
+
+_RULE_REFERENCE_SCHEMA = """
+id: https://example.org/rule-reference
+name: rule_reference
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_range: string
+classes:
+  Org:
+    attributes:
+      id: {identifier: true}
+      name: {}
+  Person:
+    attributes:
+      kind: {}
+      employer: {range: Org, inlined: INLINED}
+    rules:
+      - BIDIRECTIONAL
+        preconditions: {slot_conditions: {kind: {equals_string: employed}}}
+        postconditions:
+          slot_conditions:
+            employer: {range_expression: {slot_conditions: {name: {equals_string: ACME}}}}
+"""
+
+
+@pytest.mark.parametrize("bidirectional", ["", "bidirectional: true"])
+@pytest.mark.parametrize(
+    "inlined,instance,valid",
+    [
+        pytest.param("false", {"kind": "employed", "employer": "org1"}, True, id="reference"),
+        pytest.param("true", {"kind": "employed", "employer": {"id": "o", "name": "ACME"}}, True, id="inlined-met"),
+        pytest.param(
+            "true", {"kind": "employed", "employer": {"id": "o", "name": "Other"}}, False, id="inlined-violated"
+        ),
+    ],
+)
+def test_rule_range_expression_on_a_reference_is_unknown(bidirectional, inlined, instance, valid):
+    """A reference shows only an identifier, so a range_expression on its slots is unknown: it neither
+    violates a postcondition nor fires the inverse of a bidirectional rule."""
+    schema = _RULE_REFERENCE_SCHEMA.replace("INLINED", inlined).replace(
+        "BIDIRECTIONAL", bidirectional or "description: employed at ACME"
+    )
+    json_schema = json.loads(JsonSchemaGenerator(schema, top_class="Person").serialize())
+    assert jsonschema.Draft7Validator(json_schema).is_valid(instance) == valid
+
+
+@pytest.mark.parametrize(
+    "inlined,employer,kind,valid",
+    [
+        pytest.param("false", "org1", "acme", True, id="unknown-does-not-fire-else"),
+        pytest.param("false", "org1", None, True, id="unknown-does-not-fire-then"),
+        pytest.param("true", {"id": "o", "name": "ACME"}, "acme", True, id="then-met"),
+        pytest.param("true", {"id": "o", "name": "ACME"}, None, False, id="then-violated"),
+        pytest.param("true", {"id": "o", "name": "Other"}, "other", True, id="else-met"),
+        pytest.param("true", {"id": "o", "name": "Other"}, "acme", False, id="else-violated"),
+    ],
+)
+def test_rule_precondition_on_a_reference_is_unknown(inlined, employer, kind, valid):
+    """An unknown precondition fires neither the postconditions nor the elseconditions."""
+    rules = _RULE_REFERENCE_SCHEMA.index("    rules:")
+    schema = (
+        _RULE_REFERENCE_SCHEMA[:rules].replace("INLINED", inlined)
+        + """
+    rules:
+      - preconditions:
+          slot_conditions:
+            employer: {range_expression: {slot_conditions: {name: {equals_string: ACME}}}}
+        postconditions: {slot_conditions: {kind: {required: true}}}
+        elseconditions: {slot_conditions: {kind: {equals_string: other}}}
+"""
+    )
+    json_schema = json.loads(JsonSchemaGenerator(schema, top_class="Person").serialize())
+    instance = {"employer": employer} | ({"kind": kind} if kind else {})
+    assert jsonschema.Draft7Validator(json_schema).is_valid(instance) == valid
+
+
+@pytest.mark.parametrize(
+    "open_world,condition,instance,valid",
+    [
+        pytest.param("false", "{maximum_cardinality: 1}", {"tags": []}, True, id="maximum-empty"),
+        pytest.param("false", "{maximum_cardinality: 1}", {}, True, id="maximum-absent"),
+        pytest.param("false", "{maximum_cardinality: 1, unit: {symbol: m}}", {}, True, id="maximum-and-unit-absent"),
+        pytest.param("false", "{maximum_cardinality: 1}", {"tags": ["a", "b"]}, False, id="maximum-exceeded"),
+        pytest.param("false", "{minimum_cardinality: 2}", {"tags": []}, False, id="minimum-empty"),
+        pytest.param("false", "{equals_string: a}", {}, False, id="value-absent"),
+        pytest.param("false", "{maximum_cardinality: 1, equals_string: a}", {}, False, id="maximum-and-value-absent"),
+        pytest.param("false", "{minimum_cardinality: 0, pattern: a}", {}, False, id="minimum-and-value-absent"),
+        pytest.param("false", "{range: string, required: false}", {"tags": None}, True, id="null-is-no-value"),
+        pytest.param("false", "{range: string}", {"tags": None}, False, id="null-is-no-value-required"),
+        pytest.param("true", "{minimum_cardinality: 2}", {}, True, id="open-world-absent"),
+        pytest.param("true", "{minimum_cardinality: 2, required: false}", {}, True, id="open-world-not-required"),
+        pytest.param("true", "{minimum_cardinality: 2, required: true}", {}, False, id="open-world-required"),
+        pytest.param("true", "{minimum_cardinality: 2, required: false}", {"tags": ["a"]}, False, id="open-world-one"),
+    ],
+)
+def test_rule_postcondition_on_the_number_of_values(open_world, condition, instance, valid):
+    """No value is at most one value. An open-world postcondition may be left out, also with ``required: false``."""
+    schema = f"""
+id: https://example.org/counts
+name: counts
+prefixes: {{linkml: https://w3id.org/linkml/}}
+imports: [linkml:types]
+default_range: string
+classes:
+  Thing:
+    attributes:
+      guard: {{}}
+      tags: {{multivalued: true}}
+    rules:
+      - open_world: {open_world}
+        preconditions: {{slot_conditions: {{guard: {{equals_string: g}}}}}}
+        postconditions: {{slot_conditions: {{tags: {condition}}}}}
+"""
+    json_schema = json.loads(JsonSchemaGenerator(schema, top_class="Thing").serialize())
+    assert jsonschema.Draft7Validator(json_schema).is_valid({"guard": "g"} | instance) == valid
+
+
+@pytest.mark.parametrize("condition", ["{maximum_cardinality: 1}", "{minimum_cardinality: 0, maximum_cardinality: 1}"])
+@pytest.mark.parametrize(
+    "tags,target,valid",
+    [
+        ({}, "then", True),
+        ({}, "else", False),
+        ({"tags": []}, "then", True),
+        ({"tags": []}, "else", False),
+        ({"tags": ["a", "b"]}, "then", False),
+        ({"tags": ["a", "b"]}, "else", True),
+    ],
+)
+def test_rule_precondition_on_the_number_of_values(condition, tags, target, valid):
+    """No value is at most one value, so it fires the postconditions, and more values fire the elseconditions."""
+    rule = (
+        f"preconditions: {{slot_conditions: {{tags: {condition}}}}}\n        "
+        "postconditions: {slot_conditions: {target: {equals_string: then}}}\n        "
+        "elseconditions: {slot_conditions: {target: {equals_string: else}}}"
+    )
+    assert _rule_verdict(rule, tags | {"target": target}) == valid
+
+
+@pytest.mark.parametrize(
+    "rule,instance,valid",
+    [
+        pytest.param(
+            "bidirectional: true\n        "
+            + _GUARDED
+            + "postconditions: {slot_conditions: {target: {equals_string: x}}}",
+            {},
+            True,
+            id="absent-does-not-fire-the-converse",
+        ),
+        *[
+            pytest.param(
+                _GUARDED + "postconditions: {none_of: [{slot_conditions: {target: {equals_string: x}}}]}",
+                instance,
+                valid,
+                id=name,
+            )
+            for name, instance, valid in [
+                ("none-of-absent", {"guard": "g"}, True),
+                ("none-of-met", {"guard": "g", "target": "y"}, True),
+                ("none-of-violated", {"guard": "g", "target": "x"}, False),
+            ]
+        ],
+    ],
+)
+def test_open_world_postcondition_of_an_absent_slot_is_unknown(rule, instance, valid):
+    """An open-world postcondition "may be omitted in instance data": then it is neither true nor false."""
+    assert _rule_verdict("open_world: true\n        " + rule, instance) == valid
+
+
+@pytest.mark.parametrize(
+    "presence,may_be_absent",
+    [
+        ("", True),
+        (", required: false", True),
+        (", value_presence: UNCOMMITTED", True),
+        (", required: true, value_presence: UNCOMMITTED", True),
+        (", required: true", False),
+        (", value_presence: PRESENT", False),
+    ],
+)
+def test_open_world_postcondition_on_a_member_of_an_absent_slot(presence, may_be_absent):
+    """Only a stated presence keeps the slot from being omitted, and ``UNCOMMITTED`` states none."""
+    rule = _GUARDED + f"postconditions: {{slot_conditions: {{tags: {{has_member: {{equals_string: x}}{presence}}}}}}}"
+    assert _rule_verdict("open_world: true\n        " + rule, {"guard": "g"}) == may_be_absent
+    assert not _rule_verdict("open_world: true\n        " + rule, {"guard": "g", "tags": ["y"]})
+
+
+@pytest.mark.parametrize("identifier", ["", ", identifier: true"])
+@pytest.mark.parametrize("expression,fires", [("Thing", True), ("Parent", True), ("Other", False)])
+def test_rule_condition_is_a(identifier, expression, fires):
+    """Every instance of a class is one of the class and its ancestors, and none of an unrelated class."""
+    schema = f"""
+id: https://example.org/kinds
+name: kinds
+prefixes: {{linkml: https://w3id.org/linkml/}}
+imports: [linkml:types]
+default_range: string
+classes:
+  Parent:
+    attributes:
+      id: {{required: true{identifier}}}
+      target: {{}}
+  Other: {{is_a: Parent}}
+  Thing:
+    is_a: Parent
+    rules:
+      - preconditions: {{is_a: {expression}}}
+        postconditions: {{slot_conditions: {{target: {{required: true}}}}}}
+"""
+    json_schema = json.loads(JsonSchemaGenerator(schema, top_class="Thing").serialize())
+    validator = jsonschema.Draft7Validator(json_schema)
+    assert validator.is_valid({"id": "i", "target": "t"})
+    assert validator.is_valid({"id": "i"}) != fires
+
+
+def test_class_expression_condition_on_an_identifier_with_curies():
+    """Under use_curies a condition on the identifier names the property the class definition uses."""
+    schema = """
+id: https://example.org/ids
+name: ids
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/ids/
+default_prefix: ex
+imports:
+  - linkml:types
+default_range: string
+classes:
+  Thing:
+    attributes:
+      id: {identifier: true}
+    none_of:
+      - slot_conditions: {id: {equals_string: bad}}
+"""
+    json_schema = json.loads(JsonSchemaGenerator(schema, top_class="Thing", use_curies=True).serialize())
+    validator = jsonschema.Draft7Validator(json_schema)
+    assert validator.is_valid({"id": "good"})
+    assert not validator.is_valid({"id": "bad"})
+
+
+@pytest.mark.parametrize(
+    "condition,holds_without_value",
+    [
+        ("{value_presence: PRESENT}", False),
+        ("{required: true}", False),
+        ("{pattern: '^x'}", False),
+        ("{none_of: [{equals_string: y}]}", False),
+        ("{range: string}", False),
+        ("{range: string, required: false}", True),
+        ("{equals_string: x, required: false}", True),
+        ("{value_presence: ABSENT}", True),
+        ("{maximum_cardinality: 0}", True),
+        ("{maximum_cardinality: 1, recommended: true}", True),
+        ("{minimum_cardinality: 1, maximum_cardinality: 0}", False),
+    ],
+)
+@pytest.mark.parametrize("instance", [{}, {"target": None}], ids=["absent", "null"])
+def test_rule_condition_reads_null_as_no_value(condition, holds_without_value, instance):
+    """A null means that the slot has no value, in preconditions and postconditions."""
+    conditions = f"{{slot_conditions: {{target: {condition}}}}}"
+    assert _rule_verdict(f"{_GUARDED}postconditions: {conditions}", {"guard": "g"} | instance) == holds_without_value
+    violated = "postconditions: {slot_conditions: {guard: {value_presence: ABSENT}}}"
+    rule = f"preconditions: {conditions}\n        {violated}"
+    assert _rule_verdict(rule, {"guard": "g"} | instance) != holds_without_value
+
+
+@pytest.mark.parametrize(
+    "condition,holds_without_value",
+    [
+        ("{value_presence: PRESENT}", False),
+        ("{required: true}", False),
+        ("{equals_string: x}", True),
+        ("{value_presence: ABSENT}", True),
+        ("{maximum_cardinality: 0}", True),
+    ],
+)
+@pytest.mark.parametrize("instance", [{}, {"target": None}], ids=["absent", "null"])
+def test_class_expression_reads_null_as_no_value(condition, holds_without_value, instance):
+    """In the operators of a class, a null means that the slot has no value, too."""
+    schema = _RULE_CONDITION_SCHEMA.replace(
+        "    rules:\n      - RULE", f"    any_of: [{{slot_conditions: {{target: {condition}}}}}]"
+    )
+    json_schema = json.loads(JsonSchemaGenerator(schema, top_class="Thing").serialize())
+    assert jsonschema.Draft7Validator(json_schema).is_valid(instance) == holds_without_value
+
+
+@pytest.mark.parametrize("include_null", [True, False])
+@pytest.mark.parametrize("required", ["", ", required: true"], ids=["optional", "required"])
+@pytest.mark.parametrize(
+    "any_range", ["range: Any", "any_of: [{range: Any}, {range: string}]"], ids=["range", "any_of"]
+)
+def test_condition_reads_null_of_any_as_no_value(any_range, required, include_null):
+    """The definition of ``linkml:Any`` allows null, which a condition still reads as no value."""
+    schema = f"""
+id: https://example.org/any-null
+name: any_null
+prefixes: {{linkml: https://w3id.org/linkml/}}
+imports: [linkml:types]
+default_range: string
+classes:
+  Any: {{class_uri: linkml:Any}}
+  Thing:
+    attributes: {{anything: {{{any_range}{required}}}, other: {{}}}}
+    any_of:
+      - slot_conditions: {{anything: {{value_presence: PRESENT}}}}
+      - slot_conditions: {{other: {{equals_string: x, required: true}}}}
+"""
+    json_schema = JsonSchemaGenerator(schema, top_class="Thing", include_null=include_null).generate()
+    validator = jsonschema.Draft201909Validator(json_schema)
+    assert validator.is_valid({"anything": 1})
+    assert validator.is_valid({"anything": None, "other": "x"})
+    assert not validator.is_valid({"anything": None, "other": "y"})
+
+
+def test_condition_with_a_date_bound():
+    """A YAML date in a condition, which JSON has no value for, does not stop the validation of an instance."""
+    schema = """
+id: https://example.org/date-bound
+name: date_bound
+prefixes: {linkml: https://w3id.org/linkml/}
+imports: [linkml:types]
+default_range: string
+classes:
+  Thing:
+    attributes: {day: {range: date}, note: {}}
+    any_of:
+      - slot_conditions: {day: {minimum_value: 2020-01-01}}
+      - slot_conditions: {note: {required: true}}
+"""
+    assert validate({"note": "a"}, schema, target_class="Thing").results == []
+
+
+def test_metaslots_next_to_a_bound_on_the_number_of_values():
+    """Next to a bound on the number of values, a metaslot constrains the values unless it only says how they are
+    represented or read or gives advice. A metaslot that the metamodel adds has to be put into one of the groups."""
+    neutral = {"recommended", "multivalued", "inlined", "inlined_as_list", "unit", "implicit_prefix"}
+    bounds = {"minimum_cardinality", "maximum_cardinality", "exact_cardinality"}
+    constraints = {
+        *("range", "range_expression", "enum_range", "bindings", "array", "required", "value_presence"),
+        *("minimum_value", "maximum_value", "pattern", "structured_pattern"),
+        *("equals_string", "equals_string_in", "equals_number", "equals_expression"),
+        *("has_member", "all_members", "any_of", "all_of", "exactly_one_of", "none_of"),
+    }
+    metaslots = {field.name for field in fields(SlotExpression)}
+    assert metaslots == neutral | bounds | constraints
+    for metaslot in metaslots:
+        condition = SlotDefinition("tags", maximum_cardinality=1)
+        setattr(condition, metaslot, 1)
+        assert _only_bounds_number_of_values(condition) == (metaslot not in constraints), metaslot
