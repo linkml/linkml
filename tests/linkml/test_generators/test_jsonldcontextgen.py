@@ -1,16 +1,23 @@
 import json
 import re
 import textwrap
+from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
-from rdflib import OWL, RDF, XSD, Graph, Literal, URIRef
+from pyshacl import validate as pyshacl_validate
+from rdflib import OWL, RDF, SKOS, XSD, Graph, Literal, URIRef
 
 from linkml.generators import ContextGenerator, JSONLDGenerator, OwlSchemaGenerator
 from linkml.generators.jsonldcontextgen import ContextGenerator as FrameContextGenerator
 from linkml.generators.jsonldcontextgen import cli as jsonld_context_cli
 from linkml.generators.owlgen import cli as owl_cli
+from linkml.generators.pythongen import PythonGenerator
+from linkml.generators.shaclgen import ShaclGenerator
 from linkml.utils.deprecation import EMITTED, XSD_ANYURI_AS_IRI_OPTION
+from linkml_runtime import SchemaView
+from linkml_runtime.dumpers import rdflib_dumper
+from linkml_runtime.utils.compile_python import compile_python
 from tests.linkml.utils.compare_jsonld_context import CompareJsonldContext
 from tests.linkml.utils.validate_jsonld_context import RdfExpectations
 
@@ -1208,7 +1215,7 @@ def test_eligible_enum_gets_vocab_coercion(tmp_path):
     assert scoped["description"] == "skos:prefLabel"
 
 
-INELIGIBLE_TEXT_MISMATCH_SCHEMA = """\
+TEXT_MISMATCH_SCHEMA = """\
     id: https://example.org/test
     name: test
     default_prefix: test
@@ -1237,15 +1244,18 @@ INELIGIBLE_TEXT_MISMATCH_SCHEMA = """\
 """
 
 
-def test_text_mismatch_falls_back_to_enum_context(tmp_path):
-    """Enum where text != meaning local name falls back to ENUM_CONTEXT only."""
-    ctx = _ctx_for_yaml(INELIGIBLE_TEXT_MISMATCH_SCHEMA, tmp_path)
+def test_text_mismatch_gets_a_term_per_value(tmp_path):
+    """An enum whose texts differ from the local names of their meanings gets one term per value."""
+    ctx = _ctx_for_yaml(TEXT_MISMATCH_SCHEMA, tmp_path)
 
-    slot_ctx = ctx["event_type"]
-    assert "@type" not in slot_ctx, "Ineligible enum should not get @type"
-    scoped = slot_ctx["@context"]
-    assert "@vocab" not in scoped, "Ineligible enum should not get scoped @vocab"
-    assert scoped["meaning"] == "@id"
+    assert ctx["event_type"]["@type"] == "@vocab"
+    assert ctx["event_type"]["@context"] == {
+        "text": "skos:notation",
+        "description": "skos:prefLabel",
+        "meaning": "@id",
+        "HIRE": "https://example.org/codes/001",
+        "FIRE": "https://example.org/codes/002",
+    }
 
 
 INELIGIBLE_NO_MEANING_SCHEMA = """\
@@ -1286,7 +1296,7 @@ def test_no_meaning_falls_back_to_enum_context(tmp_path):
     assert "@vocab" not in scoped
 
 
-INELIGIBLE_MIXED_NS_SCHEMA = """\
+MIXED_NS_SCHEMA = """\
     id: https://example.org/test
     name: test
     default_prefix: test
@@ -1316,14 +1326,13 @@ INELIGIBLE_MIXED_NS_SCHEMA = """\
 """
 
 
-def test_mixed_namespaces_falls_back_to_enum_context(tmp_path):
-    """Enum with values from different namespaces falls back to ENUM_CONTEXT."""
-    ctx = _ctx_for_yaml(INELIGIBLE_MIXED_NS_SCHEMA, tmp_path)
+def test_mixed_namespaces_get_a_term_per_value(tmp_path):
+    """An enum with meanings in different namespaces gets one term per value."""
+    ctx = _ctx_for_yaml(MIXED_NS_SCHEMA, tmp_path)
 
-    slot_ctx = ctx["mixed"]
-    assert "@type" not in slot_ctx
-    scoped = slot_ctx["@context"]
-    assert "@vocab" not in scoped
+    assert ctx["mixed"]["@type"] == "@vocab"
+    scoped = ctx["mixed"]["@context"]
+    assert (scoped["Foo"], scoped["Bar"]) == ("https://example.org/ns1/Foo", "https://example.org/ns2/Bar")
 
 
 def test_eligible_enum_bare_string_expands_to_iri(tmp_path):
@@ -1384,6 +1393,1007 @@ def test_eligible_enum_structured_value_still_works(tmp_path):
     # The meaning → @id mapping makes the structured value a node with @id
     assert isinstance(subjects[0], URIRef), f"Expected URIRef, got {type(subjects[0]).__name__}: {subjects[0]}"
     assert str(subjects[0]) == "https://example.org/myns/Red"
+
+
+SCOPED_ENUM_OVERRIDE_SCHEMA = """\
+    id: https://example.org/test
+    name: test
+    default_prefix: test
+    prefixes:
+      linkml: https://w3id.org/linkml/
+      test: https://example.org/test/
+      myns: https://example.org/myns/
+    imports:
+      - linkml:types
+    enums:
+      Color:
+        permissible_values:
+          Red:
+            meaning: myns:Red
+          Blue:
+            meaning: myns:Blue
+    slots:
+      color:
+        slot_uri: test:color
+        range: uriorcurie
+      label:
+        slot_uri: test:label
+        range: Color
+      shade:
+        slot_uri: test:shade
+        range: string
+    classes:
+      Thing:
+        class_uri: test:Thing
+        slots:
+          - color
+          - label
+          - shade
+      Painted:
+        class_uri: test:Painted
+        slots:
+          - color
+          - label
+          - shade
+        slot_usage:
+          color:
+            range: Color
+          label:
+            range: string
+          shade:
+            range: Color
+"""
+
+
+def test_scoped_enum_override_keeps_the_enum_coercion(tmp_path):
+    """A slot_usage override to an enum gives the scoped term the enum slot's coercion.
+
+    The scoped term replaces the global one (JSON-LD 1.1 §4.1.8), so leaving the
+    enum's coercion out turned the values of a link slot into strings.
+    """
+    ctx = _ctx_for_yaml(SCOPED_ENUM_OVERRIDE_SCHEMA, tmp_path)
+    assert ctx["color"]["@type"] == "@id"
+    scoped = ctx["Painted"]["@context"]["color"]
+    assert scoped["@type"] == "@vocab"
+    for value in ("Red", "myns:Red", "https://example.org/myns/Red"):
+        doc = {"@context": ctx, "@id": "test:p1", "@type": "Painted", "color": value}
+        graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+        assert graph.value(URIRef("https://example.org/test/p1"), URIRef("https://example.org/test/color")) == URIRef(
+            "https://example.org/myns/Red"
+        ), value
+
+
+def test_scoped_string_override_of_an_enum_slot_drops_the_enum_coercion(tmp_path):
+    """A slot_usage override from an enum to a string gives a plain scoped term."""
+    ctx = _ctx_for_yaml(SCOPED_ENUM_OVERRIDE_SCHEMA, tmp_path)
+    assert ctx["Thing"]["@context"]["label"]["@type"] == "@vocab"
+    scoped = ctx["Painted"]["@context"]["label"]
+    assert "@type" not in scoped and "@context" not in scoped
+    doc = {"@context": ctx, "@id": "test:p1", "@type": "Painted", "label": "Red"}
+    graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+    assert graph.value(URIRef("https://example.org/test/p1"), URIRef("https://example.org/test/label")) == Literal(
+        "Red"
+    )
+
+
+@pytest.mark.parametrize(
+    "class_term,expected",
+    [("Thing", Literal("Red")), ("Painted", URIRef("https://example.org/myns/Red"))],
+)
+def test_scoped_enum_override_of_a_string_slot_expands_to_the_meaning(tmp_path, class_term, expected):
+    """A string slot narrowed to an enum with meanings gives the meaning's IRI in that class only."""
+    ctx = _ctx_for_yaml(SCOPED_ENUM_OVERRIDE_SCHEMA, tmp_path)
+    doc = {"@context": ctx, "@id": "test:p1", "@type": class_term, "shade": "Red"}
+    graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+    assert graph.value(URIRef("https://example.org/test/p1"), URIRef("https://example.org/test/shade")) == expected
+
+
+def test_skos_prefix_is_emitted_only_with_an_enum_context(tmp_path):
+    """Comparing an enum override with the global slot does not emit the ``skos`` prefix."""
+    (tmp_path / "base.yaml").write_text(
+        textwrap.dedent(
+            """\
+            id: https://example.org/base
+            name: base
+            default_prefix: test
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              test: https://example.org/test/
+              myns: https://example.org/myns/
+            imports:
+              - linkml:types
+            enums:
+              Color:
+                permissible_values:
+                  Red:
+                    meaning: myns:Red
+            slots:
+              label:
+                slot_uri: test:label
+                range: Color
+            """
+        ),
+        encoding="utf-8",
+    )
+    schema = """\
+        id: https://example.org/test
+        name: test
+        default_prefix: test
+        prefixes:
+          linkml: https://w3id.org/linkml/
+          test: https://example.org/test/
+        imports:
+          - linkml:types
+          - base
+        classes:
+          Painted:
+            class_uri: test:Painted
+            slots:
+              - label
+            slot_usage:
+              label:
+                range: Color
+    """
+    ctx = _ctx_for_yaml(schema, tmp_path, exclude_imports=True)
+    assert "skos" not in ctx
+    assert "@context" not in ctx["Painted"]
+
+
+@pytest.mark.parametrize(
+    "meanings,warned",
+    [pytest.param({}, False, id="no-meaning"), pytest.param({"happy": "test:Happy"}, True, id="mixed")],
+)
+def test_enum_with_a_value_without_meaning_loads_its_values_as_literals(tmp_path, caplog, meanings, warned):
+    """An enum with a value without a meaning gets no ``@vocab`` coercion, so its values load as literals.
+
+    ``@type: @vocab`` would turn the value without a meaning into an IRI too, where
+    gen-shacl's ``sh:in`` lists its text as a literal. For a mixed enum, values with a
+    meaning then load unlike their IRIs in ``sh:in``, which the generator warns about.
+    """
+    schema = INELIGIBLE_NO_MEANING_SCHEMA
+    for text, meaning in meanings.items():
+        schema = schema.replace(f"          {text}:\n", f"          {text}:\n            meaning: {meaning}\n")
+    ctx = _ctx_for_yaml(schema, tmp_path)
+
+    assert "@type" not in ctx["mood"]
+    doc = {"@context": ctx, "@id": "test:p1", "mood": "happy"}
+    graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+    assert graph.value(URIRef("https://example.org/test/p1"), URIRef("https://example.org/test/mood")) == Literal(
+        "happy"
+    )
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING" and "MoodEnum" in r.getMessage()]
+    assert bool(warnings) is warned
+    assert all("sad" in message for message in warnings)
+
+
+MEANINGS_SCHEMA = """
+id: https://example.org/e
+name: e
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/e/
+  other: https://example.org/other/
+  spare: https://example.org/spare/
+imports: [linkml:types]
+default_prefix: ex
+default_range: string
+enums:
+  Color:
+    permissible_values:
+      red: {meaning: ex:Red}
+      blue: {meaning: other:Blue}
+      HIRE: {meaning: other:001}
+      big red: {meaning: ex:BigRed}
+      text: {meaning: ex:Text}
+      description: {meaning: ex:Description}
+      meaning: {meaning: ex:Meaning}
+      "ex:Green": {meaning: ex:Green}
+      "a/b": {meaning: ex:a/b}
+      ":colon": {meaning: other:Colon}
+      spare: {meaning: ex:Spare}
+      Painted: {meaning: other:Painted}
+slots:
+  shade: {}
+classes:
+  Container:
+    tree_root: true
+    attributes:
+      things: {range: Thing, multivalued: true, inlined_as_list: true}
+  Thing:
+    class_uri: ex:Thing
+    slots: [shade]
+    attributes:
+      id: {identifier: true, range: uriorcurie}
+      color: {range: Color}
+  Painted:
+    is_a: Thing
+    class_uri: ex:Painted
+    slot_usage:
+      shade: {range: Color}
+  Tinted:
+    is_a: Thing
+    class_uri: ex:Tinted
+    attributes:
+      shade: {range: Color}
+  Glazed:
+    is_a: Painted
+    class_uri: ex:Glazed
+"""
+
+MEANINGS = {
+    "red": "https://example.org/e/Red",
+    "blue": "https://example.org/other/Blue",
+    "HIRE": "https://example.org/other/001",
+    "big red": "https://example.org/e/BigRed",
+    "text": "https://example.org/e/Text",
+    "description": "https://example.org/e/Description",
+    "meaning": "https://example.org/e/Meaning",
+    "ex:Green": "https://example.org/e/Green",
+    "a/b": "https://example.org/e/a/b",
+    ":colon": "https://example.org/other/Colon",
+    "spare": "https://example.org/e/Spare",
+    "Painted": "https://example.org/other/Painted",
+}
+
+
+@pytest.fixture(scope="module")
+def meanings_artifacts(tmp_path_factory) -> tuple[str, dict, object, Graph]:
+    """The schema path, generated context, compiled Python module and gen-shacl shapes of MEANINGS_SCHEMA."""
+    schema = tmp_path_factory.mktemp("meanings") / "schema.yaml"
+    schema.write_text(MEANINGS_SCHEMA, encoding="utf-8")
+    context = json.loads(ContextGenerator(str(schema)).serialize())["@context"]
+    module = compile_python(PythonGenerator(str(schema)).serialize())
+    shapes = Graph().parse(data=ShaclGenerator(str(schema)).serialize(), format="turtle")
+    return str(schema), context, module, shapes
+
+
+@pytest.mark.parametrize("text", MEANINGS)
+@pytest.mark.parametrize(
+    "class_name,slot",
+    [
+        pytest.param("Thing", "color", id="slot-range"),
+        pytest.param("Painted", "shade", id="slot_usage-override"),
+        pytest.param("Tinted", "shade", id="attribute-override"),
+        pytest.param("Glazed", "shade", id="inherited-override"),
+    ],
+)
+def test_enum_value_loads_as_the_term_rdflib_dumper_writes(meanings_artifacts, text, class_name, slot):
+    """An enum value with a meaning loads through the context as the meaning's IRI.
+
+    That is the RDF term ``rdflib_dumper`` writes and gen-shacl's ``sh:in`` lists,
+    whatever the value's text and the meaning's prefix, and also where a class
+    narrows the slot's range to the enum.
+    """
+    schema, context, module, shapes = meanings_artifacts
+    subject, predicate = URIRef("https://example.org/e/t"), URIRef(f"https://example.org/e/{slot}")
+    dumped = rdflib_dumper.as_rdf_graph(
+        module.Container(things=[getattr(module, class_name)(id="ex:t", **{slot: text})]), SchemaView(schema)
+    )
+    doc = {"@context": context, "things": [{"@type": class_name, "id": "ex:t", slot: text}]}
+    loaded = Graph().parse(data=json.dumps(doc), format="json-ld")
+
+    assert (
+        set(loaded.objects(subject, predicate)) == set(dumped.objects(subject, predicate)) == {URIRef(MEANINGS[text])}
+    )
+    conforms, _, report = pyshacl_validate(loaded, shacl_graph=shapes)
+    assert conforms, report
+
+
+@pytest.mark.parametrize("text", ["ex:Green", "https://example.org/e/Green", "other:Blue"])
+def test_enum_value_written_as_its_meaning_keeps_that_iri(meanings_artifacts, text):
+    """A value written as a meaning's CURIE or IRI still IRI-expands to that meaning."""
+    _, context, _, _ = meanings_artifacts
+    doc = {"@context": context, "@id": "ex:t", "color": text}
+    loaded = Graph().parse(data=json.dumps(doc), format="json-ld")
+    expected = {"other:Blue": MEANINGS["blue"]}.get(text, MEANINGS["ex:Green"])
+    assert set(loaded.objects(URIRef("https://example.org/e/t"), URIRef("https://example.org/e/color"))) == {
+        URIRef(expected)
+    }
+
+
+@pytest.mark.parametrize(
+    "text,meaning",
+    [
+        pytest.param("", "ex:Empty", id="empty"),
+        pytest.param("@foo", "ex:Foo", id="keyword-form"),
+        pytest.param("x:y", "ex:XY", id="colon"),
+        pytest.param("a/b", "other:AB", id="slash"),
+        pytest.param("_:b", "ex:B", id="blank-node"),
+    ],
+)
+def test_enum_value_that_cannot_be_a_term_is_left_out_with_a_warning(tmp_path, caplog, text, meaning):
+    """A value whose text cannot be a JSON-LD term for its meaning gets no term, and a warning.
+
+    JSON-LD 1.1 API §4.2.2 (Create Term Definition) rejects an empty term, ignores a
+    term of the form of a keyword, and requires a term with a ``:`` or a ``/`` to
+    IRI-expand to its own IRI mapping. The other values keep their meanings.
+    """
+    schema = f"""
+        id: https://example.org/e
+        name: e
+        prefixes:
+          linkml: https://w3id.org/linkml/
+          ex: https://example.org/e/
+          other: https://example.org/other/
+        imports: [linkml:types]
+        default_prefix: ex
+        default_range: string
+        enums:
+          Color:
+            permissible_values:
+              red: {{meaning: ex:Red}}
+              "{text}": {{meaning: {meaning}}}
+        classes:
+          Thing:
+            attributes:
+              color: {{range: Color}}
+    """
+    ctx = _ctx_for_yaml(schema, tmp_path)
+
+    assert text not in ctx["color"]["@context"]
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    assert warnings[0].startswith(f"Enum Color: value '{text}' cannot be a JSON-LD term")
+    meaning_iri = meaning.replace("ex:", "https://example.org/e/").replace("other:", "https://example.org/other/")
+    assert meaning_iri in warnings[0]
+
+    def loaded(value: str) -> set:
+        doc = {"@context": ctx, "@id": "ex:t", "color": value}
+        graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+        return set(graph.objects(URIRef("https://example.org/e/t"), URIRef("https://example.org/e/color")))
+
+    assert loaded("red") == {URIRef("https://example.org/e/Red")}
+    assert URIRef(meaning_iri) not in loaded(text)
+
+
+REFINED_ENUM_SCHEMA = """
+id: https://example.org/refined
+name: refined
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/
+  other: https://example.org/other/
+imports: [linkml:types]
+default_prefix: ex
+default_range: string
+enums:
+  Base: {permissible_values: {a b: {meaning: ex:AB}, lit: {meaning: ex:Lit}}}
+  Refined: {permissible_values: {x y: {meaning: ex:XY}, z: {meaning: other:Z}}}
+slots:
+  status: {range: Base}
+  items: {range: A, multivalued: true, inlined: true, inlined_as_list: true}
+classes:
+  Anything: {class_uri: linkml:Any}
+  Box: {slots: [items]}
+  A: {slots: [status]}
+  B:
+    is_a: A
+    slot_usage:
+      status: @refinement@
+"""
+
+
+@pytest.mark.parametrize(
+    "refinement,item,expected",
+    [
+        ("{range: Refined}", {"status": "x y"}, Literal("x y")),
+        ("{range: Refined}", {"status": "z"}, Literal("z")),
+        ("{range: Refined}", {"status": "lit"}, Literal("lit")),
+        ("{range: Refined}", {"@type": "A", "status": "a b"}, URIRef("https://example.org/AB")),
+        ("{range: Refined}", {"@type": "B", "status": "z"}, URIRef("https://example.org/other/Z")),
+        ("{range: string}", {"status": "free text"}, Literal("free text")),
+        ("{range: string}", {"@type": "A", "status": "lit"}, URIRef("https://example.org/Lit")),
+        ("{range: string}", {"@type": "B", "status": "lit"}, Literal("lit")),
+        ("{range: Anything}", {"@type": "B", "status": "free text"}, Literal("free text")),
+        ("{range: Anything}", {"@type": "A", "status": "lit"}, URIRef("https://example.org/Lit")),
+        ("{required: true}", {"status": "lit"}, URIRef("https://example.org/Lit")),
+    ],
+)
+def test_values_of_a_slot_that_a_class_refines(tmp_path, refinement, item, expected):
+    """Without an ``@type``, a value can belong to the refined range, so it must not load as the IRI of an enum."""
+    ctx = _ctx_for_yaml(REFINED_ENUM_SCHEMA.replace("@refinement@", refinement), tmp_path)
+    doc = {"@context": ctx, "@id": "ex:box", "@type": "Box", "items": [item]}
+    graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+    assert set(graph.objects(None, URIRef("https://example.org/status"))) == {expected}
+
+
+def test_values_of_a_slot_that_only_a_refining_class_has(tmp_path, caplog):
+    """The enum of a slot does not define the values if the only class that has the slot gives it another enum."""
+    schema = REFINED_ENUM_SCHEMA.replace("@refinement@", "{range: Refined}")
+    schema = schema.replace("A: {slots: [status]}", "A: {}").replace("is_a: A\n", "is_a: A\n    slots: [status]\n")
+    ctx = _ctx_for_yaml(schema, tmp_path)
+    assert "'status' has different ranges" in caplog.text
+    for item, expected in (({}, Literal("z")), ({"@type": "B"}, URIRef("https://example.org/other/Z"))):
+        doc = {"@context": ctx, "@id": "ex:b", "status": "z"} | item
+        graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+        assert set(graph.objects(None, URIRef("https://example.org/status"))) == {expected}
+
+
+def test_enum_with_minus_keeps_the_coercion(tmp_path, caplog):
+    """``minus`` only removes values, so every value has a known meaning."""
+    schema = REFINED_ENUM_SCHEMA.replace("@refinement@", "{required: true}").replace(
+        "lit: {meaning: ex:Lit}}}", "lit: {meaning: ex:Lit}}, minus: [{permissible_values: {off: {}}}]}"
+    )
+    assert _ctx_for_yaml(schema, tmp_path)["status"]["@type"] == "@vocab"
+    assert not caplog.records
+
+
+@pytest.mark.parametrize(
+    "text,kind",
+    [
+        ("text", "key of structured values"),
+        ("description", "key of structured values"),
+        ("meaning", "key of structured values"),
+        ("spare", "prefix"),
+    ],
+)
+def test_enum_value_that_hides_a_name_of_the_context_is_warned_about(meanings_artifacts, caplog, text, kind):
+    """A value named like a prefix or a key of structured values replaces it for the values of the enum."""
+    schema, *_ = meanings_artifacts
+    context = json.loads(ContextGenerator(schema).serialize())["@context"]
+    assert context["color"]["@context"][text] == MEANINGS[text]
+    assert [r for r in caplog.records if f"value '{text}' replaces the {kind} of that name" in r.getMessage()]
+
+
+_INHERITED_REFINEMENT_HEADER = """
+id: https://example.org/e
+name: e
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/e/
+  other: https://example.org/other/
+imports: [linkml:types]
+default_prefix: ex
+default_range: string
+enums:
+  TicketStatus: {permissible_values: {is open: {meaning: ex:TicketOpen}, closed: {meaning: ex:TicketClosed}}}
+  DoorStatus: {permissible_values: {is open: {meaning: other:DoorOpen}, closed: {meaning: other:DoorClosed}}}
+"""
+
+
+def _load_status(schema: str, tmp_path: Path, value: str, class_name: str | None = None) -> set:
+    """Load an object with this ``status`` through the context of *schema*, and return the values of the slot."""
+    doc = {"@context": _ctx_for_yaml(schema, tmp_path), "@id": "ex:x", "status": value}
+    doc |= {"@type": class_name} if class_name else {}
+    graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+    return set(graph.objects(None, URIRef("https://example.org/e/status")))
+
+
+@pytest.mark.parametrize(
+    "classes",
+    [
+        pytest.param(
+            """
+  Door: {slots: [status], slot_usage: {status: {range: DoorStatus}}}
+  Gate: {is_a: Door, slots: [status]}
+""",
+            id="parent",
+        ),
+        pytest.param(
+            """
+  DoorLike: {mixin: true, slot_usage: {status: {range: DoorStatus}}}
+  Gate: {mixins: [DoorLike], slots: [status]}
+""",
+            id="mixin",
+        ),
+        pytest.param(
+            """
+  Door: {attributes: {status: {range: DoorStatus}}}
+  Gate: {is_a: Door, slots: [status]}
+""",
+            id="attribute",
+        ),
+    ],
+)
+def test_class_that_lists_a_slot_again_has_the_inherited_range(tmp_path, classes):
+    """A refinement by an ancestor applies too if the class lists the slot itself, as SchemaView induces it."""
+    schema = f"{_INHERITED_REFINEMENT_HEADER}slots:\n  status: {{range: TicketStatus}}\nclasses:{classes}"
+    assert SchemaView(schema).induced_slot("status", "Gate").range == "DoorStatus"
+    assert _load_status(schema, tmp_path, "is open", "Gate") == {URIRef("https://example.org/other/DoorOpen")}
+
+
+@pytest.mark.parametrize("other", ["string", "DoorStatus"])
+def test_any_of_with_another_range_than_the_enum_keeps_literals(tmp_path, other):
+    """The values may belong to the other range, whose values the terms of the enum would turn into other IRIs."""
+    any_of = f"any_of: [{{range: TicketStatus}}, {{range: {other}}}]"
+    schema = (
+        f"{_INHERITED_REFINEMENT_HEADER}classes:\n"
+        f"  Ticket: {{attributes: {{status: {{range: TicketStatus, {any_of}}}}}}}\n"
+    )
+    assert _load_status(schema, tmp_path, "free", "Ticket") == {Literal("free")}
+
+
+@pytest.mark.parametrize("parent", ["abstract", "mixin"])
+def test_range_of_a_class_without_objects_is_no_other_range(tmp_path, caplog, parent):
+    """No object has an abstract class or a mixin as its class, so the range there leaves no doubt about a value."""
+    inherits = "is_a: Thing" if parent == "abstract" else "mixins: [Thing]"
+    schema = f"""{_INHERITED_REFINEMENT_HEADER}classes:
+  Thing: {{{parent}: true, attributes: {{status: {{}}}}}}
+  Door: {{{inherits}, attributes: {{status: {{range: DoorStatus}}}}}}
+"""
+    assert _load_status(schema, tmp_path, "is open") == {URIRef("https://example.org/other/DoorOpen")}
+    assert not caplog.records
+
+
+@pytest.mark.parametrize("meaning,warns", [("other:DoorOpen", False), ("ex:Open", True)])
+def test_refinement_to_a_part_of_the_enum_leaves_no_doubt(tmp_path, caplog, meaning, warns):
+    """The same text has the same meaning in both enums, or else only the class tells which one it is."""
+    schema = f"""{_INHERITED_REFINEMENT_HEADER}  OpenStatus: {{permissible_values: {{is open: {{meaning: {meaning}}}}}}}
+slots:
+  status: {{range: DoorStatus}}
+classes:
+  Door: {{slots: [status]}}
+  Gate: {{is_a: Door, slot_usage: {{status: {{range: OpenStatus}}}}}}
+"""
+    expected = Literal("is open") if warns else URIRef("https://example.org/other/DoorOpen")
+    assert _load_status(schema, tmp_path, "is open") == {expected}
+    assert bool(caplog.records) == warns
+
+
+@pytest.mark.parametrize(
+    "declared", ["", "\n  skos: http://www.w3.org/2004/02/skos/core#"], ids=["default", "declared"]
+)
+def test_enum_value_named_skos(tmp_path, declared):
+    """Such a value has its own meaning, and the keys of structured values keep theirs."""
+    schema = f"""{_INHERITED_REFINEMENT_HEADER.replace("prefixes:", "prefixes:" + declared)}\
+  Vocabulary: {{permissible_values: {{skos: {{meaning: other:Skos}}, owl: {{meaning: other:Owl}}}}}}
+classes:
+  Ontology: {{attributes: {{status: {{range: Vocabulary}}}}}}
+"""
+    skos = URIRef("https://example.org/other/Skos")
+    assert _load_status(schema, tmp_path, "skos") == {skos}
+    doc = {
+        "@context": _ctx_for_yaml(schema, tmp_path),
+        "@id": "ex:x",
+        "status": {"text": "skos", "meaning": "other:Skos"},
+    }
+    graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+    assert set(graph.predicate_objects(skos)) == {(SKOS.notation, Literal("skos"))}
+
+
+@pytest.mark.parametrize(
+    "declared,label",
+    [
+        pytest.param("", str(SKOS.altLabel), id="undeclared"),
+        pytest.param("skos: http://www.w3.org/2004/02/skos/core#", str(SKOS.altLabel), id="declared"),
+        pytest.param("skos: https://example.org/mine/", "https://example.org/mine/altLabel", id="another-namespace"),
+        pytest.param("sk: http://www.w3.org/2004/02/skos/core#", None, id="another-prefix"),
+    ],
+)
+def test_keys_of_structured_values_are_skos_properties(tmp_path, declared, label):
+    """The ``skos`` prefix is defined if the schema does not declare it, and a declaration of the schema stays."""
+    schema = f"""{_INHERITED_REFINEMENT_HEADER.replace("prefixes:", f"prefixes:{chr(10)}  {declared}")}classes:
+  Door: {{attributes: {{status: {{range: DoorStatus}}, label: {{slot_uri: skos:altLabel}}}}}}
+"""
+    status = {"text": "is open", "description": "Open", "meaning": "other:DoorOpen"}
+    doc = {"@context": _ctx_for_yaml(schema, tmp_path), "@id": "ex:x", "label": "L", "status": status}
+    graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+    assert set(graph.predicate_objects(URIRef("https://example.org/other/DoorOpen"))) == {
+        (SKOS.notation, Literal("is open")),
+        (SKOS.prefLabel, Literal("Open")),
+    }
+    if label:
+        assert set(graph.objects(None, URIRef(label))) == {Literal("L")}
+
+
+def test_refinement_to_an_enum_with_unlisted_values_leaves_a_doubt(tmp_path, caplog):
+    """``Shut`` is a value that the refined enum inherits, and the first enum gives it no meaning."""
+    schema = f"""{_INHERITED_REFINEMENT_HEADER}  Base: {{permissible_values: {{Shut: {{meaning: other:Shut}}}}}}
+  Two: {{permissible_values: {{Open: {{meaning: other:Open}}, is shut: {{meaning: other:Shut}}}}}}
+  Some: {{inherits: [Base], permissible_values: {{Open: {{meaning: other:Open}}}}}}
+slots:
+  status: {{range: Two}}
+classes:
+  Door: {{slots: [status]}}
+  Gate: {{is_a: Door, slot_usage: {{status: {{range: Some}}}}}}
+"""
+    assert _load_status(schema, tmp_path, "Shut") == {Literal("Shut")}
+    assert _load_status(schema, tmp_path, "Shut", "Gate") == {URIRef("https://example.org/other/Shut")}
+    assert any("'status' has different ranges" in message for message in caplog.messages)
+
+
+SHARED_NAME_SCHEMA = """
+id: https://example.org/e
+name: e
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/e/
+  other: https://example.org/other/
+imports: [linkml:types]
+default_prefix: ex
+default_range: string
+enums:
+  TicketStatus:
+    permissible_values:
+      open: {meaning: ex:TicketOpen}
+  DoorStatus:
+    permissible_values:
+      open: {meaning: ex:DoorOpen}
+classes:
+  Ticket:
+    attributes:
+      status: {range: TicketStatus}
+      opened: {range: date}
+  Door:
+    attributes:
+      status: {range: DoorStatus, slot_uri: other:status}
+      opened: {range: integer}
+  Gate:
+    is_a: Door
+  Note:
+    attributes:
+      status: {}
+"""
+
+
+@pytest.mark.parametrize(
+    "class_name,predicate,expected",
+    [
+        pytest.param("Ticket", "e/status", URIRef("https://example.org/e/TicketOpen"), id="enum"),
+        pytest.param("Door", "other/status", URIRef("https://example.org/e/DoorOpen"), id="other-enum-and-property"),
+        pytest.param("Gate", "other/status", URIRef("https://example.org/e/DoorOpen"), id="subclass"),
+        pytest.param("Note", "e/status", Literal("open"), id="string"),
+        pytest.param(None, "e/status", Literal("open"), id="no-type"),
+    ],
+)
+def test_attributes_that_share_a_name_keep_their_own_ranges(tmp_path, caplog, class_name, predicate, expected):
+    """Classes may use an attribute name for different enums. Without an ``@type`` the enum is not known, so the
+    value stays a literal instead of becoming the IRI of another enum's value."""
+    ctx = _ctx_for_yaml(SHARED_NAME_SCHEMA, tmp_path)
+    doc = {"@context": ctx, "@id": "ex:x", "status": "open"} | ({"@type": class_name} if class_name else {})
+    graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+    assert set(graph.objects(None, URIRef(f"https://example.org/{predicate}"))) == {expected}
+    assert [r.getMessage() for r in caplog.records if "'status'" in r.getMessage()] == [
+        "'status' has different ranges in the schema, so its enum values load as the IRIs of their meanings "
+        "only from objects whose @type is the term of their class."
+    ]
+
+
+SCOPED_DEFINITIONS_SCHEMA = """
+id: https://example.org/e
+name: e
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/e/
+  other: https://example.org/other/
+imports: [linkml:types]
+default_prefix: ex
+enums:
+  Status:
+    permissible_values:
+      open: {meaning: ex:open}
+      on/off: {meaning: ex:on/off}
+      closed: {meaning: other:closed}
+      stuck: {meaning: ex:Jammed}
+      size: {meaning: ex:size}
+slots:
+  size: {range: integer}
+classes:
+  Door:
+    slots: [size]
+    attributes:
+      status: {range: Status}
+      opened: {range: integer}
+  Gate:
+    is_a: Door
+    slot_usage:
+      size: {range: decimal}
+  Ticket:
+    attributes:
+      opened: {range: date}
+"""
+
+
+@pytest.mark.parametrize("vocab", [None, "https://example.org/later/"])
+@pytest.mark.parametrize(
+    "class_name,slot,value,expected",
+    [
+        ("Door", "status", "open", URIRef("https://example.org/e/open")),
+        ("Door", "status", "on/off", URIRef("https://example.org/e/on/off")),
+        ("Door", "status", "closed", URIRef("https://example.org/other/closed")),
+        ("Door", "status", "size", URIRef("https://example.org/e/size")),
+        ("Door", "status", "stuck", URIRef("https://example.org/e/Jammed")),
+        ("Door", "opened", "3", Literal("3", datatype=XSD.integer)),
+        ("Ticket", "opened", "2026-01-31", Literal("2026-01-31", datatype=XSD.date)),
+        ("Gate", "size", "1.5", Literal("1.5", datatype=XSD.decimal)),
+    ],
+)
+def test_a_later_vocab_does_not_change_scoped_definitions(tmp_path, class_name, slot, value, expected, vocab):
+    """Data can list a context with another ``@vocab`` after the generated one. A scoped context is processed where
+    its term is used (JSON-LD 1.1 API §5.1.2), so its definitions must not depend on the ``@vocab`` outside."""
+    ctx = _ctx_for_yaml(SCOPED_DEFINITIONS_SCHEMA, tmp_path)
+    doc = {"@context": [ctx, {"@vocab": vocab}], "@id": "ex:x", "@type": class_name, slot: value}
+    graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+    assert set(graph.predicate_objects(URIRef("https://example.org/e/x"))) == {
+        (RDF.type, URIRef(f"https://example.org/e/{class_name}")),
+        (URIRef(f"https://example.org/e/{slot}"), expected),
+    }
+
+
+REFINED_ATTRIBUTE_SCHEMA = """
+id: https://example.org/refined
+name: refined
+prefixes:
+  ex: https://example.org/e/
+  other: https://example.org/other/
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+default_range: string
+imports: [linkml:types]
+enums:
+  Status:
+    permissible_values:
+      open: {meaning: ex:Open}
+classes:
+  Base:
+    attributes:
+      size: {slot_uri: other:size}
+      label: {alias: name, slot_uri: other:label}
+      status: {}
+      count: {slot_uri: other:count}
+  Sized:
+    mixin: true
+    attributes:
+      width: {slot_uri: other:width}
+      status: {range: Status}
+      count: {range: integer}
+  Kid:
+    is_a: Base
+    mixins: [Sized]
+    slot_usage:
+      size: {range: integer}
+      width: {range: integer}
+      label: {range: integer}
+  Own:
+    is_a: Base
+    slot_usage:
+      size: {range: integer, slot_uri: ex:own_size}
+"""
+
+
+@pytest.mark.parametrize(
+    "class_name,slot,key",
+    [
+        ("Kid", "size", "size"),
+        ("Kid", "width", "width"),
+        ("Kid", "label", "name"),
+        ("Kid", "count", "count"),
+        ("Own", "size", "size"),
+    ],
+)
+def test_refined_attribute_keeps_its_property(tmp_path, class_name, slot, key):
+    """A class entry for a refined attribute has the property that the class inherits or sets, as SchemaView has it."""
+    ctx = _ctx_for_yaml(REFINED_ATTRIBUTE_SCHEMA, tmp_path)
+    doc = {"@context": ctx, "@id": "ex:x", "@type": class_name, key: 3}
+    graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+    view = SchemaView(REFINED_ATTRIBUTE_SCHEMA)
+    predicate = URIRef(view.get_uri(view.induced_slot(slot, class_name), expand=True))
+    assert list(graph.objects(None, predicate)) == [Literal(3)]
+
+
+@pytest.mark.parametrize("mergeimports", [True, False])
+@pytest.mark.parametrize(
+    "class_name,slot",
+    [("Part", "code"), ("Bolt", "code"), ("Bolt", "size"), ("Nut", "tag"), ("Local", "size"), ("Local", "tag")],
+)
+def test_refined_attribute_of_an_imported_class_keeps_its_property(tmp_path, class_name, slot, mergeimports):
+    """Without a ``slot_uri``, the default prefix is that of the schema that refines or defines the attribute."""
+    header = "prefixes: {ex: https://example.org/, imp: https://imp.org/, linkml: https://w3id.org/linkml/}\n"
+    (tmp_path / "base.yaml").write_text(
+        f"""{header}id: https://imp.org/base
+name: base
+default_prefix: imp
+default_range: string
+imports: [linkml:types]
+classes:
+  Part: {{attributes: {{code: {{}}, size: {{range: integer}}}}}}
+  Bolt: {{is_a: Part, slot_usage: {{code: {{required: true}}, size: {{range: decimal}}}}}}
+  Tagged: {{mixin: true, attributes: {{tag: {{}}}}}}
+  Nut: {{mixins: [Tagged], slot_usage: {{tag: {{required: true}}}}}}
+"""
+    )
+    schema = tmp_path / "main.yaml"
+    schema.write_text(
+        f"""{header}id: https://example.org/main
+name: main
+default_prefix: ex
+default_range: string
+imports: [linkml:types, base]
+classes:
+  Local: {{is_a: Bolt, mixins: [Tagged], slot_usage: {{tag: {{required: true}}}}}}
+"""
+    )
+    ctx = json.loads(ContextGenerator(str(schema), mergeimports=mergeimports).serialize())["@context"]
+    doc = {"@context": ctx, "@id": "ex:x", "@type": class_name, slot: "7"}
+    view = SchemaView(str(schema))
+    predicates = set(Graph().parse(data=json.dumps(doc), format="json-ld").predicates()) - {RDF.type}
+    assert predicates == {URIRef(view.get_uri(view.induced_slot(slot, class_name), expand=True))}
+
+
+@pytest.mark.parametrize("class_name,predicate", [("Ticket", "e/code"), ("Door", "other/code"), ("Gate", "other/code")])
+def test_attributes_that_share_a_name_and_a_range_keep_their_own_properties(tmp_path, class_name, predicate):
+    """An attribute is a slot of its own, so another ``slot_uri`` is another property, also for equal ranges."""
+    schema = f"""{_INHERITED_REFINEMENT_HEADER}classes:
+  Ticket: {{attributes: {{code: {{}}}}}}
+  Door: {{attributes: {{code: {{slot_uri: other:code}}}}}}
+  Gate: {{is_a: Door}}
+"""
+    doc = {"@context": _ctx_for_yaml(schema, tmp_path), "@id": "ex:x", "@type": class_name, "code": "A"}
+    graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+    assert set(graph.subject_predicates(Literal("A"))) == {
+        (URIRef(next(iter(graph.subjects(RDF.type)))), URIRef(f"https://example.org/{predicate}"))
+    }
+
+
+def test_attribute_of_a_parent_and_a_mixin_has_the_induced_range(tmp_path):
+    """If a parent and a mixin define an attribute, the range that SchemaView induces decides."""
+    ctx = _ctx_for_yaml(REFINED_ATTRIBUTE_SCHEMA, tmp_path)
+    assert SchemaView(REFINED_ATTRIBUTE_SCHEMA).induced_slot("status", "Kid").range == "Status"
+    doc = {"@context": ctx, "@id": "ex:x", "@type": "Kid", "status": "open"}
+    graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+    assert list(graph.objects(None, URIRef("https://example.org/e/status"))) == [URIRef("https://example.org/e/Open")]
+
+
+@pytest.mark.parametrize(
+    "other,warns",
+    [
+        pytest.param("  Note: {attributes: {status: {range: date}}}\n", True, id="class"),
+        pytest.param("slots:\n  status: {range: date}\n", False, id="slot-without-a-class"),
+    ],
+)
+def test_warning_if_classes_give_enum_values_another_range(tmp_path, caplog, other, warns):
+    """Only slots that classes have can make the values of an enum ambiguous."""
+    schema = """
+id: https://example.org/shared
+name: shared
+prefixes: {ex: https://example.org/e/, linkml: https://w3id.org/linkml/}
+default_prefix: ex
+imports: [linkml:types]
+enums:
+  Status: {permissible_values: {open: {meaning: ex:Open}}}
+classes:
+  Door: {attributes: {status: {range: Status}}}
+"""
+    ctx = _ctx_for_yaml(schema + other, tmp_path)
+    assert any("'status' has different ranges" in x for x in caplog.messages) == warns
+    assert (ctx["status"]["@type"] == "@vocab") != warns
+
+
+@pytest.mark.parametrize("class_name,datatype", [("Ticket", XSD.date), ("Door", XSD.integer), ("Gate", XSD.integer)])
+def test_attributes_that_share_a_name_keep_their_own_datatypes(tmp_path, class_name, datatype):
+    """The coercion to a datatype follows the class in the same way."""
+    ctx = _ctx_for_yaml(SHARED_NAME_SCHEMA, tmp_path)
+    doc = {"@context": ctx, "@id": "ex:x", "@type": class_name, "opened": "2026"}
+    graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+    assert [value.datatype for value in graph.objects(None, URIRef("https://example.org/e/opened"))] == [datatype]
+
+
+def test_attribute_named_like_a_slot_keeps_its_own_property(tmp_path):
+    """An attribute is a slot of its own, so its values load under its ``slot_uri``, not under that of the slot."""
+    schema = (
+        SHARED_NAME_SCHEMA
+        + """
+  Box:
+    slots: [size]
+  Shelf:
+    attributes:
+      size: {range: integer, slot_uri: ex:shelfSize}
+slots:
+  size: {slot_uri: other:size}
+"""
+    )
+    ctx = _ctx_for_yaml(schema, tmp_path)
+    docs = [{"@id": f"ex:{name}", "@type": name, "size": "3"} for name in ("Box", "Shelf")]
+    graph = Graph().parse(data=json.dumps({"@context": ctx, "@graph": docs}), format="json-ld")
+    ex = "https://example.org/e/"
+    assert set(graph.predicate_objects(URIRef(f"{ex}Box"))) - {(RDF.type, URIRef(f"{ex}Box"))} == {
+        (URIRef("https://example.org/other/size"), Literal("3"))
+    }
+    assert set(graph.predicate_objects(URIRef(f"{ex}Shelf"))) - {(RDF.type, URIRef(f"{ex}Shelf"))} == {
+        (URIRef(f"{ex}shelfSize"), Literal("3", datatype=XSD.integer))
+    }
+
+
+@pytest.mark.parametrize("class_name", ["Note", "Memo"])
+def test_value_of_any_range_gets_no_scoped_coercion(tmp_path, class_name):
+    """A value of ``linkml:Any`` can be a string, which the context of a class must not turn into an IRI."""
+    schema = (
+        SHARED_NAME_SCHEMA
+        + """
+  Any: {class_uri: linkml:Any}
+  Memo:
+    attributes:
+      status: {range: Any}
+"""
+    )
+    ctx = _ctx_for_yaml(schema, tmp_path)
+    doc = {"@context": ctx, "@id": "ex:x", "@type": class_name, "status": "open"}
+    graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+    assert set(graph.objects(None, URIRef("https://example.org/e/status"))) == {Literal("open")}
+
+
+def test_attributes_that_share_a_name_and_a_range_need_no_scoped_context(tmp_path, caplog):
+    """Equal attributes of several classes have one definition for all of them."""
+    schema = SHARED_NAME_SCHEMA.replace("range: DoorStatus, slot_uri: other:status", "range: TicketStatus")
+    schema = schema.replace("status: {}", "status: {range: TicketStatus}").replace("range: integer", "range: date")
+    ctx = _ctx_for_yaml(schema, tmp_path)
+    assert ctx["status"]["@type"] == "@vocab"
+    assert not [name for name in ("Ticket", "Door", "Gate", "Note") if "@context" in ctx[name]]
+    assert not [r for r in caplog.records if "'status'" in r.getMessage()]
+
+
+@pytest.mark.parametrize(
+    "expression",
+    ["inherits: [Base]", "reachable_from: {source_ontology: 'obo:x', source_nodes: ['ex:N']}", "matches: {}"],
+)
+def test_enum_that_can_have_unlisted_values_loads_as_literals(tmp_path, caplog, expression):
+    """The context has no term for a value that is not listed, which would load as a wrong IRI."""
+    schema = f"""
+        id: https://example.org/e
+        name: e
+        prefixes:
+          linkml: https://w3id.org/linkml/
+          ex: https://example.org/e/
+          other: https://example.org/other/
+        imports: [linkml:types]
+        default_prefix: ex
+        enums:
+          Base:
+            permissible_values:
+              far: {{meaning: other:Far}}
+          Color:
+            {expression}
+            permissible_values:
+              red: {{meaning: ex:Red}}
+        classes:
+          Thing:
+            attributes:
+              color: {{range: Color}}
+    """
+    ctx = _ctx_for_yaml(schema, tmp_path)
+    doc = {"@context": ctx, "@id": "ex:x", "color": ["red", "far"]}
+    graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+    assert set(graph.objects(None, URIRef("https://example.org/e/color"))) == {Literal("red"), Literal("far")}
+    assert [r.getMessage() for r in caplog.records if "can add values" in r.getMessage()]
+
+
+def test_enum_value_written_with_the_prefix_of_an_import(tmp_path, caplog):
+    """A value that is its meaning's CURIE needs the prefix, also if only the imported schema declares it."""
+    (tmp_path / "colors.yaml").write_text(
+        """
+id: https://example.org/colors
+name: colors
+prefixes: {imp: https://example.org/imported/}
+default_prefix: imp
+enums:
+  Color:
+    permissible_values:
+      imp:Red: {meaning: imp:Red}
+      blue: {meaning: imp:Blue}
+""",
+        encoding="utf-8",
+    )
+    schema = """
+        id: https://example.org/e
+        name: e
+        prefixes:
+          linkml: https://w3id.org/linkml/
+          ex: https://example.org/e/
+        imports: [linkml:types, colors]
+        default_prefix: ex
+        classes:
+          Thing:
+            attributes:
+              color: {range: Color}
+    """
+    ctx = _ctx_for_yaml(schema, tmp_path)
+    doc = {"@context": ctx, "@id": "ex:x", "color": ["imp:Red", "blue"]}
+    graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+    assert set(graph.objects(None, URIRef("https://example.org/e/color"))) == {
+        URIRef("https://example.org/imported/Red"),
+        URIRef("https://example.org/imported/Blue"),
+    }
+    assert not [r for r in caplog.records if "Enum Color" in r.getMessage()]
 
 
 @pytest.mark.parametrize("use_curies", [True, False])

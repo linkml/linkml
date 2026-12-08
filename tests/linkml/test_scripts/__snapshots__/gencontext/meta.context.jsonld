@@ -312,9 +312,25 @@
       "FamilialRelationship": {
          "@id": "FamilialRelationship",
          "@context": {
+            "cordialness": {
+               "@context": {
+                  "text": "skos:notation",
+                  "description": "skos:prefLabel",
+                  "meaning": "@id"
+               },
+               "@id": "https://w3id.org/linkml/tests/kitchen_sink/cordialness"
+            },
+            "type": {
+               "@context": {
+                  "text": "skos:notation",
+                  "description": "skos:prefLabel",
+                  "meaning": "@id"
+               },
+               "@id": "https://w3id.org/linkml/tests/kitchen_sink/type"
+            },
             "related_to": {
-               "@id": "related_to",
-               "@type": "@id"
+               "@type": "@id",
+               "@id": "https://w3id.org/linkml/tests/kitchen_sink/related_to"
             }
          }
       },
@@ -343,7 +359,17 @@
          "@id": "ProcedureConcept"
       },
       "Relationship": {
-         "@id": "Relationship"
+         "@id": "Relationship",
+         "@context": {
+            "cordialness": {
+               "@context": {
+                  "text": "skos:notation",
+                  "description": "skos:prefLabel",
+                  "meaning": "@id"
+               },
+               "@id": "https://w3id.org/linkml/tests/kitchen_sink/cordialness"
+            }
+         }
       },
       "SubSubClass2": {
          "@id": "SubSubClass2"
