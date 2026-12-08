@@ -686,13 +686,13 @@ def test_rustgen_special_cases_roundtrip(temp_dir):
             '    let path = std::env::var("ROUND_TRIP_INPUT").expect("ROUND_TRIP_INPUT");\n'
             '    let yaml = fs::read_to_string(&path).expect("read");\n'
             f"    use {crate_ident}::{root_struct};\n"
-            f'    let value: {root_struct} = serde_yml::from_str(&yaml).expect("decode1");\n'
-            '    let output = serde_yml::to_string(&value).expect("encode");\n'
+            f'    let value: {root_struct} = yaml_serde::from_str(&yaml).expect("decode1");\n'
+            '    let output = yaml_serde::to_string(&value).expect("encode");\n'
             '    if let Ok(path) = std::env::var("ROUND_TRIP_OUTPUT") {\n'
             "        let out = PathBuf::from(path);\n"
             '        fs::write(&out, &output).expect("write output");\n'
             "    }\n"
-            f'    let reparsed: {root_struct} = serde_yml::from_str(&output).expect("decode2");\n'
+            f'    let reparsed: {root_struct} = yaml_serde::from_str(&output).expect("decode2");\n'
             "    assert_eq!(value, reparsed);\n"
             "}\n"
         ),
@@ -847,7 +847,7 @@ def test_rustgen_aliased_key_preserves_explicit_value_in_inlined_dict(temp_dir):
             "    // agrees with it. The old generator injected `ann_tag` on top of\n"
             "    // the existing `tag`, which serde then rejected as a duplicate.\n"
             '    let yaml = "annotations:\\n  foo:\\n    tag: foo\\n    ann_value: bar\\n";\n'
-            '    let value: Root = serde_yml::from_str(yaml).expect("decode with alias key");\n'
+            '    let value: Root = yaml_serde::from_str(yaml).expect("decode with alias key");\n'
             '    let anns = value.annotations.as_ref().expect("annotations present");\n'
             '    let entry = anns.get("foo").expect("foo entry");\n'
             '    assert_eq!(entry.ann_tag, "foo");\n'
@@ -858,7 +858,7 @@ def test_rustgen_aliased_key_preserves_explicit_value_in_inlined_dict(temp_dir):
             "fn explicit_canonical_key_inside_inlined_dict_round_trips() {\n"
             f"    use {crate_ident}::Root;\n"
             '    let yaml = "annotations:\\n  foo:\\n    ann_tag: foo\\n    ann_value: bar\\n";\n'
-            '    let value: Root = serde_yml::from_str(yaml).expect("decode with canonical key");\n'
+            '    let value: Root = yaml_serde::from_str(yaml).expect("decode with canonical key");\n'
             '    let entry = value.annotations.as_ref().unwrap().get("foo").unwrap();\n'
             '    assert_eq!(entry.ann_tag, "foo");\n'
             "}\n"
@@ -867,7 +867,7 @@ def test_rustgen_aliased_key_preserves_explicit_value_in_inlined_dict(temp_dir):
             "fn missing_inner_key_is_synthesized_from_outer_key() {\n"
             f"    use {crate_ident}::Root;\n"
             '    let yaml = "annotations:\\n  foo:\\n    ann_value: bar\\n";\n'
-            '    let value: Root = serde_yml::from_str(yaml).expect("decode without inner key");\n'
+            '    let value: Root = yaml_serde::from_str(yaml).expect("decode without inner key");\n'
             '    let entry = value.annotations.as_ref().unwrap().get("foo").unwrap();\n'
             '    assert_eq!(entry.ann_tag, "foo");\n'
             "}\n"
@@ -989,7 +989,7 @@ def test_rustgen_simple_dict_with_recursive_multivalued_sibling(temp_dir):
             f"    use {crate_ident}::Root;\n"
             '    // The classic linkml "annotations: {tag: value}" shorthand.\n'
             '    let yaml = "annotations:\\n  color: blue\\n  weight: 42\\n";\n'
-            '    let value: Root = serde_yml::from_str(yaml).expect("decode simple-dict");\n'
+            '    let value: Root = yaml_serde::from_str(yaml).expect("decode simple-dict");\n'
             '    let anns = value.annotations.as_ref().expect("annotations present");\n'
             "    assert_eq!(anns.len(), 2);\n"
             "}\n"
@@ -999,7 +999,7 @@ def test_rustgen_simple_dict_with_recursive_multivalued_sibling(temp_dir):
             f"    use {crate_ident}::Root;\n"
             "    // Recursive use of the multivalued sibling slot.\n"
             '    let yaml = "annotations:\\n  outer:\\n    value: top\\n    annotations:\\n      inner: bottom\\n";\n'
-            '    let value: Root = serde_yml::from_str(yaml).expect("decode nested");\n'
+            '    let value: Root = yaml_serde::from_str(yaml).expect("decode nested");\n'
             '    let outer = value.annotations.as_ref().unwrap().get("outer").unwrap();\n'
             '    assert!(outer.annotations.is_some(), "inner annotations populated");\n'
             "}\n"
@@ -1451,7 +1451,7 @@ def test_rustgen_type_designator_preserves_designator_on_variant(temp_dir):
             "fn designator_is_kept_on_the_variant_struct() {\n"
             f"    use {crate_ident}::EventOrSubtype;\n"
             '    let yaml = "category: MedicalEvent\\nname: x\\ndiagnosis: flu\\n";\n'
-            '    let v: EventOrSubtype = serde_yml::from_str(yaml).expect("decode");\n'
+            '    let v: EventOrSubtype = yaml_serde::from_str(yaml).expect("decode");\n'
             "    match &v {\n"
             "        EventOrSubtype::MedicalEvent(inner) => {\n"
             "            assert_eq!(\n"
@@ -1463,7 +1463,7 @@ def test_rustgen_type_designator_preserves_designator_on_variant(temp_dir):
             "        }\n"
             '        _ => panic!("expected MedicalEvent variant"),\n'
             "    }\n"
-            '    let out = serde_yml::to_string(&v).expect("encode");\n'
+            '    let out = yaml_serde::to_string(&v).expect("encode");\n'
             "    assert_eq!(\n"
             '        out.matches("category:").count(),\n'
             "        1,\n"
@@ -1481,7 +1481,7 @@ def test_rustgen_type_designator_preserves_designator_on_variant(temp_dir):
             "        name: None,\n"
             '        diagnosis: Some("flu".to_string()),\n'
             "    };\n"
-            '    let out = serde_yml::to_string(&m).expect("encode struct");\n'
+            '    let out = yaml_serde::to_string(&m).expect("encode struct");\n'
             '    assert!(out.contains("category: MedicalEvent"), "{out}");\n'
             "}\n"
             "\n"
@@ -1490,9 +1490,9 @@ def test_rustgen_type_designator_preserves_designator_on_variant(temp_dir):
             "fn unknown_and_missing_designator_are_rejected() {\n"
             f"    use {crate_ident}::EventOrSubtype;\n"
             '    let unknown = "category: NoSuchEvent\\nname: x\\n";\n'
-            "    assert!(serde_yml::from_str::<EventOrSubtype>(unknown).is_err());\n"
+            "    assert!(yaml_serde::from_str::<EventOrSubtype>(unknown).is_err());\n"
             '    let missing = "name: x\\n";\n'
-            "    assert!(serde_yml::from_str::<EventOrSubtype>(missing).is_err());\n"
+            "    assert!(yaml_serde::from_str::<EventOrSubtype>(missing).is_err());\n"
             "}\n"
         ),
         encoding="utf-8",
@@ -1537,12 +1537,12 @@ def test_rustgen_type_designator_tagged_roundtrip(temp_dir):
             "fn tagged_discriminates_by_designator() {\n"
             f"    use {crate_ident}::EventOrSubtype;\n"
             '    let yaml = "category: MedicalEvent\\nname: x\\ndiagnosis: flu\\n";\n'
-            '    let value: EventOrSubtype = serde_yml::from_str(yaml).expect("decode tagged");\n'
+            '    let value: EventOrSubtype = yaml_serde::from_str(yaml).expect("decode tagged");\n'
             "    match value {\n"
             "        EventOrSubtype::MedicalEvent(_) => {}\n"
             '        _ => panic!("expected MedicalEvent variant"),\n'
             "    }\n"
-            '    let out = serde_yml::to_string(&value).expect("encode");\n'
+            '    let out = yaml_serde::to_string(&value).expect("encode");\n'
             '    assert!(out.contains("category: MedicalEvent"), "designator tag not round-tripped: {out}");\n'
             "}\n"
         ),
