@@ -47,14 +47,13 @@ class OssieGenerator(OhiBackedGenerator):
     ...         range: integer
     ... '''
     >>> print(OssieGenerator(schema).serialize())
-    version: 0.2.0.dev0
+    version: 0.3.0.dev0
     name: personinfo
     prefixes:
       personinfo: https://example.org/personinfo/
     ontology:
       - concept: Person
         type: EntityType
-        iri: personinfo:Person
         description: A human being
         relationships:
           - name: age
