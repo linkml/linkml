@@ -3,8 +3,8 @@ from __future__ import annotations
 import copy
 import logging
 import os
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, fields
+from typing import Any, ClassVar
 
 import click
 from sqlalchemy import and_, cast, column, func, literal, null, or_, select, table, tuple_, union_all
@@ -21,7 +21,9 @@ from linkml_runtime.linkml_model.meta import (
     AnonymousClassExpression,
     AnonymousSlotExpression,
     ClassRule,
+    PresenceEnum,
     SlotDefinition,
+    SlotExpression,
 )
 from linkml_runtime.utils.formatutils import underscore
 from linkml_runtime.utils.schemaview import SchemaView
@@ -81,6 +83,26 @@ class SQLValidationGenerator(Generator):
     check_enums: bool = True
     check_unique_keys: bool = True
     check_rules: bool = True
+    use_foreign_keys: bool = True
+
+    _CLASS_COMBINATORS: ClassVar[tuple[str, ...]] = ("any_of", "all_of", "none_of", "exactly_one_of")
+
+    # SQLite accepts at most 500 terms in a compound SELECT by default (https://www.sqlite.org/limits.html).
+    _MAX_COMPOUND_SELECT: ClassVar[int] = 500
+
+    # The slot expression operators that ``_slot_condition_to_sqlalchemy`` translates.
+    _SLOT_CONDITION_OPERATORS: ClassVar[frozenset[str]] = frozenset(
+        {
+            "minimum_value",
+            "maximum_value",
+            "equals_string",
+            "equals_string_in",
+            "equals_number",
+            "pattern",
+            "required",
+            "value_presence",
+        }
+    )
 
     def serialize(self, **kwargs: dict[str, Any]) -> str:
         """
@@ -123,6 +145,7 @@ class SQLValidationGenerator(Generator):
         tr_result = sqltr.transform(tgt_schema_name=kwargs.get("tgt_schema_name"), top_class=kwargs.get("top_class"))
         schema = tr_result.schema
         sv = SchemaView(schema)
+        table_columns = self._table_columns(sv)
 
         # Iterate through all classes
         for class_name in sv.all_classes():
@@ -142,6 +165,7 @@ class SQLValidationGenerator(Generator):
                     slot.required = True
                 induced_slots.append(slot)
 
+            columns = table_columns.get(class_name, set())
             # Find the identifier slot for this class
             identifier_slot_name = self._identifier_slot_name(induced_slots)
             if identifier_slot_name is None:
@@ -151,6 +175,7 @@ class SQLValidationGenerator(Generator):
                 )
 
             for induced in induced_slots:
+                queries_before = len(query_objects)
                 # Generate validation queries for each constraint type
                 if self.check_required and induced.required:
                     query = self._generate_required_violations(class_name, induced, identifier_slot_name)
@@ -180,9 +205,16 @@ class SQLValidationGenerator(Generator):
                     if query is not None:
                         query_objects.append(query)
 
+                if induced.name not in columns and len(query_objects) > queries_before:
+                    # The database would reject the whole script.
+                    logger.warning(
+                        f"Not checking '{induced.name}' of class '{class_name}': its table has no such column"
+                    )
+                    del query_objects[queries_before:]
+
             # Check unique_keys constraints (multi-column uniqueness)
             if self.check_unique_keys and class_def.unique_keys:
-                slot_names = {s.name for s in induced_slots}
+                slot_names = {s.name for s in induced_slots} & columns
                 column_name_map = self._column_name_map(source_sv, class_name)
                 for _, uk in class_def.unique_keys.items():
                     query = self._generate_unique_key_violations(
@@ -197,33 +229,57 @@ class SQLValidationGenerator(Generator):
             # RelationalModelTransformer removes rules
             for class_name in source_sv.all_classes():
                 class_def = source_sv.get_class(class_name)
-                if not class_def.rules:
-                    continue
                 if class_def.abstract or class_def.mixin:
                     continue
-                identifier_slot_name = self._identifier_slot_name(source_sv.class_induced_slots(class_name))
+                rules = self._class_rules(source_sv, class_name)
+                if not rules:
+                    continue
+                induced_slots = source_sv.class_induced_slots(class_name)
+                class_slots = {s.alias: s for s in induced_slots} | {s.name: s for s in induced_slots}
+                identifier_slot_name = self._identifier_slot_name(induced_slots)
                 # Rules reference slots by schema name (or alias); map them to the SQL
                 # column names.
                 column_name_map = self._column_name_map(source_sv, class_name)
-                for rule in class_def.rules:
+                seen_rule_sql: set[str] = set()
+                for rule in rules:
                     if rule.deactivated:
                         continue
                     rule = copy.deepcopy(rule)
+                    if not self._applies_to_table(source_sv, rule, class_name):
+                        continue
+                    missing: set[str] = set()
                     for expr in (rule.preconditions, rule.postconditions):
                         if expr and expr.slot_conditions:
+                            for name, condition in expr.slot_conditions.items():
+                                self._drop_what_constrains_nothing(condition, class_slots.get(name))
                             renamed = {
                                 column_name_map.get(n, underscore(n)): c for n, c in expr.slot_conditions.items()
                             }
+                            missing |= renamed.keys() - table_columns.get(class_name, set())
                             expr.slot_conditions.clear()
                             expr.slot_conditions.update(renamed)
+                    if missing:
+                        # The database would reject the whole script.
+                        logger.warning(
+                            f"Skipping a rule of class '{class_name}': its table has no column for "
+                            f"{', '.join(sorted(missing))}"
+                        )
+                        continue
                     query = self._generate_rule_violations(class_name, rule, identifier_slot_name)
                     if query is not None:
-                        query_objects.append(query)
+                        compiled_rule = self._compile_query(query)
+                        if compiled_rule not in seen_rule_sql:
+                            seen_rule_sql.add(compiled_rule)
+                            query_objects.append(query)
 
         if not query_objects:
             return ""
 
         # Combine all queries with UNION ALL using SQLAlchemy
+        size = self._MAX_COMPOUND_SELECT
+        while len(query_objects) > size:
+            chunks = [query_objects[i : i + size] for i in range(0, len(query_objects), size)]
+            query_objects = [select(union_all(*chunk).subquery()) for chunk in chunks]
         combined_query = union_all(*query_objects)
         compiled_sql = self._compile_query(combined_query)
         # Improve readability by adding line breaks
@@ -288,6 +344,89 @@ class SQLValidationGenerator(Generator):
             "-- ===================================================================="
         )
         return header
+
+    def _table_columns(self, sv: SchemaView) -> dict[str, set[str]]:
+        """
+        Collect the slots that are columns of their class's table in what ``gen-sqltables`` creates with the same
+        ``use_foreign_keys``.
+
+        With foreign keys, the ``RelationalModelTransformer`` gives a multivalued slot a table of its own and names
+        the column of an inlined object after the key it refers to.
+
+        :param sv: SchemaView of the relational schema without foreign keys
+        :return: Mapping of class name onto the names of these columns
+        """
+        classes = sv.all_classes()
+        referenced = {name for name in classes if sv.get_identifier_slot(name) is not None}
+
+        def is_column(slot: SlotDefinition) -> bool:
+            if not self.use_foreign_keys:
+                return True
+            is_inlined_object = slot.range in classes and (slot.inlined or slot.range not in referenced)
+            return not slot.multivalued and not is_inlined_object
+
+        return {name: {n for n, slot in c.attributes.items() if is_column(slot)} for name, c in classes.items()}
+
+    def _drop_what_constrains_nothing(self, condition: SlotDefinition, slot: SlotDefinition | None) -> None:
+        """
+        Unset the untranslated operators of a slot condition that hold for every value of the slot.
+
+        These are ``recommended``, which only advises, operators set to ``false``, a cardinality that the column of
+        the slot always meets, the slot's own ``range`` next to an operator that is translated, and
+        ``structured_pattern`` next to ``pattern``, which it is resolved to.
+
+        :param condition: Condition of a rule, which is modified
+        :param slot: The slot it names, induced for the class
+        """
+        translated = any(getattr(condition, operator) not in (None, []) for operator in self._SLOT_CONDITION_OPERATORS)
+        for operator in (f.name for f in fields(SlotExpression) if f.name not in self._SLOT_CONDITION_OPERATORS):
+            value = getattr(condition, operator)
+            always_met = (operator == "minimum_cardinality" and value == 0) or (
+                operator == "maximum_cardinality" and value and slot and not slot.multivalued
+            )
+            repeats_slot = operator == "range" and translated and slot and value == slot.range
+            resolved = operator == "structured_pattern" and condition.pattern is not None
+            if operator == "recommended" or value is False or always_met or repeats_slot or resolved:
+                setattr(condition, operator, None)
+
+    def _applies_to_table(self, sv: SchemaView, rule: ClassRule, class_name: str) -> bool:
+        """
+        Resolve the ``is_a`` of a rule's conditions: each row of a class's table is an instance of that class.
+
+        :param sv: SchemaView of the source schema
+        :param rule: The rule, from which an ``is_a`` that every row meets is removed
+        :param class_name: Name of the class
+        :return: False if the preconditions ask for a class that no row is an instance of
+        """
+        ancestors = sv.class_ancestors(class_name)
+        pre, post = rule.preconditions, rule.postconditions
+        if post and post.is_a in ancestors:
+            post.is_a = None
+        if pre and pre.is_a:
+            if pre.is_a not in ancestors:
+                if pre.is_a not in sv.all_classes():
+                    logger.warning(
+                        f"A rule of class '{class_name}' has the unknown class '{pre.is_a}' in its precondition"
+                    )
+                return False
+            pre.is_a = None
+            if not pre.slot_conditions and not any(getattr(pre, name) for name in self._CLASS_COMBINATORS):
+                rule.preconditions = None
+        return True
+
+    @staticmethod
+    def _class_rules(sv: SchemaView, class_name: str) -> list[ClassRule]:
+        """
+        Collect the rules that apply to the instances of a class: its own and those of its ancestors.
+
+        ``rules`` "apply to all members of this class" (metamodel), and an instance of a class
+        is a member of each of its ancestors by ``is_a`` and ``mixins``.
+
+        :param sv: SchemaView of the source schema, which still has the rules
+        :param class_name: Name of the class
+        :return: The rules, the class's own first
+        """
+        return [rule for ancestor in sv.class_ancestors(class_name) for rule in sv.get_class(ancestor).rules]
 
     @staticmethod
     def _identifier_slot_name(slots: list[SlotDefinition]) -> str | None:
@@ -720,8 +859,13 @@ class SQLValidationGenerator(Generator):
         if slot_condition.pattern is not None:
             conditions.append(self._pattern_condition(col, slot_condition.pattern, negate=negate))
 
-        if slot_condition.required:
+        # value_presence takes precedence over required: PRESENT asks for a value, ABSENT for none
+        if slot_condition.value_presence == PresenceEnum(PresenceEnum.PRESENT) or (
+            slot_condition.value_presence is None and slot_condition.required
+        ):
             conditions.append(self._required_condition(col, negate=negate))
+        elif slot_condition.value_presence == PresenceEnum(PresenceEnum.ABSENT):
+            conditions.append(self._required_condition(col, negate=not negate))
 
         return conditions
 
@@ -743,16 +887,33 @@ class SQLValidationGenerator(Generator):
         if not expression:
             return None
 
-        # Warn about unsupported features
-        for attr in ("any_of", "all_of", "none_of", "exactly_one_of"):
+        # Without an unsupported part, a precondition would hold for more rows than the rule covers.
+        has_unsupported_combinator = False
+        for attr in ("is_a", *self._CLASS_COMBINATORS):
             if getattr(expression, attr, None):
                 logger.warning(f"Rule class expression '{attr}' is not yet supported in SQL validation")
+                has_unsupported_combinator = True
+        if has_unsupported_combinator and not negate:
+            return None
 
         if not expression.slot_conditions:
             return None
 
         all_conditions = []
         for slot_name, slot_condition in expression.slot_conditions.items():
+            unsupported = [
+                f.name
+                for f in fields(SlotExpression)
+                if f.name not in self._SLOT_CONDITION_OPERATORS
+                and getattr(slot_condition, f.name) not in (None, [], {})
+            ]
+            if unsupported:
+                logger.warning(
+                    f"Rule {'postcondition' if negate else 'precondition'} on '{slot_name}' uses unsupported "
+                    f"operator(s) ({', '.join(unsupported)}) in SQL validation"
+                )
+                if not negate:
+                    return None
             conds = self._slot_condition_to_sqlalchemy(tbl, slot_name, slot_condition, negate=negate)
             all_conditions.extend(conds)
 
@@ -880,6 +1041,15 @@ class SQLValidationGenerator(Generator):
     default=True,
     show_default=True,
     help="Generate queries for rule (precondition/postcondition) violations",
+)
+@click.option(
+    "--use-foreign-keys/--no-use-foreign-keys",
+    default=True,
+    show_default=True,
+    help=(
+        "Whether gen-sqltables created the tables with foreign keys, its default. Then multivalued and inlined "
+        "object slots are not columns of the class's table and are not checked."
+    ),
 )
 @click.option(
     "--include-comments/--no-include-comments",
