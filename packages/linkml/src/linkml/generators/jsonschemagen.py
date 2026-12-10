@@ -37,8 +37,9 @@ from linkml_runtime.linkml_model.meta import (
     PermissibleValueText,
     PresenceEnum,
     SlotDefinition,
+    TypeDefinition,
 )
-from linkml_runtime.utils.formatutils import be, camelcase, underscore
+from linkml_runtime.utils.formatutils import be, camelcase, is_empty, underscore
 
 logger = logging.getLogger(__name__)
 
@@ -771,6 +772,37 @@ class JsonSchemaGenerator(Generator, LifecycleMixin):
         ).schema_
         self.top_level_schema.add_def(enum.name, enum_schema)
 
+    def _induced_type_for_range(self, type_name: str) -> TypeDefinition:
+        """Resolve a type's ``base`` chain down to a concrete base type.
+
+        ``induced_type`` only follows ``typeof``, so a type whose ``base`` is
+        another user-defined type keeps that type name as its base. Follow the
+        ``base`` chain here, inheriting constraints from each ancestor (the
+        nearest definition wins) and ending on the primitive base that
+        ``json_schema_types`` understands.
+        """
+        resolved = deepcopy(self.schemaview.induced_type(type_name))
+        constraint_slots = (
+            "pattern",
+            "structured_pattern",
+            "equals_string",
+            "equals_string_in",
+            "equals_number",
+            "minimum_value",
+            "maximum_value",
+        )
+        seen = {type_name}
+        base_name = resolved.base
+        while base_name and base_name in self.schemaview.all_types() and base_name not in seen:
+            seen.add(base_name)
+            parent = self.schemaview.induced_type(base_name)
+            for metaslot in constraint_slots:
+                if is_empty(getattr(resolved, metaslot, None)) and not is_empty(getattr(parent, metaslot, None)):
+                    setattr(resolved, metaslot, deepcopy(getattr(parent, metaslot)))
+            base_name = parent.base
+        resolved.base = base_name
+        return resolved
+
     def get_type_info_for_slot_subschema(
         self, slot: SlotDefinition | AnonymousSlotExpression
     ) -> tuple[str, str, str | list[str]]:
@@ -783,7 +815,7 @@ class JsonSchemaGenerator(Generator, LifecycleMixin):
 
         slot_is_inlined = self.schemaview.is_inlined(slot)
         if slot.range in self.schemaview.all_types().keys():
-            schema_type = self.schemaview.induced_type(slot.range)
+            schema_type = self._induced_type_for_range(slot.range)
             # Types without an explicit base have no more specific JSON Schema
             # representation available, so treat them like other unknown bases.
             base = schema_type.base.lower() if schema_type.base else ""
@@ -826,7 +858,7 @@ class JsonSchemaGenerator(Generator, LifecycleMixin):
         constraints = JsonSchema()
         if slot.range in self.schemaview.all_types().keys():
             # types take lower priority
-            schema_type = self.schemaview.induced_type(slot.range)
+            schema_type = self._induced_type_for_range(slot.range)
             pattern = schema_type.pattern
             if pattern is None and schema_type.base:
                 pattern = _base_implied_patterns.get(schema_type.base.lower())
