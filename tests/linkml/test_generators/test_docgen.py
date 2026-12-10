@@ -750,6 +750,10 @@ def test_docgen_no_mergeimports(kitchen_sink_path, tmp_path):
         followed_by=["## Properties", "### Type and Range"],
     )
 
+    # an imported type keeps its absolute URI in Mermaid links (#4290)
+    assert_mdfile_contains(tmp_path / "Person.md", 'click String href "http://www.w3.org/2001/XMLSchema#string"')
+    assert_mdfile_does_not_contain(tmp_path / "Person.md", 'href "../http')
+
 
 def test_docgen_rank_ordering(kitchen_sink_path, tmp_path):
     """Tests overriding default order"""
