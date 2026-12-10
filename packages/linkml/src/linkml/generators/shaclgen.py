@@ -3,6 +3,7 @@ import os
 import string
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import ClassVar
 
 import click
 from jsonasobj2 import JsonObj, as_dict
@@ -11,14 +12,16 @@ from rdflib.collection import Collection
 from rdflib.namespace import RDF, RDFS, SH, XSD
 
 from linkml._version import __version__
-from linkml.generators.common.subproperty import get_subproperty_values, is_uri_range
+from linkml.generators.common.annotations import declared_annotation
+from linkml.generators.common.subproperty import get_subproperty_values
 from linkml.generators.shacl.shacl_data_type import ShaclDataType
 from linkml.generators.shacl.shacl_ifabsent_processor import ShaclIfAbsentProcessor
 from linkml.utils.generator import Generator, shared_arguments
 from linkml.utils.language_tags import LanguageTagResolver
-from linkml_runtime.linkml_model.meta import ClassDefinition, ElementName
+from linkml_runtime.linkml_model.meta import ClassDefinition, ElementName, PresenceEnum
 from linkml_runtime.utils.formatutils import underscore
 from linkml_runtime.utils.rdf_canonicalize import canonicalize_rdf_graph
+from linkml_runtime.utils.rdf_terms import TermKind, type_term, value_term
 from linkml_runtime.utils.yamlutils import TypedNode, extended_float, extended_int, extended_str
 
 logger = logging.getLogger(__name__)
@@ -142,6 +145,25 @@ class ShaclGenerator(Generator):
     ignores any per-slot ``in_language``.
     """
 
+    diff_stable: bool = False
+    """Reduce blank-node label churn. See :ref:`rdf-in-version-control`."""
+
+    emit_rules: bool = True
+    """Emit ``sh:sparql`` constraints from LinkML ``rules:`` blocks.
+
+    When ``True`` (default), recognised rule patterns are translated into
+    SHACL-SPARQL constraints (``sh:SPARQLConstraint``) on the corresponding
+    ``sh:NodeShape``.  Currently two patterns are recognised:
+
+    * *Boolean guard* — a precondition with ``value_presence: PRESENT`` on a
+      value slot and a postcondition with ``equals_string: "true"`` on a
+      boolean flag slot.
+    * *Exclusive value* — a precondition with ``equals_string`` on a slot and
+      a postcondition with ``maximum_cardinality`` on the *same* slot.
+
+    See `W3C SHACL §5 <https://www.w3.org/TR/shacl/#sparql-constraints>`_
+    and `linkml/linkml#2464 <https://github.com/linkml/linkml/issues/2464>`_.
+    """
     generatorname = os.path.basename(__file__)
     generatorversion = "0.0.1"
     valid_formats = ["ttl"]
@@ -180,7 +202,7 @@ class ShaclGenerator(Generator):
     def serialize(self, **args) -> str:
         g = self.as_graph()
         fmt = "turtle" if self.format in ["owl", "ttl"] else self.format
-        return canonicalize_rdf_graph(g, output_format=fmt)
+        return canonicalize_rdf_graph(g, output_format=fmt, diff_stable=self.diff_stable)
 
     def as_graph(self) -> Graph:
         sv = self.schemaview
@@ -253,7 +275,20 @@ class ShaclGenerator(Generator):
                     if v is not None:
                         g.add((pnode, p, Literal(v, lang=self._resolve_language(s))))
 
-                prop_pv(SH.path, slot_uri)
+                is_ordered_list = s.multivalued and s.list_elements_ordered
+                if is_ordered_list:
+                    # Ordered multivalued slots are serialized as an rdf:List (see issue #3531),
+                    # so the value constraints must apply to each list member rather than to the
+                    # list head. Use a SHACL sequence path that steps through the slot, walks the
+                    # rdf:rest spine, then reads each rdf:first:
+                    #   sh:path ( <slot> [ sh:zeroOrMorePath rdf:rest ] rdf:first )
+                    rest_path = BNode()
+                    g.add((rest_path, SH.zeroOrMorePath, RDF.rest))
+                    seq_path = BNode()
+                    Collection(g, seq_path, [slot_uri, rest_path, RDF.first])
+                    prop_pv(SH.path, seq_path)
+                else:
+                    prop_pv(SH.path, slot_uri)
                 prop_pv_literal(SH.order, order)
                 order += 1
                 prop_pv_text(SH.name, s.title)
@@ -274,20 +309,32 @@ class ShaclGenerator(Generator):
                     ).strip()
                     if msg_text:
                         g.add((pnode, SH.message, Literal(msg_text, lang=self._resolve_language(None))))
+                # Cardinality. For an ordered list the path is a SHACL sequence path over
+                # rdf:List members; SHACL value nodes are a *set*, so sh:minCount/sh:maxCount
+                # would count distinct member values, not list length -- a false violation on
+                # (a a b) with minimum_cardinality 3, a false pass on (a a a a) with
+                # maximum_cardinality 3. We therefore only assert non-emptiness (sh:minCount 1)
+                # for ordered lists and skip length-based counts. See #3531 / PR #3693 review.
                 # minCount
-                if s.minimum_cardinality:
+                if is_ordered_list:
+                    if s.required or s.minimum_cardinality or s.exact_cardinality:
+                        prop_pv_literal(SH.minCount, 1)
+                elif s.minimum_cardinality is not None:
                     prop_pv_literal(SH.minCount, s.minimum_cardinality)
-                elif s.exact_cardinality:
+                elif s.exact_cardinality is not None:
                     prop_pv_literal(SH.minCount, s.exact_cardinality)
                 # Identifiers map to the node's IRI rather than a property triple,
                 # so there's no arc to constrain with sh:minCount 1 — emitting it
                 # would cause spurious violations on every instance.
                 elif s.required and not s.identifier:
                     prop_pv_literal(SH.minCount, 1)
-                # maxCount
-                if s.maximum_cardinality:
+                # maxCount (skipped for ordered lists: list length is not expressible over a
+                # set-valued sequence path)
+                if is_ordered_list:
+                    pass
+                elif s.maximum_cardinality is not None:
                     prop_pv_literal(SH.maxCount, s.maximum_cardinality)
-                elif s.exact_cardinality:
+                elif s.exact_cardinality is not None:
                     prop_pv_literal(SH.maxCount, s.exact_cardinality)
                 elif not s.multivalued:
                     prop_pv_literal(SH.maxCount, 1)
@@ -343,6 +390,11 @@ class ShaclGenerator(Generator):
 
                             add_simple_data_type(st_node_pv, r)
                             range_list.append(st_node)
+                        # Propagate pattern constraint to the branch node.
+                        # A branch may combine range + pattern (e.g. range: string
+                        # with pattern: "^...") or specify pattern alone (no range).
+                        if any.pattern:
+                            g.add((range_list[-1], SH.pattern, Literal(any.pattern)))
                     Collection(g, or_node, range_list)
                 else:
                     prop_pv_literal(SH.hasValue, s.equals_number)
@@ -370,8 +422,6 @@ class ShaclGenerator(Generator):
                         self._add_enum(g, prop_pv, r)
                     else:
                         add_simple_data_type(prop_pv, r)
-                    if s.pattern:
-                        prop_pv(SH.pattern, Literal(s.pattern))
                     if s.equals_string:
                         # Map equal_string and equal_string_in to sh:in
                         self._and_equals_string(g, prop_pv, [s.equals_string])
@@ -382,37 +432,284 @@ class ShaclGenerator(Generator):
                         # Map subproperty_of to sh:in with slot descendants
                         self._add_subproperty_constraint(g, prop_pv, s)
 
+                if s.pattern:
+                    prop_pv(SH.pattern, Literal(s.pattern))
+
                 if s.annotations and self.include_annotations:
                     self._add_annotations(prop_pv, s)
 
                 default_value = ifabsent_processor.process_slot(s, c)
                 if default_value:
+                    if s.range in sv.all_types() and type_term(sv, s.range).kind.is_node:
+                        # The default is a value of the slot, so it has the slot's term kind.
+                        default_value = value_term(sv, s.range, str(default_value))
                     prop_pv(SH.defaultValue, default_value)
+
+            if self.emit_rules:
+                self._add_rules(g, class_uri_with_suffix, c)
 
         return g
 
     LINKML_ANY_URI = "https://w3id.org/linkml/Any"
 
+    # -------------------------------------------------------------------
+    # Rules → sh:sparql
+    # -------------------------------------------------------------------
+
+    def _add_rules(self, g: Graph, shape_uri: URIRef, cls: ClassDefinition) -> None:
+        """Emit ``sh:sparql`` constraints from LinkML ``rules:`` blocks.
+
+        Each recognised rule is converted into an ``sh:SPARQLConstraint``
+        attached to *shape_uri*.  Unrecognised patterns are logged at
+        ``DEBUG`` level and silently skipped.
+
+        Currently recognised patterns:
+
+        * **Boolean guard** — a *precondition* with
+          ``value_presence: PRESENT`` on a value slot and a *postcondition*
+          with ``equals_string: "true"`` on a boolean flag slot.
+
+        * **Exclusive value** — a *precondition* with ``equals_string`` on
+          a slot and a *postcondition* with ``maximum_cardinality`` on the
+          *same* slot.  Enforces that when a specific value is present in a
+          multivalued slot, the total number of values must not exceed the
+          given cardinality (typically 1 for mutual exclusion).
+
+        See `W3C SHACL §5 <https://www.w3.org/TR/shacl/#sparql-constraints>`_.
+        """
+        if not cls.rules:
+            return
+
+        sv = self.schemaview
+        for rule in cls.rules:
+            if getattr(rule, "deactivated", False):
+                continue
+
+            if getattr(rule, "bidirectional", False):
+                logger.warning(
+                    "Rule in class %r has bidirectional=true; "
+                    "SHACL-SPARQL generation does not support bidirectional rules. "
+                    "Skipping this rule entirely.",
+                    cls.name,
+                )
+                continue
+
+            if getattr(rule, "open_world", False):
+                logger.warning(
+                    "Rule in class %r has open_world=true; "
+                    "SHACL operates under closed-world assumption. "
+                    "The constraint is emitted but may not match open-world semantics.",
+                    cls.name,
+                )
+
+            if getattr(rule, "elseconditions", None):
+                logger.warning(
+                    "Rule in class %r has elseconditions; "
+                    "only the forward (if/then) branch is emitted as sh:sparql. "
+                    "The else branch cannot be represented in SHACL-SPARQL.",
+                    cls.name,
+                )
+
+            sparql_query = self._rule_to_sparql(sv, cls, rule)
+            if sparql_query is None:
+                logger.debug(
+                    "Skipping unsupported rule pattern in class %r: %s",
+                    cls.name,
+                    getattr(rule, "description", "(no description)"),
+                )
+                continue
+
+            constraint = BNode()
+            g.add((shape_uri, SH.sparql, constraint))
+            g.add((constraint, RDF.type, SH.SPARQLConstraint))
+
+            message = getattr(rule, "description", None)
+            if message:
+                g.add((constraint, SH.message, Literal(message)))
+
+            g.add((constraint, SH.select, Literal(sparql_query)))
+
+    def _rule_to_sparql(self, sv, cls: ClassDefinition, rule) -> str | None:
+        """Convert a ``ClassRule`` to a SPARQL SELECT query string.
+
+        Returns ``None`` when the rule does not match any supported pattern.
+        """
+        pre = getattr(rule, "preconditions", None)
+        post = getattr(rule, "postconditions", None)
+        if not pre or not post:
+            return None
+
+        pre_slots = getattr(pre, "slot_conditions", None) or {}
+        post_slots = getattr(post, "slot_conditions", None) or {}
+
+        # Pattern: boolean guard
+        # preconditions: exactly one slot with value_presence PRESENT
+        # postconditions: exactly one slot with equals_string "true"
+        if len(pre_slots) == 1 and len(post_slots) == 1:
+            pre_slot_name = next(iter(pre_slots))
+            post_slot_name = next(iter(post_slots))
+
+            pre_cond = pre_slots[pre_slot_name]
+            post_cond = post_slots[post_slot_name]
+
+            # Note: PresenceEnum.PRESENT is a PermissibleValue, but parsed schemas
+            # return PresenceEnum instances — wrapping ensures type-compatible comparison.
+            is_value_present = getattr(pre_cond, "value_presence", None) == PresenceEnum(PresenceEnum.PRESENT)
+            is_flag_true = getattr(post_cond, "equals_string", None) == "true"
+
+            if is_value_present and is_flag_true:
+                return self._build_boolean_guard_sparql(sv, cls, post_slot_name, pre_slot_name)
+
+            # Pattern: exclusive value
+            # preconditions: slot X has equals_string (a specific enum value)
+            # postconditions: same slot X has maximum_cardinality N
+            # Semantics: "If value V is present in slot X, then X has at most N values."
+            pre_equals = getattr(pre_cond, "equals_string", None)
+            post_max_card = getattr(post_cond, "maximum_cardinality", None)
+
+            if pre_equals is not None and post_max_card is not None and pre_slot_name == post_slot_name:
+                return self._build_exclusive_value_sparql(sv, cls, pre_slot_name, pre_equals, int(post_max_card))
+
+        return None
+
+    def _build_boolean_guard_sparql(self, sv, cls: ClassDefinition, flag_slot_name: str, value_slot_name: str) -> str:
+        """Build a SPARQL SELECT query for the boolean-guard pattern.
+
+        The query detects violations where the value property is present
+        but the boolean flag is absent or not ``true``.
+
+        Conforms to `SHACL §5.3.1
+        <https://www.w3.org/TR/shacl/#sparql-constraints-prebound>`_:
+        ``$this`` is pre-bound to each focus node.
+        """
+        flag_uri = self._slot_uri(sv, flag_slot_name, cls)
+        value_uri = self._slot_uri(sv, value_slot_name, cls)
+
+        return (
+            f"SELECT $this WHERE {{\n"
+            f"    OPTIONAL {{ $this <{flag_uri}> ?flag . }}\n"
+            f"    OPTIONAL {{ $this <{value_uri}> ?value . }}\n"
+            f"    FILTER (\n"
+            f'        ( !BOUND(?flag) || str(?flag) != "true" ) &&\n'
+            f"        BOUND(?value)\n"
+            f"    )\n"
+            f"}}"
+        )
+
+    def _build_exclusive_value_sparql(
+        self,
+        sv,
+        cls: ClassDefinition,
+        slot_name: str,
+        value_name: str,
+        max_card: int,
+    ) -> str | None:
+        """Build a SPARQL SELECT query for the exclusive-value pattern.
+
+        Detects violations where a specific value is present in a multivalued
+        slot but the total number of values exceeds *max_card*.
+
+        For the common case ``max_card == 1``, the query checks whether the
+        exclusive value coexists with any other value (simple existence test).
+        For ``max_card > 1``, a subquery counts all values and checks against
+        the limit.
+
+        The exclusive value is resolved to its full IRI via the slot's enum
+        ``meaning`` field.  If the slot is not an enum or the value has no
+        ``meaning``, the value is compared as a plain literal.
+
+        Conforms to `SHACL §5.3.1
+        <https://www.w3.org/TR/shacl/#sparql-constraints-prebound>`_:
+        ``$this`` is pre-bound to each focus node.
+        """
+        slot_uri = self._slot_uri(sv, slot_name, cls)
+        value_ref = self._resolve_enum_value_ref(sv, slot_name, value_name)
+
+        if max_card == 1:
+            return (
+                f"SELECT $this WHERE {{\n"
+                f"    $this <{slot_uri}> {value_ref} .\n"
+                f"    $this <{slot_uri}> ?other .\n"
+                f"    FILTER (?other != {value_ref})\n"
+                f"}}"
+            )
+
+        return (
+            f"SELECT $this WHERE {{\n"
+            f"    $this <{slot_uri}> {value_ref} .\n"
+            f"    {{\n"
+            f"        SELECT $this (COUNT(?val) AS ?count)\n"
+            f"        WHERE {{ $this <{slot_uri}> ?val . }}\n"
+            f"        GROUP BY $this\n"
+            f"        HAVING (?count > {max_card})\n"
+            f"    }}\n"
+            f"}}"
+        )
+
+    def _resolve_enum_value_ref(self, sv, slot_name: str, value_name: str) -> str:
+        """Resolve an enum value name to a SPARQL term (IRI or literal).
+
+        Looks up the slot's range as an enum, finds the permissible value
+        matching *value_name*, and returns its ``meaning`` as a full IRI
+        wrapped in angle brackets.  Falls back to a quoted literal if the
+        slot is not an enum or the value lacks a ``meaning``.
+        """
+        slot = sv.get_slot(slot_name)
+        if slot:
+            range_name = slot.range
+            if range_name and range_name in sv.all_enums():
+                enum = sv.get_enum(range_name)
+                pv = enum.permissible_values.get(value_name)
+                if pv and pv.meaning:
+                    iri = sv.expand_curie(pv.meaning)
+                    return f"<{iri}>"
+        return f'"{value_name}"'
+
+    def _slot_uri(self, sv, slot_name: str, cls: ClassDefinition) -> str:
+        """Resolve a slot name to a full IRI string for use in SPARQL queries.
+
+        Mirrors the resolution logic used for ``sh:path`` in the main slot loop:
+        prefer ``sv.get_uri()`` for slots registered in the schema map, fall
+        back to ``default_prefix:underscored_name``.
+        """
+        slot = sv.get_slot(slot_name)
+        if slot and slot_name in sv.element_by_schema_map():
+            return sv.get_uri(slot, expand=True)
+        pfx = sv.schema.default_prefix
+        return sv.expand_curie(f"{pfx}:{underscore(slot_name)}")
+
     def _add_class(self, func: Callable, r: ElementName) -> None:
-        """Add an sh:class constraint for range class *r*.
+        """Add a class/shape constraint for range class *r*.
 
         Skips the constraint when *r* resolves to ``linkml:Any`` — the
-        LinkML meta-type representing an unconstrained range.  Emitting
-        ``sh:class linkml:Any`` in SHACL output is incorrect because the
-        ``linkml:Any`` class is never instantiated in real data; it would
-        cause every instance to fail validation.
+        LinkML meta-type representing an unconstrained range.
+
+        In default mode (``use_class_uri_names=True``): emits ``sh:class <class_uri>``
+        so validators check the RDF type hierarchy.
+
+        In native names mode (``use_class_uri_names=False``): emits ``sh:node <native_shape_uri>``
+        instead of ``sh:class``.  Using ``sh:class`` with a native shape URI (e.g.
+        ``dcatapplus:Resource``) is incorrect because data nodes are never typed as
+        that URI — it is a shape identifier, not an RDF class.  ``sh:node`` correctly
+        validates the referenced node against the named shape.
+
+        Because ``sh:node`` references a shape by its identifier, the ``suffix``
+        option has to be applied here too — otherwise the reference points at a
+        shape that was never emitted and the constraint silently passes.
         """
         sv = self.schemaview
         cls = sv.get_class(r)
         if cls and getattr(cls, "class_uri", None) == "linkml:Any":
             return
-        if self.use_class_uri_names:
-            range_ref = sv.get_uri(r, expand=True)
-        else:
-            range_ref = sv.get_uri(r, expand=True, native=True)
+        range_ref = sv.get_uri(r, expand=True, native=not self.use_class_uri_names)
         if range_ref == self.LINKML_ANY_URI:
             return
-        func(SH["class"], URIRef(range_ref))
+        if self.use_class_uri_names:
+            func(SH["class"], URIRef(range_ref))
+            return
+        if self.suffix:
+            range_ref += self.suffix
+        func(SH["node"], URIRef(range_ref))
 
     def _add_enum(self, g: Graph, func: Callable, r: ElementName) -> None:
         sv = self.schemaview
@@ -428,39 +725,23 @@ class ShaclGenerator(Generator):
         )
         func(SH["in"], pv_node)
 
-    # Type URIs denoting non-literal (IRI or blank-node) values.
-    # SHACL §4.8.1 <https://www.w3.org/TR/shacl/#NodeKindConstraintComponent>
-    # defines sh:IRI, sh:BlankNode, and sh:BlankNodeOrIRI as valid node kinds.
-    # These URIs map to sh:IRI or sh:BlankNodeOrIRI constraints (never sh:Literal).
-    _NON_LITERAL_TYPE_URIS = frozenset(
-        {
-            "xsd:anyURI",  # uri, uriorcurie → sh:IRI
-            "http://www.w3.org/ns/shex#nonLiteral",  # nodeidentifier → sh:BlankNodeOrIRI
-            "http://www.w3.org/ns/shex#iri",  # future-proofing → sh:IRI
-        }
-    )
-    # IRI-only subset: uri/uriorcurie must be strict IRI references (sh:IRI),
-    # while nodeidentifier (shex:nonLiteral) allows blank nodes too (sh:BlankNodeOrIRI).
-    # See RDF 1.1 §3.2–3.3 <https://www.w3.org/TR/rdf11-concepts/#section-IRIs>.
-    _IRI_ONLY_TYPE_URIS = frozenset(
-        {
-            "xsd:anyURI",
-        }
-    )
+    # SHACL §4.1.3 node kinds for the node term kinds of LinkML types.
+    _SH_NODE_KINDS: ClassVar[dict[TermKind, URIRef]] = {
+        TermKind.IRI: SH.IRI,
+        TermKind.BLANK_NODE: SH.BlankNode,
+        TermKind.BLANK_NODE_OR_IRI: SH.BlankNodeOrIRI,
+    }
 
     def _add_type(self, func: Callable, r: ElementName) -> None:
         sv = self.schemaview
-        rt = sv.get_type(r)
-        type_uri = rt.uri
-        expanded = sv.get_uri(rt, expand=True) if type_uri else None
-        if type_uri and (type_uri in self._NON_LITERAL_TYPE_URIS or expanded in self._NON_LITERAL_TYPE_URIS):
-            if type_uri in self._IRI_ONLY_TYPE_URIS:
-                func(SH.nodeKind, SH.IRI)
-            else:
-                func(SH.nodeKind, SH.BlankNodeOrIRI)
-        elif type_uri:
+        # Types can inherit URI and pattern constraints.
+        rt = sv.induced_type(r)
+        term = type_term(sv, r) if rt.uri else None
+        if term is not None and term.kind.is_node:
+            func(SH.nodeKind, self._SH_NODE_KINDS[term.kind])
+        elif term is not None:
             func(SH.nodeKind, SH.Literal)
-            func(SH.datatype, URIRef(sv.get_uri(rt, expand=True)))
+            func(SH.datatype, URIRef(term.datatype))
             if rt.pattern:
                 func(SH.pattern, Literal(rt.pattern))
             if rt.annotations and self.include_annotations:
@@ -498,17 +779,17 @@ class ShaclGenerator(Generator):
         """
         Get all valid values from slot hierarchy for subproperty_of constraint.
 
-        Values are formatted according to range type:
-        - uri/uriorcurie: Returns URIRef objects with full URIs
-        - string: Returns Literal objects with slot names
+        Values take the term kind of the slot's range type:
+        - IRI types (uri, uriorcurie): URIRef objects with full URIs
+        - literal types (string, curie): Literal objects with slot names or CURIEs
 
         :param slot: SlotDefinition with subproperty_of set
         :return: List of URIRef or Literal objects for sh:in constraint
         """
         sv = self.schemaview
 
-        # SHACL uses full URIs for URI-like ranges
-        use_uris = is_uri_range(sv, slot.range)
+        # sh:in matches terms exactly (SHACL §4.8.3), so the values take the slot's term kind.
+        use_uris = slot.range in sv.all_types() and type_term(sv, slot.range).kind.is_node
 
         # Get string values from shared utility
         # For URI ranges, get full URIs; for string ranges, get formatted names
@@ -529,6 +810,10 @@ class ShaclGenerator(Generator):
         if type(annotations) is JsonObj:
             annotations = as_dict(annotations)
         for a in annotations.values():
+            declared = declared_annotation(sv, item, a["tag"], a["value"], self._resolve_language(item))
+            if declared is not None:
+                func(declared.predicate, declared.value)
+                continue
             # If ':' is in the tag, treat it as a CURIE, otherwise string Literal
             if ":" in a["tag"]:
                 N_predicate = URIRef(sv.expand_curie(a["tag"]))
@@ -658,6 +943,26 @@ def add_simple_data_type(func: Callable, r: ElementName) -> None:
         "{description} (slot description), {comments} (slot comments joined with '; '), "
         "{class} (class name), {path} (fully-expanded property IRI). "
         'Example: "{name} ({class}): {description} [{comments}]"'
+    ),
+)
+@click.option(
+    "--emit-rules/--no-emit-rules",
+    default=True,
+    show_default=True,
+    help=(
+        "Emit sh:sparql constraints from LinkML rules: blocks. "
+        "When enabled (default), recognised rule patterns (e.g. boolean-guard) "
+        "are translated into SHACL-SPARQL constraints on the corresponding "
+        "sh:NodeShape. Use --no-emit-rules to suppress rule generation."
+    ),
+)
+@click.option(
+    "--diff-stable/--no-diff-stable",
+    default=False,
+    show_default=True,
+    help=(
+        "Reduce blank-node label churn across edits. See "
+        "https://linkml.io/linkml/howtos/collaborative-development.html#rdf-in-version-control"
     ),
 )
 @click.version_option(__version__, "-V", "--version")
