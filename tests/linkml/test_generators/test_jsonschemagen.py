@@ -2079,3 +2079,50 @@ classes:
     generated = json.loads(JsonSchemaGenerator(str(schema_file)).serialize())
 
     assert generated["$defs"]["MyClass"]["properties"]["value"]["type"] == ["string", "null"]
+
+
+def test_indirect_type_base_resolves_to_primitive(tmp_path):
+    """A type based on another user-defined type keeps the primitive base and constraints.
+
+    Regression test for #2666: ``induced_type`` only follows ``typeof``, so a
+    ``base`` pointing at another user type fell through to the ``string``
+    fallback and dropped the ancestor's value constraints.
+    """
+    schema = """
+id: https://example.org/indirect-type
+name: indirect-type
+prefixes:
+  ex: https://example.org/indirect-type/
+types:
+  foo:
+    uri: ex:foo
+    base: float
+    minimum_value: 0.0
+  bar:
+    uri: ex:bar
+    base: foo
+  baz:
+    uri: ex:baz
+    base: bar
+    minimum_value: 1.0
+slots:
+  foo_value:
+    range: foo
+  bar_value:
+    range: bar
+  baz_value:
+    range: baz
+classes:
+  Example:
+    slots: [foo_value, bar_value, baz_value]
+"""
+    schema_file = tmp_path / "indirect_type.yaml"
+    schema_file.write_text(schema)
+
+    generated = json.loads(JsonSchemaGenerator(str(schema_file)).serialize())
+    properties = generated["$defs"]["Example"]["properties"]
+
+    assert properties["foo_value"] == {"minimum": 0.0, "type": ["number", "null"]}
+    assert properties["bar_value"] == {"minimum": 0.0, "type": ["number", "null"]}
+    # The nearest definition's constraint wins over the inherited one.
+    assert properties["baz_value"] == {"minimum": 1.0, "type": ["number", "null"]}
