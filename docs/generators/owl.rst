@@ -360,6 +360,31 @@ Other examples
   translation of Biolink schema to OWL
 
 
+Deterministic output
+^^^^^^^^^^^^^^^^^^^^
+
+``gen-owl`` canonicalizes the graph with `RDFC-1.0 <https://www.w3.org/TR/rdf-canon/>`_
+before writing Turtle, N-Triples, N-Quads, RDF/XML, TriG or N3. For standard RDF in
+these formats, repeated runs over the same schema produce byte-identical output, so
+checked-in artifacts do not change between runs.
+
+RDFC-1.0 numbers blank nodes in canonical order (``_:c14n0``, ``_:c14n1``, ...),
+so adding a statement can renumber unrelated blank nodes. ``--diff-stable``
+derives labels from blank-node neighborhoods instead, which reduces this churn
+but does not guarantee minimal diffs; see :ref:`rdf-in-version-control` for how
+to enable it. The option is also available on ``gen-rdf``, ``gen-shacl`` and
+``gen-shex --format rdf``.
+
+Two kinds of output are written by rdflib instead, with an
+``RDFCanonicalizationWarning``, and ``--diff-stable`` has no effect on them:
+
+* ``--format json-ld`` and ``--format hext``. This output differs from run to run.
+* Graphs that are not standard RDF. ``gen-owl`` writes a relative ontology IRI when
+  the schema ``id`` is not an absolute IRI, and ``gen-shacl --include-annotations``
+  writes a literal as a predicate for an annotation tag that has no colon and is not
+  declared through ``instantiates``.
+
+
 Docs
 ----
 
