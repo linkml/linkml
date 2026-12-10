@@ -414,6 +414,7 @@
           <h1>Source code for linkml.generators.erdiagramgen</h1><div class="highlight"><pre>
 <span></span><span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">enum</span><span class="w"> </span><span class="kn">import</span> <span class="n">Enum</span>
 
@@ -487,6 +488,13 @@
         <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">left_cardinality</span><span class="si">}{</span><span class="bp">self</span><span class="o">.</span><span class="n">identifying</span><span class="si">}{</span><span class="bp">self</span><span class="o">.</span><span class="n">right_cardinality</span><span class="si">}</span><span class="s2">&quot;</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_quote_entity_name</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Quote an entity name that Mermaid would not read as a single plain identifier.&quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">re</span><span class="o">.</span><span class="n">fullmatch</span><span class="p">(</span><span class="sa">r</span><span class="s2">&quot;[A-Za-z_][A-Za-z0-9_]*&quot;</span><span class="p">,</span> <span class="n">name</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">name</span>
+    <span class="k">return</span> <span class="sa">f</span><span class="s1">&#39;&quot;</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s1">&quot;&#39;</span>
+
+
 <span class="k">class</span><span class="w"> </span><span class="nc">Entity</span><span class="p">(</span><span class="n">pydantic</span><span class="o">.</span><span class="n">BaseModel</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Entity in an ER diagram.&quot;&quot;&quot;</span>
 
@@ -495,7 +503,7 @@
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__str__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="n">attrs</span> <span class="o">=</span> <span class="s2">&quot;</span><span class="se">\n</span><span class="s2">&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">([</span><span class="nb">str</span><span class="p">(</span><span class="n">a</span><span class="p">)</span> <span class="k">for</span> <span class="n">a</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">attributes</span><span class="p">])</span>
-        <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> </span><span class="se">{{\n</span><span class="si">{</span><span class="n">attrs</span><span class="si">}</span><span class="se">\n}}</span><span class="s2">&quot;</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">_quote_entity_name</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="si">}</span><span class="s2"> </span><span class="se">{{\n</span><span class="si">{</span><span class="n">attrs</span><span class="si">}</span><span class="se">\n}}</span><span class="s2">&quot;</span>
 
 
 <span class="k">class</span><span class="w"> </span><span class="nc">Relationship</span><span class="p">(</span><span class="n">pydantic</span><span class="o">.</span><span class="n">BaseModel</span><span class="p">):</span>
@@ -507,7 +515,9 @@
     <span class="n">relationship_label</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="kc">None</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__str__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-        <span class="k">return</span> <span class="sa">f</span><span class="s1">&#39;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">first_entity</span><span class="si">}</span><span class="s1"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">relationship_type</span><span class="si">}</span><span class="s1"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">second_entity</span><span class="si">}</span><span class="s1"> : &quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">relationship_label</span><span class="si">}</span><span class="s1">&quot;&#39;</span>
+        <span class="n">first</span> <span class="o">=</span> <span class="n">_quote_entity_name</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">first_entity</span><span class="p">)</span>
+        <span class="n">second</span> <span class="o">=</span> <span class="n">_quote_entity_name</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">second_entity</span><span class="p">)</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s1">&#39;</span><span class="si">{</span><span class="n">first</span><span class="si">}</span><span class="s1"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">relationship_type</span><span class="si">}</span><span class="s1"> </span><span class="si">{</span><span class="n">second</span><span class="si">}</span><span class="s1"> : &quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">relationship_label</span><span class="si">}</span><span class="s1">&quot;&#39;</span>
 
 
 <span class="k">class</span><span class="w"> </span><span class="nc">ERDiagram</span><span class="p">(</span><span class="n">pydantic</span><span class="o">.</span><span class="n">BaseModel</span><span class="p">):</span>

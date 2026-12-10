@@ -1525,8 +1525,19 @@
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">truncate_descriptions</span><span class="p">:</span>
             <span class="n">env</span><span class="o">.</span><span class="n">filters</span><span class="p">[</span><span class="s2">&quot;enshorten&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">enshorten</span>
         <span class="k">else</span><span class="p">:</span>
-            <span class="n">env</span><span class="o">.</span><span class="n">filters</span><span class="p">[</span><span class="s2">&quot;enshorten&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">text_to_web</span></div>
+            <span class="n">env</span><span class="o">.</span><span class="n">filters</span><span class="p">[</span><span class="s2">&quot;enshorten&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">text_to_web</span>
+        <span class="n">env</span><span class="o">.</span><span class="n">filters</span><span class="p">[</span><span class="s2">&quot;mermaid_class_name&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">mermaid_class_name</span></div>
 
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">mermaid_class_name</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Backtick-escape a class name that Mermaid would not read as one plain identifier.</span>
+
+<span class="sd">    Registered as the ``mermaid_class_name`` Jinja filter for class diagram templates.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">name</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">&quot;_&quot;</span><span class="p">,</span> <span class="s2">&quot;&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">isalnum</span><span class="p">()</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">name</span><span class="p">[:</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">isdigit</span><span class="p">():</span>
+        <span class="k">return</span> <span class="n">name</span>
+    <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;`</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">`&quot;</span>
 
 
 <span class="nd">@shared_arguments</span><span class="p">(</span><span class="n">DocGenerator</span><span class="p">)</span>
