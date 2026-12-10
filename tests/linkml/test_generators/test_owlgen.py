@@ -2,6 +2,7 @@ import logging
 import os
 import textwrap
 from enum import Enum
+from typing import Any
 
 import pytest
 from rdflib import RDFS, SKOS, BNode, Graph, Literal, Namespace, URIRef
@@ -1925,3 +1926,444 @@ def test_annotation_property_of_another_class_does_not_block_a_condition() -> No
     owl = OwlSchemaGenerator(schema, use_native_uris=False, metadata=False).serialize()
     g = Graph().parse(data=owl, format="turtle")
     assert _restricted_properties(g, _RX.B) == {_RX["b/label"]}
+
+
+_CONDITION_RANGE_SCHEMA = _RESTRICTION_SCHEMA + "default_range: string\n"
+
+# Each case: a schema body, and per class the fillers of the restrictions on each property in the
+# class expressions about it. An entry without a range of its own has the range of the slot it names.
+_CONDITION_RANGE_CASES = {
+    "range_expression": (
+        """\
+        slots:
+          width: {range: float}
+          unit: {range: UnitEnum}
+          dimensions: {range: Dimensions}
+        enums:
+          UnitEnum:
+            permissible_values:
+              px:
+              mm:
+        classes:
+          Dimensions:
+            slots: [width, unit]
+          Image:
+            slots: [dimensions]
+            slot_usage:
+              dimensions:
+                range_expression:
+                  slot_conditions:
+                    width: {required: true}
+                    unit: {required: true}
+        """,
+        {"Image": {"width": {XSD.float}, "unit": {_RX.UnitEnum}}},
+    ),
+    "rule_conditions": (
+        """\
+        slots:
+          width: {range: float}
+          unit: {range: UnitEnum}
+        enums:
+          UnitEnum:
+            permissible_values:
+              px:
+              mm:
+        classes:
+          Dimensions:
+            slots: [width, unit]
+            rules:
+              - preconditions:
+                  slot_conditions: {width: {required: true}}
+                postconditions:
+                  slot_conditions: {unit: {required: true}}
+        """,
+        {"Dimensions": {"width": {XSD.float}, "unit": {_RX.UnitEnum}}},
+    ),
+    # the range of an inherited slot, as an ancestor's slot_usage refines it
+    "slot_usage_of_inherited_slots": (
+        """\
+        slots:
+          width: {range: float}
+          size: {range: decimal}
+        classes:
+          Base:
+            slots: [width, size]
+            slot_usage:
+              size: {range: integer}
+          Child:
+            is_a: Base
+            slot_usage:
+              width: {required: true}
+              size: {required: true}
+        """,
+        {"Child": {"width": {XSD.float}, "size": {XSD.integer}}},
+    ),
+    # a range expression names the slots of the class the slot ranges over, as that class refines them
+    "range_expression_over_a_class_that_refines_the_range": (
+        """\
+        slots:
+          size: {range: decimal}
+          box: {range: Box}
+        classes:
+          Box:
+            slots: [size]
+            slot_usage:
+              size: {range: integer}
+          Shelf:
+            slots: [box]
+            slot_usage:
+              box:
+                range_expression:
+                  slot_conditions: {size: {required: true}}
+        """,
+        {"Shelf": {"size": {XSD.integer}}},
+    ),
+    # the same attribute name in two classes: each condition has the range of its own class's attribute
+    "attributes_named_alike": (
+        """\
+        classes:
+          A:
+            attributes:
+              size: {range: integer}
+            any_of:
+              - slot_conditions: {size: {required: true}}
+          B:
+            attributes:
+              size: {range: float}
+            any_of:
+              - slot_conditions: {size: {required: true}}
+        """,
+        {"A": {"size": {XSD.integer}}, "B": {"size": {XSD.float}}},
+    ),
+    "slot_named_in_its_underscored_form": (
+        """\
+        slots:
+          max width: {range: float}
+        classes:
+          Base:
+            slots: [max width]
+          Child:
+            is_a: Base
+            slot_usage:
+              max_width: {required: true}
+        """,
+        {"Child": {"max_width": {XSD.float}}},
+    ),
+    # whether the filler is a class or a data range follows the slot the name stands for, also in its
+    # underscored form: values of uriorcurie are nodes, so the filler is owl:Thing, not the default_range
+    "node_typed_slot_named_in_its_underscored_form": (
+        """\
+        slots:
+          exact mappings: {range: uriorcurie, multivalued: true}
+        classes:
+          Unit:
+            slots: [exact mappings]
+            any_of:
+              - slot_conditions: {exact_mappings: {required: true}}
+        """,
+        {"Unit": {"exact_mappings": {OWL.Thing}}},
+    ),
+    # a slot without a range of its own has the range it inherits from its parent slot
+    "slot_that_inherits_its_range": (
+        """\
+        slots:
+          measure: {range: float}
+          width: {is_a: measure}
+        classes:
+          Dimensions:
+            slots: [width]
+            any_of:
+              - slot_conditions: {width: {required: true}}
+        """,
+        {"Dimensions": {"width": {XSD.float}}},
+    ),
+    # an inherited enum range makes the child slot an object property, matching its class filler
+    "slot_that_inherits_an_enum_range": (
+        """\
+        slots:
+          unit: {range: UnitEnum}
+          length_unit: {is_a: unit}
+        enums:
+          UnitEnum:
+            permissible_values:
+              px:
+              mm:
+        classes:
+          Dimensions:
+            slots: [length_unit]
+        """,
+        {"Dimensions": {"length_unit": {_RX.UnitEnum}}},
+    ),
+    # a condition on a slot the owner class does not list still inherits its parent slot's range
+    "unlisted_slot_with_inherited_range": (
+        """\
+        slots:
+          length: {range: float}
+          radius: {is_a: length}
+          shape: {range: Shape}
+        classes:
+          Shape: {}
+          Circle:
+            is_a: Shape
+            slots: [radius]
+          Drawing:
+            slots: [shape]
+            slot_usage:
+              shape:
+                range_expression:
+                  slot_conditions:
+                    radius: {required: true}
+        """,
+        {"Circle": {"radius": {XSD.float}}, "Drawing": {"radius": {XSD.float}}},
+    ),
+    # values of a type that are nodes (uri, uriorcurie) have no datatype: homepage inherits uriorcurie
+    # and becomes an object property restricted to owl:Thing, while website is a global string slot
+    # whose slot_usage to uri stays restricted to xsd:string rather than xsd:anyURI
+    "types_whose_values_are_nodes": (
+        """\
+        slots:
+          reference: {range: uriorcurie}
+          homepage: {is_a: reference}
+          website: {range: string}
+        classes:
+          Organization:
+            slots: [homepage, website]
+            slot_usage:
+              website: {range: uri, required: true}
+            any_of:
+              - slot_conditions: {homepage: {required: true}}
+        """,
+        {"Organization": {"homepage": {OWL.Thing}, "website": {XSD.string}}},
+    ),
+    "condition_with_a_range_of_its_own": (
+        """\
+        slots:
+          size: {range: decimal}
+        classes:
+          Box:
+            slots: [size]
+            any_of:
+              - slot_conditions: {size: {range: integer}}
+        """,
+        {"Box": {"size": {XSD.decimal, XSD.integer}}},
+    ),
+    "slot_without_a_range": (
+        """\
+        slots:
+          note: {}
+        classes:
+          Item:
+            slots: [note]
+            any_of:
+              - slot_conditions: {note: {required: true}}
+        """,
+        {"Item": {"note": {XSD.string}}},
+    ),
+}
+
+
+def _condition_range_graph(body: str, header: str = _CONDITION_RANGE_SCHEMA, **gen_kwargs: Any) -> Graph:
+    """Parse OWL generated from *header* + *body* with metadata and type objects disabled."""
+    owl = OwlSchemaGenerator(
+        header + textwrap.dedent(body),
+        metaclasses=False,
+        type_objects=False,
+        metadata=False,
+        **gen_kwargs,
+    ).serialize()
+    return Graph().parse(data=owl, format="turtle")
+
+
+def _fillers(g: Graph, node: URIRef | BNode, prop: URIRef, seen: set | None = None) -> set:
+    """The fillers of the restrictions on *prop* in the class expressions reachable from *node*."""
+    seen = set() if seen is None else seen
+    if node in seen:
+        return set()
+    seen.add(node)
+    found = set()
+    if (node, OWL.onProperty, prop) in g:
+        found |= set(g.objects(node, OWL.allValuesFrom)) | set(g.objects(node, OWL.someValuesFrom))
+    for obj in g.objects(node, None):
+        if isinstance(obj, BNode):
+            found |= _fillers(g, obj, prop, seen)
+    return found
+
+
+@pytest.mark.parametrize("case", sorted(_CONDITION_RANGE_CASES))
+@pytest.mark.parametrize("use_native_uris", [False, True])
+def test_conditions_without_a_range_of_their_own_have_the_range_of_the_slot_they_name(
+    case: str, use_native_uris: bool
+) -> None:
+    """A ``slot_usage`` or ``slot_conditions`` entry states only what it adds to the slot it names, so
+    without a range of its own its restriction has that slot's range in the class it is about, not the
+    schema's ``default_range``."""
+    body, expected = _CONDITION_RANGE_CASES[case]
+    g = _condition_range_graph(body, use_native_uris=use_native_uris)
+    for class_name, fillers in expected.items():
+        for slot_name, expected_fillers in fillers.items():
+            found = set()
+            for node in _class_expressions(g, _RX[class_name]):
+                found |= _fillers(g, node, _RX[slot_name])
+            assert found == expected_fillers, (class_name, slot_name)
+
+
+@pytest.mark.parametrize("case", sorted(_CONDITION_RANGE_CASES))
+def test_restriction_fillers_match_the_kind_of_their_property(case: str) -> None:
+    """A restriction on an object property, such as an enum-ranged slot, has no data range filler, and
+    one on a data property no class filler, as OWL 2 DL requires (§5.8.1)."""
+    body, _ = _CONDITION_RANGE_CASES[case]
+    g = _condition_range_graph(body)
+    for restriction in g.subjects(RDF.type, OWL.Restriction):
+        prop = g.value(restriction, OWL.onProperty)
+        for filler in (*g.objects(restriction, OWL.allValuesFrom), *g.objects(restriction, OWL.someValuesFrom)):
+            is_data_range = (filler, RDF.type, RDFS.Datatype) in g or str(filler).startswith(str(XSD))
+            is_class = (filler, RDF.type, OWL.Class) in g or filler == OWL.Thing
+            if (prop, RDF.type, OWL.ObjectProperty) in g:
+                assert not is_data_range, (prop, filler)
+            if (prop, RDF.type, OWL.DatatypeProperty) in g:
+                assert not is_class, (prop, filler)
+
+
+def test_condition_without_a_range_of_its_own_is_vacuous_where_it_repeats_the_global_range() -> None:
+    """With ``skip_vacuous_local_range_axioms`` such a condition gives no range restriction where the slot
+    it names has its global range, and keeps the range the class the condition is about refines."""
+    g = _condition_range_graph(
+        """\
+        slots:
+          width: {range: float}
+          size: {range: decimal}
+          dimensions: {range: Dimensions}
+        classes:
+          Dimensions:
+            slots: [width, size]
+            slot_usage:
+              size: {range: integer}
+          Image:
+            slots: [dimensions]
+            slot_usage:
+              dimensions:
+                range_expression:
+                  slot_conditions:
+                    width: {required: true}
+                    size: {required: true}
+        """,
+        skip_vacuous_local_range_axioms=True,
+    )
+    assert _fillers(g, _RX.Image, _RX.width) == set()
+    assert _fillers(g, _RX.Image, _RX.size) == {XSD.integer}
+
+
+def test_condition_is_vacuous_where_it_repeats_the_range_the_slot_inherits() -> None:
+    """With ``skip_vacuous_local_range_axioms`` a restriction to the range a slot inherits from its parent
+    slot is left out: the parent's ``rdfs:range`` declares it for the slot through ``rdfs:subPropertyOf``."""
+    g = _condition_range_graph(
+        """\
+        slots:
+          measure: {range: float}
+          width: {is_a: measure}
+          dimensions: {range: Dimensions}
+        classes:
+          Dimensions:
+            slots: [width]
+          Image:
+            slots: [dimensions]
+            slot_usage:
+              dimensions:
+                range_expression:
+                  slot_conditions:
+                    width: {required: true}
+        """,
+        skip_vacuous_local_range_axioms=True,
+    )
+    assert (_RX.width, RDFS.subPropertyOf, _RX.measure) in g
+    assert (_RX.measure, RDFS.range, XSD.float) in g
+    assert _fillers(g, _RX.Dimensions, _RX.width) == set()
+    assert _fillers(g, _RX.Image, _RX.width) == set()
+
+
+def test_default_range_restriction_is_not_vacuous_without_global_range() -> None:
+    """With ``skip_vacuous_local_range_axioms``, a slot without a declared or inherited range has no
+    global ``rdfs:range`` axiom, so its local ``default_range`` restriction is kept."""
+    g = _condition_range_graph(
+        """\
+        slots:
+          note: {}
+        classes:
+          Item:
+            slots: [note]
+        """,
+        skip_vacuous_local_range_axioms=True,
+    )
+    assert list(g.objects(_RX.note, RDFS.range)) == []
+    assert _fillers(g, _RX.Item, _RX.note) == {XSD.string}
+
+
+def test_unlisted_slot_condition_without_default_range_inherits_range() -> None:
+    """Without a ``default_range``, a condition on an unlisted slot still inherits its parent slot's range."""
+    g = _condition_range_graph(
+        _CONDITION_RANGE_CASES["unlisted_slot_with_inherited_range"][0],
+        header=_RESTRICTION_SCHEMA,
+    )
+    assert (_RX.radius, RDF.type, OWL.DatatypeProperty) in g
+    assert _fillers(g, _RX.Circle, _RX.radius) == {XSD.float}
+    assert _fillers(g, _RX.Drawing, _RX.radius) == {XSD.float}
+
+
+@pytest.mark.parametrize(
+    ("parent_range", "kind", "filler"),
+    [
+        ("string", OWL.DatatypeProperty, XSD.string),
+        ("uriorcurie", OWL.ObjectProperty, OWL.Thing),
+        ("StatusEnum", OWL.ObjectProperty, _RX.StatusEnum),
+    ],
+)
+def test_slot_without_a_range_is_declared_as_the_slot_it_inherits_its_range_from(
+    parent_range: str, kind: URIRef, filler: URIRef
+) -> None:
+    """Without a ``default_range``, gen-owl declares a slot that has no range of its own by the fillers of its
+    restrictions. With the range the slot inherits as their filler, it is the same kind of property as its parent."""
+    g = _condition_range_graph(
+        f"""\
+        slots:
+          parent: {{range: {parent_range}}}
+          child: {{is_a: parent}}
+        enums:
+          StatusEnum:
+            permissible_values:
+              active:
+        classes:
+          Item:
+            slots: [child]
+        """,
+        header=_RESTRICTION_SCHEMA,
+    )
+    assert set(g.objects(_RX.parent, RDF.type)) == set(g.objects(_RX.child, RDF.type)) == {kind}
+    assert _fillers(g, _RX.Item, _RX.child) == {filler}
+
+
+def test_conditions_filled_with_the_default_range_record_no_kind_of_property(caplog) -> None:
+    """With a ``default_range`` the kinds of a slot's fillers do not decide how the slot is declared. A condition
+    whose filler is the ``default_range``, as for a slot without a range or one whose values are nodes, records
+    no kind, as before, so the slot is not reported as used both with literals and with classes."""
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.owlgen"):
+        _condition_range_graph(
+            """\
+            slots:
+              related_to: {}
+              exact mappings: {range: uriorcurie}
+            classes:
+              Person: {}
+              Relationship:
+                slots: [related_to]
+              FamilialRelationship:
+                is_a: Relationship
+                slot_usage:
+                  related_to: {range: Person}
+              Unit:
+                slots: [exact mappings]
+                any_of:
+                  - slot_conditions:
+                      exact_mappings: {required: true}
+            """
+        )
+    assert not any("Ambiguous type" in msg for msg in caplog.messages)
