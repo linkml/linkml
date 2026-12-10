@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 import rdflib
-from rdflib import RDF, RDFS, SH, Literal, URIRef
+from rdflib import RDF, RDFS, SH, XSD, Literal, URIRef
 from rdflib.collection import Collection
 
 from linkml.generators.shacl.shacl_data_type import ShaclDataType
@@ -2972,3 +2972,179 @@ def test_any_of_with_pattern_pyshacl_end_to_end(input_path):
     for value in ('"x1"', '"za"'):
         ok, _ = conforms(f"{prefixes}\nex:t2 a ex:SlotPatternWithAnyOf ; ex:tag {value} .")
         assert not ok, f"tag {value} violates the slot pattern or matches no branch and must be rejected"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("ex:count 1", True),
+        ("ex:count 0", False),
+        ("ex:count [ a ex:Interval ; ex:low 0 ]", True),
+        ("ex:share 100.0", True),
+        ("ex:share 100.5", False),
+        ("ex:share -1.0", False),
+        ("ex:occupancy 0.0", True),
+        ("ex:occupancy 101.0", False),
+        ("ex:occupancy [ a ex:Interval ; ex:low 101 ]", True),
+        ('ex:opened "2005-06-01"^^xsd:date', True),
+        ('ex:opened "2010-01-01"^^xsd:date', False),
+        ("ex:count 10", False),
+        ('ex:ratio "0.1"^^xsd:decimal', True),
+        ('ex:ratio "0.3"^^xsd:decimal', True),
+        ('ex:ratio "0.31"^^xsd:decimal', False),
+        ('ex:founded "2005-06-01"^^xsd:date', True),
+        ('ex:founded "1990-06-01"^^xsd:date', False),
+        ("ex:pass_mark 60.0", True),
+        ("ex:pass_mark 40.0", False),
+        ("ex:pass_mark 100.5", False),
+        ("ex:level 3", True),
+        ("ex:level 12", True),
+        ("ex:level 7", False),
+        ("ex:seats 1", True),
+        ("ex:seats 0", False),
+        ("ex:load 3.0", True),
+        ("ex:load 50.0", True),
+        ("ex:load 7.0", False),
+        ("ex:load -1.0", False),
+        ("ex:load 150.0", False),
+        ('ex:score "0.1"^^xsd:decimal', True),
+        ('ex:score "0.5"^^xsd:decimal', False),
+        ("ex:wide 50.0", True),
+        ("ex:wide 150.0", False),
+    ],
+)
+def test_any_of_and_type_bounds_pyshacl_end_to_end(input_path, value, expected):
+    """The bounds of an ``any_of`` branch, of a type and of a slot narrowing it hold together.
+
+    ``meta_shacl`` also checks the shapes graph itself, which allows one ``sh:minInclusive``
+    and one ``sh:maxInclusive`` per shape.
+    """
+    import pyshacl
+
+    shacl_ttl = ShaclGenerator(input_path("shaclgen/any_of_bounds.yaml"), mergeimports=True).serialize()
+    data = (
+        "@prefix ex: <https://w3id.org/linkml/examples/any_of_bounds/> .\n"
+        "@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n"
+        f"ex:l a ex:Lane ; {value} ."
+    )
+    ok, _, text = pyshacl.validate(
+        data_graph=data,
+        shacl_graph=shacl_ttl,
+        data_graph_format="turtle",
+        shacl_graph_format="turtle",
+        meta_shacl=True,
+    )
+    assert ok is expected, text
+
+
+_BOUNDS_SCHEMA = """
+id: https://example.org/bounds
+name: bounds
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/bounds/
+  schema: http://schema.org/
+  xsd: http://www.w3.org/2001/XMLSchema#
+default_prefix: ex
+default_range: string
+imports:
+  - linkml:types
+types:
+  Year:
+    typeof: string
+    uri: xsd:gYear
+  Score:
+    typeof: integer
+    uri: schema:Number
+  PosInt:
+    typeof: integer
+    uri: xsd:positiveInteger
+  Recent:
+    typeof: datetime
+    minimum_value: "2001-01-01T00:00:00"
+enums:
+  Size:
+    permissible_values:
+      small:
+classes:
+  Interval:
+    attributes:
+      low:
+        range: integer
+  Thing:
+    attributes:
+      value:
+"""
+
+
+@pytest.mark.parametrize(
+    ("definition", "expected"),
+    [
+        ("range: integer\n        minimum_value: 0.5", Literal("0.5", datatype=XSD.decimal)),
+        ("range: integer\n        minimum_value: 0.0", Literal("0", datatype=XSD.integer)),
+        ("range: decimal\n        minimum_value: 0.0000001", Literal("0.0000001", datatype=XSD.decimal)),
+        ("range: float\n        minimum_value: 1", Literal("1.0", datatype=XSD.float)),
+        ("range: float\n        minimum_value: 0.5", Literal("0.5", datatype=XSD.float)),
+        ("range: PosInt\n        minimum_value: 0", Literal("0", datatype=XSD.integer)),
+        ("range: date\n        minimum_value: 2000-01-01", Literal("2000-01-01", datatype=XSD.date)),
+        ("range: time\n        minimum_value: '12:00:00'", Literal("12:00:00", datatype=XSD.time)),
+        ("range: datetime\n        minimum_value: 2000-01-01", Literal("2000-01-01T00:00:00", datatype=XSD.dateTime)),
+        ("range: string\n        minimum_value: b", Literal("b")),
+        (
+            "any_of:\n          - range: decimal\n            minimum_value: 0.1\n          - range: Interval",
+            Literal("0.1", datatype=XSD.decimal),
+        ),
+    ],
+)
+def test_bound_is_valid_literal_of_comparable_datatype(definition, expected):
+    """A bound is written as a valid literal that compares with the range's values.
+
+    An XSD decimal has no exponent form and an integer has no fraction, so such bounds fall back
+    to xsd:decimal; a float bound on a decimal branch must not become an xsd:double.
+    """
+    shacl_ttl = ShaclGenerator(_BOUNDS_SCHEMA + "        " + definition, mergeimports=True).serialize()
+    g = rdflib.Graph().parse(data=shacl_ttl, format="turtle")
+    assert list(g.objects(None, SH.minInclusive)) == [expected]
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        "range: string\n        minimum_value: 0",
+        "range: integer\n        minimum_value: abc",
+        "range: integer\n        minimum_value: true",
+        "range: double\n        minimum_value: .inf",
+        "range: date\n        minimum_value: soon",
+        "range: Year\n        minimum_value: 1900",
+        "range: Score\n        minimum_value: 0",
+        "any_of:\n          - range: integer\n          - range: Interval\n            minimum_value: 1",
+        "any_of:\n          - range: integer\n          - range: Size\n            minimum_value: 1",
+        "any_of:\n          - range: Score\n            minimum_value: 1\n          - range: Interval",
+    ],
+)
+def test_incomparable_bound_is_skipped_with_warning(caplog, definition):
+    """A bound SHACL cannot compare with the range's values would reject every value, so it is skipped."""
+    import logging
+
+    with caplog.at_level(logging.WARNING):
+        shacl_ttl = ShaclGenerator(_BOUNDS_SCHEMA + "        " + definition, mergeimports=True).serialize()
+    g = rdflib.Graph().parse(data=shacl_ttl, format="turtle")
+    assert list(g.objects(None, SH.minInclusive)) == []
+    assert "Slot Thing.value" in caplog.text
+    assert "SHACL cannot compare" in caplog.text
+    assert "datatype None" not in caplog.text
+
+
+def test_mixed_zoned_and_zoneless_temporal_bounds_are_skipped_with_warning(caplog):
+    """Mixing zoned and zone-less dateTime bounds is only partially ordered (XSD 1.1 §3.3.7.1)."""
+    import logging
+
+    with caplog.at_level(logging.WARNING):
+        shacl_ttl = ShaclGenerator(
+            _BOUNDS_SCHEMA + '        range: Recent\n        minimum_value: "2000-01-01T00:00:00Z"',
+            mergeimports=True,
+        ).serialize()
+    g = rdflib.Graph().parse(data=shacl_ttl, format="turtle")
+    assert list(g.objects(None, SH.minInclusive)) == []
+    assert "Slot Thing.value" in caplog.text
+    assert "zoned and zone-less" in caplog.text
