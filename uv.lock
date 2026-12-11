@@ -20,7 +20,7 @@ resolution-markers = [
 ]
 
 [options]
-exclude-newer = "2026-12-04T17:37:56.711439963Z"
+exclude-newer = "2026-12-04T21:12:30.869414787Z"
 exclude-newer-span = "P7D"
 
 [options.exclude-newer-package]
@@ -936,19 +936,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/49/85/12f0a49a7c4ffb70572b6c2ef13c90c88fd190debda93b23f026b25f9634/deprecated-1.3.1.tar.gz", hash = "sha256:b1b50e0ff0c1fddaa5708a2c6b0a6588bb09b892825ab2b214ac9ea9d92a5223", size = 2932523, upload-time = "2025-10-30T08:19:02.757Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/84/d0/205d54408c08b13550c733c4b85429e7ead111c7f0014309637425520a9a/deprecated-1.3.1-py2.py3-none-any.whl", hash = "sha256:597bfef186b6f60181535a29fbe44865ce137a5079f295b479886c82729d5f3f", size = 11298, upload-time = "2025-10-30T08:19:00.758Z" },
-]
-
-[[package]]
-name = "diffable-rdf"
-version = "0.4.2"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "pyoxigraph" },
-    { name = "rdflib" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/9f/69/72f43ec8a4a9dc4c67ba91ed575e6fe884e8fafbad660022bb19a30bc686/diffable_rdf-0.4.2.tar.gz", hash = "sha256:e6d2df25bb7a352cfae3cd8e3efd1422ef292790b8458e1606ca41a42a51d5f9", size = 846932, upload-time = "2026-11-28T08:18:21.229Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/8e/08/658cd2f2593abbe6b4e7e1250fe4968484b697df6d42314bbc7127b12c2a/diffable_rdf-0.4.2-py3-none-any.whl", hash = "sha256:fb9ffca6919a5106296b78525936846273e961115e57606d5cd2ed4727d90e7b", size = 47397, upload-time = "2026-11-28T08:18:19.903Z" },
 ]
 
 [[package]]
@@ -2179,11 +2166,6 @@ dependencies = [
     { name = "typing-extensions", marker = "python_full_version < '3.12'" },
 ]
 
-[package.optional-dependencies]
-diff-stable = [
-    { name = "linkml-runtime", extra = ["diff-stable"] },
-]
-
 [package.dev-dependencies]
 bigquery = [
     { name = "sqlalchemy-bigquery" },
@@ -2199,7 +2181,6 @@ dev = [
     { name = "ipython-genutils" },
     { name = "jsonpatch" },
     { name = "jupyter" },
-    { name = "linkml-runtime", extra = ["diff-stable"] },
     { name = "mock" },
     { name = "myst-nb" },
     { name = "nbconvert" },
@@ -2250,7 +2231,6 @@ tests = [
     { name = "black" },
     { name = "duckdb" },
     { name = "grpcio-tools" },
-    { name = "linkml-runtime", extra = ["diff-stable"] },
     { name = "numpydantic" },
     { name = "pyshacl" },
     { name = "pyshex" },
@@ -2288,7 +2268,6 @@ requires-dist = [
     { name = "jsonasobj2", specifier = ">=1.0.3,<2.0.0" },
     { name = "jsonschema", extras = ["format"], specifier = ">=4.26.0" },
     { name = "linkml-runtime", editable = "packages/linkml_runtime" },
-    { name = "linkml-runtime", extras = ["diff-stable"], marker = "extra == 'diff-stable'", editable = "packages/linkml_runtime" },
     { name = "neverblink-linkml", specifier = ">=0.18.8,<0.19.0" },
     { name = "openapi-spec-validator", specifier = ">=0.8.4" },
     { name = "openpyxl" },
@@ -2320,7 +2299,6 @@ dev = [
     { name = "ipython-genutils" },
     { name = "jsonpatch", specifier = ">=1.39" },
     { name = "jupyter" },
-    { name = "linkml-runtime", extras = ["diff-stable"], editable = "packages/linkml_runtime" },
     { name = "mock", specifier = ">=5.1.0" },
     { name = "myst-nb", specifier = ">=1.4.0" },
     { name = "nbconvert" },
@@ -2368,7 +2346,6 @@ tests = [
     { name = "black", specifier = ">=26.10.0" },
     { name = "duckdb", specifier = ">=1.5.5" },
     { name = "grpcio-tools", specifier = ">=1.76.0" },
-    { name = "linkml-runtime", extras = ["diff-stable"], editable = "packages/linkml_runtime" },
     { name = "numpydantic", specifier = ">=1.10.0" },
     { name = "pyshacl", specifier = ">=0.40.1" },
     { name = "pyshex", specifier = ">=0.9.0" },
@@ -2417,9 +2394,6 @@ dev = [
     { name = "coverage" },
     { name = "requests-cache" },
 ]
-diff-stable = [
-    { name = "diffable-rdf" },
-]
 
 [package.dev-dependencies]
 dev = [
@@ -2433,7 +2407,6 @@ requires-dist = [
     { name = "coverage", marker = "extra == 'dev'" },
     { name = "curies", specifier = ">=0.14.6" },
     { name = "deprecated" },
-    { name = "diffable-rdf", marker = "extra == 'diff-stable'", specifier = ">=0.4.0" },
     { name = "hbreader" },
     { name = "json-flattener", specifier = ">=0.1.9" },
     { name = "jsonasobj2", specifier = "==1.*,>=1.0.0,>=1.0.4" },
