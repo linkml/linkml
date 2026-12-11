@@ -63,6 +63,51 @@ def test_diagram_renderer_large_diagram_post(tmp_path):
         assert "large_test" in result  # Returns image reference when diagram_dir is set
 
 
+def test_format_svg_keeps_foreign_object_content_verbatim():
+    """Pretty-formatting indents the SVG but leaves the HTML inside foreignObject unchanged."""
+    label = (
+        '<div xmlns="http://www.w3.org/1999/xhtml" style="white-space: break-spaces;">'
+        '<span class="nodeLabel"><p>MeasuredQuantity</p></span></div>'
+    )
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg"><g>'
+        f'<foreignObject width="10" height="24">{label}</foreignObject></g></svg>'
+    )
+
+    result = DiagramRenderer(pretty_format=True).format_svg(svg)
+
+    assert f">{label}</foreignObject>" in result
+    assert "\n  <g>" in result
+
+
+def test_format_svg_keeps_prefixed_foreign_object_content_verbatim():
+    """A foreignObject written with a namespace prefix keeps its HTML unchanged as well."""
+    label = (
+        '<div xmlns="http://www.w3.org/1999/xhtml" style="white-space: break-spaces;">'
+        '<span class="nodeLabel"><p>MeasuredQuantity</p></span></div>'
+    )
+    svg = (
+        '<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:g>'
+        f'<svg:foreignObject width="10" height="24">{label}</svg:foreignObject></svg:g></svg:svg>'
+    )
+
+    result = DiagramRenderer(pretty_format=True).format_svg(svg)
+
+    assert f">{label}</svg:foreignObject>" in result
+    assert "\n  <svg:g>" in result
+
+
+def test_format_svg_keeps_foreign_object_content_verbatim_without_namespace():
+    """A foreignObject in an SVG that declares no namespace keeps its HTML unchanged as well."""
+    label = '<div style="white-space: break-spaces;"><span class="nodeLabel"><p>MeasuredQuantity</p></span></div>'
+    svg = f'<svg><g><foreignObject width="10" height="24">{label}</foreignObject></g></svg>'
+
+    result = DiagramRenderer(pretty_format=True).format_svg(svg)
+
+    assert f">{label}</foreignObject>" in result
+    assert "\n  <g>" in result
+
+
 @pytest.mark.network
 @pytest.mark.kroki
 def test_datadict_personinfo(input_path, snapshot):
