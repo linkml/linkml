@@ -297,15 +297,44 @@ class OwlSchemaGenerator(Generator):
         the reserved vocabulary (§2.4) is an annotation: the metadata of elements
         (``skos:definition``, ``skos:inScheme``, ``dcterms:title``, ...), the
         mappings, and annotations. A predicate that a restriction uses
-        (``owl:onProperty``) is a logical property and is left alone.
+        (``owl:onProperty``) is a logical property and is left alone. Without
+        merged imports, so is the IRI of an imported slot that is an object or
+        data property: the imported ontology declares it, and the import closure
+        must not declare an IRI as two kinds of property (§5.8.1).
         """
         graph = self.graph
         declared = {s for s, role in graph.subject_objects(RDF.type) if role in self._PROPERTY_DECLARATIONS}
         restricted = set(graph.objects(None, OWL.onProperty))
+        imported = set() if self.mergeimports else self._imported_logical_properties()
         for predicate in set(graph.predicates()):
-            if str(predicate).startswith(self._RESERVED_NAMESPACES) or predicate in declared | restricted:
+            if str(predicate).startswith(self._RESERVED_NAMESPACES) or predicate in declared | restricted | imported:
                 continue
             graph.add((predicate, RDF.type, OWL.AnnotationProperty))
+
+    def _imported_logical_properties(self) -> set[URIRef]:
+        """Return the IRIs of the imported slots that are object or data properties.
+
+        Walks each non-``linkml:`` schema in the import closure directly, without
+        attributing slots to schemas by name, so each imported ontology contributes
+        the slots and class attributes it declares itself under the IRI
+        :meth:`add_slot` gives them. A slot that is not an annotation property is
+        an object or a data property (:meth:`slot_owl_type`), so the declarations
+        in the import closure match those with merged imports.
+
+        A ``linkml:`` import names an ontology the LinkML metamodel publishes, which
+        this run does not generate, so its slots are left out and the predicates the
+        schema shares with them keep their declaration.
+        """
+        sv = self.schemaview
+        sv.imports_closure()
+        slots: list[SlotDefinition] = []
+        for imp, schema in sv.schema_map.items():
+            if schema is sv.schema or imp.startswith(f"{METAMODEL_NAMESPACE_NAME}:"):
+                continue
+            slots.extend(schema.slots.values())
+            for cls in schema.classes.values():
+                slots.extend(cls.attributes.values())
+        return {self._prop_uri(slot) for slot in slots if not self.is_annotation_property(slot)}
 
     # The property roles a slot can declare with ``implements`` (OWL 2 §5.3 to §5.5).
     _PROPERTY_ROLES: ClassVar[frozenset[URIRef]] = frozenset(
