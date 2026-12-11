@@ -516,7 +516,9 @@ def test_stable_labels_long_list():
     g.add((URIRef("http://example.com/s"), URIRef("http://example.com/in"), head))
     hashed = canonicalize_rdf_graph(g, output_format="nt", diff_stable=True)
     assert "_:c14n" not in hashed
-    assert rdflib.compare.isomorphic(g, Graph().parse(data=hashed, format="nt"))
+    # Compare RDFC-1.0 forms: rdflib's isomorphism check takes minutes on a list this long.
+    reparsed = Graph().parse(data=hashed, format="nt")
+    assert canonicalize_rdf_graph(reparsed, output_format="nt") == canonicalize_rdf_graph(g, output_format="nt")
 
 
 def test_fallback_preserves_relative_iri():

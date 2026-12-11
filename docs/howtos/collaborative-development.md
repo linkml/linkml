@@ -62,7 +62,9 @@ schema edits.
 
 A blank node's label depends on the triples beneath it, so an edit inside a
 structure relabels the blank nodes above it, and identical sibling nodes are told
-apart by a numeric suffix that an insertion can shift. Keep tool versions
+apart by a numeric suffix that an insertion can shift. Blank nodes with no
+triples of their own, such as an empty `slot_usage`, are all identical in this
+sense, so they and the nodes above them do not get stable labels. Keep tool versions
 consistent when comparing generated files. The relabeled output is not the
 standard RDFC canonical representation. ShExC and ShEx JSON are outside this
 option's scope. Non-standard RDF takes the existing fallback path, which warns that

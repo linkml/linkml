@@ -442,7 +442,9 @@ def _relabel_blank_nodes_by_hash(triples: list["ox.Triple"]) -> list["ox.Triple"
     essentially all LinkML-generated RDF (OWL restrictions, SHACL property
     shapes, RDF lists).  Blank nodes whose reachable closure contains a cycle
     are left with their ``c14n`` label (correctness over locality).  Blank nodes
-    with no outgoing triples hash to the empty content.  Genuinely
+    with no outgoing triples all hash to the same empty content, so they are
+    told apart only by the counter suffix, which follows ``c14n`` order: their
+    labels, and those of the nodes above them, are not stable.  Genuinely
     automorphic siblings (identical subtree content) share a hash and are kept
     distinct with a bare counter suffix, mirroring the label contract of
     oxigraph's ``UnstableHashedIds`` variant (oxigraph#1824).
