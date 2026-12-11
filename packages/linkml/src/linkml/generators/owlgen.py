@@ -3,7 +3,7 @@
 import logging
 import os
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, field
 from enum import Enum, unique
@@ -243,6 +243,25 @@ class OwlSchemaGenerator(Generator):
     language-tagged.  Conforms to :rfc:`5646` (BCP 47).
     """
 
+    exclude_metaslots: Iterable[str] = field(default_factory=list)
+    """Names of metamodel slots whose values are left out of the element metadata.
+
+    For example ``["from_schema"]`` leaves out ``skos:inScheme`` on every class and
+    property. This applies to the metadata of classes, slots, enums, permissible
+    values and the ontology header; ``annotations`` are not affected. A single string
+    is one name. Only metaslots the generator writes can be named, see
+    :meth:`excludable_metaslots`. By default nothing is excluded.
+    """
+
+    # The metamodel classes of the elements that ``add_metadata`` writes metadata for.
+    _METADATA_CLASSES: ClassVar[tuple[str, ...]] = (
+        "schema_definition",
+        "class_definition",
+        "slot_definition",
+        "enum_definition",
+        "permissible_value",
+    )
+
     # Metaslot ranges that represent human-readable text (eligible for language tags).
     # Everything else (uri, uriorcurie, datetime, boolean, integer, classes, enums, …)
     # is technical and must never be language-tagged.
@@ -340,7 +359,84 @@ class OwlSchemaGenerator(Generator):
         self._language_resolver = LanguageTagResolver(self.default_language)
         if self.xsd_anyuri_as_iri is not None:
             deprecation_warning(XSD_ANYURI_AS_IRI_OPTION, stack_level=4)
+        self.exclude_metaslots = self._metaslot_names(self.exclude_metaslots)
+        error = self._exclude_metaslots_error(self.exclude_metaslots, self.metamodel_schemaview)
+        if error:
+            raise ValueError(error)
         super().__post_init__()
+
+    @staticmethod
+    def _writes_metaslot(msv: SchemaView, metaslot: SlotDefinition) -> bool:
+        """Whether ``add_metadata`` writes the values of *metaslot*, an induced metamodel slot.
+
+        It writes the metaslots mapped outside the ``linkml:`` namespace whose range is
+        not a metamodel class.
+        """
+        curie = msv.get_uri(metaslot, native=False, expand=False)
+        return not curie.startswith("linkml:") and metaslot.range not in msv.all_classes()
+
+    @classmethod
+    def excludable_metaslots(cls, msv: SchemaView) -> frozenset[str]:
+        """The names of the metaslots that ``exclude_metaslots`` can name.
+
+        These are the metaslots ``add_metadata`` writes for at least one kind of element,
+        named as in a schema, e.g. ``exact_mappings`` for the metaslot ``exact mappings``.
+
+        >>> from linkml_runtime.utils.introspection import package_schemaview
+        >>> names = OwlSchemaGenerator.excludable_metaslots(package_schemaview("linkml_runtime.linkml_model.meta"))
+        >>> {"from_schema", "title", "description", "exact_mappings"} <= names
+        True
+        >>> "is_a" in names
+        False
+        """
+        return frozenset(
+            underscore(slot_name)
+            for class_name in cls._METADATA_CLASSES
+            for slot_name in msv.class_slots(class_name)
+            if cls._writes_metaslot(msv, msv.induced_slot(slot_name, class_name))
+        )
+
+    @staticmethod
+    def _metaslot_names(names: str | Iterable[str] | None) -> frozenset[str]:
+        """*names* as a set of schema names; a single string is one name, not a sequence of characters.
+
+        A metaslot name with spaces is accepted in its schema form.
+
+        >>> sorted(OwlSchemaGenerator._metaslot_names("from_schema"))
+        ['from_schema']
+        >>> sorted(OwlSchemaGenerator._metaslot_names(["exact mappings", "title"]))
+        ['exact_mappings', 'title']
+        """
+        if isinstance(names, str):
+            names = [names]
+        return frozenset(underscore(name) for name in names or ())
+
+    @classmethod
+    def _exclude_metaslots_error(cls, names: frozenset[str], msv: SchemaView) -> str | None:
+        """The message for the *names* that cannot be excluded, or ``None`` if all can."""
+        if not names:
+            return None
+        excludable = cls.excludable_metaslots(msv)
+        invalid = names - excludable
+        if not invalid:
+            return None
+        return (
+            f"gen-owl does not write these metamodel slots, cannot exclude: {', '.join(sorted(invalid))}. "
+            f"Metamodel slots that can be excluded: {', '.join(sorted(excludable))}"
+        )
+
+    @classmethod
+    def validate_generator_args(cls, args: Mapping[str, Any]) -> None:
+        """Reject an ``exclude_metaslots`` name that gen-owl never writes.
+
+        :raises click.UsageError: if a name cannot be excluded.
+        """
+        error = cls._exclude_metaslots_error(
+            cls._metaslot_names(args.get("exclude_metaslots")),
+            package_schemaview("linkml_runtime.linkml_model.meta"),
+        )
+        if error:
+            raise click.UsageError(error)
 
     def _resolve_language(self, element: "Definition | PermissibleValue | None" = None) -> str | None:
         """Return the BCP 47 language tag for *element*, or ``None``.
@@ -451,14 +547,13 @@ class OwlSchemaGenerator(Generator):
 
         # iterate through all the assigned metamodel slots
         for metaslot_name, metaslot_value in vars(e).items():
-            if not metaslot_value:
-                # ignore if unset or an empty list
+            if not metaslot_value or metaslot_name in self.exclude_metaslots:
+                # ignore if unset, an empty list or excluded
                 continue
             metaslot_name = sn_mappings.get(metaslot_name).name
             metaslot = msv.induced_slot(metaslot_name, e.class_name)
-            metaslot_curie = msv.get_uri(metaslot, native=False, expand=False)
-            if metaslot_curie.startswith("linkml:"):
-                # only mapped properties
+            if not self._writes_metaslot(msv, metaslot):
+                # only mapped properties; class-ranged values are not written
                 continue
             metaslot_uri = URIRef(msv.get_uri(metaslot, native=False, expand=True))
             if metaslot_name == "description" and self.has_profile(MetadataProfile.rdfs):
@@ -471,15 +566,9 @@ class OwlSchemaGenerator(Generator):
                     obj = self._metaslot_term(metaslot_range, v, lang, f"{metaslot_name} of {uri}")
                 elif metaslot_range in msv.all_subsets():
                     obj = Literal(v)  # TODO
-                elif metaslot_range in msv.all_classes():
-                    continue
-                    # if isinstance(v, str):
-                    #    obj = URIRef(msv.expand_curie(v))
-                    # else:
-                    #    logger.debug(f"Skipping {uri} {metaslot_uri} => {v}")
                 else:
-                    # Catch-all for ranges that are not types, subsets, or
-                    # classes -- in practice these are enum-ranged metaslots
+                    # Catch-all for ranges that are not types or subsets
+                    # (class ranges are skipped above) -- in practice these are enum-ranged metaslots
                     # such as ``pv_formula`` (range ``pv_formula_options``) on
                     # a PermissibleValue or ``obligation_level`` (range
                     # ``obligation_level_enum``) on a SlotDefinition. Their
@@ -2010,6 +2099,15 @@ class OwlSchemaGenerator(Generator):
     ),
 )
 @click.option(
+    "--exclude-metaslot",
+    "exclude_metaslots",
+    multiple=True,
+    help=(
+        "Name of a metamodel slot whose values are left out of the element metadata, "
+        "e.g. from_schema to leave out skos:inScheme. Can be repeated."
+    ),
+)
+@click.option(
     "--diff-stable/--no-diff-stable",
     default=False,
     show_default=True,
@@ -2037,6 +2135,7 @@ def cli(yamlfile: str, metadata_profile: str, **kwargs: Any) -> None:
         metadata_profiles = [MetadataProfile(metadata_profile)]
     else:
         metadata_profiles = [MetadataProfile.linkml]
+    OwlSchemaGenerator.validate_generator_args(kwargs)
     gen = OwlSchemaGenerator(yamlfile, metadata_profiles=metadata_profiles, **kwargs)
     print(gen.serialize(**kwargs))
 
