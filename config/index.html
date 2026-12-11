@@ -12,7 +12,7 @@
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
     <link rel="stylesheet" type="text/css" href="../_static/mystnb.11b39860a7a0cbfd473a3ad8a317855267ff0bd372690045ca344a6b62be495e.css" />
     <link rel="stylesheet" type="text/css" href="../_static/plot_directive.css" />
-    <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=95c83b7e" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
     <link rel="stylesheet" type="text/css" href="../_static/css/common.css?v=95000900" />
     <link rel="stylesheet" type="text/css" href="../_static/css/notebooks.css?v=1ce917dd" />
@@ -508,8 +508,8 @@ INFO
 <h2>Examples<a class="headerlink" href="#examples" title="Link to this heading">¶</a></h2>
 <div class="sd-tab-set docutils">
 <input checked="checked" id="sd-tab-item-0" name="sd-tab-set-0" type="radio">
-<label class="sd-tab-label" for="sd-tab-item-0">
-linkml_config.yaml</label><div class="sd-tab-content docutils">
+<label aria-controls="sd-tab-item-0-content" class="sd-tab-label" for="sd-tab-item-0">
+linkml_config.yaml</label><div class="sd-tab-content docutils" id="sd-tab-item-0-content">
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">user_dir</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">~/.config/linkml</span>
 <span class="nt">config_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">linkml_config.yaml</span>
 <span class="nt">log</span><span class="p">:</span>
@@ -521,8 +521,8 @@ linkml_config.yaml</label><div class="sd-tab-content docutils">
 </div>
 </div>
 <input id="sd-tab-item-1" name="sd-tab-set-0" type="radio">
-<label class="sd-tab-label" for="sd-tab-item-1">
-env vars</label><div class="sd-tab-content docutils">
+<label aria-controls="sd-tab-item-1-content" class="sd-tab-label" for="sd-tab-item-1">
+env vars</label><div class="sd-tab-content docutils" id="sd-tab-item-1-content">
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">export</span><span class="w"> </span><span class="nv">LINKML_USER_DIR</span><span class="o">=</span><span class="s1">&#39;~/.config/linkml&#39;</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">LINKML_CONFIG_FILE</span><span class="o">=</span><span class="s1">&#39;linkml_config.yaml&#39;</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">LINKML_LOG__DIR</span><span class="o">=</span><span class="s1">&#39;/var/log/linkml&#39;</span>
@@ -533,8 +533,8 @@ env vars</label><div class="sd-tab-content docutils">
 </div>
 </div>
 <input id="sd-tab-item-2" name="sd-tab-set-0" type="radio">
-<label class="sd-tab-label" for="sd-tab-item-2">
-.env file</label><div class="sd-tab-content docutils">
+<label aria-controls="sd-tab-item-2-content" class="sd-tab-label" for="sd-tab-item-2">
+.env file</label><div class="sd-tab-content docutils" id="sd-tab-item-2-content">
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">LINKML_USER_DIR</span><span class="o">=</span><span class="s1">&#39;~/.config/linkml&#39;</span>
 <span class="n">LINKML_CONFIG_FILE</span><span class="o">=</span><span class="s1">&#39;linkml_config.yaml&#39;</span>
 <span class="n">LINKML_LOG__DIR</span><span class="o">=</span><span class="s1">&#39;/var/log/linkml&#39;</span>
@@ -545,8 +545,8 @@ env vars</label><div class="sd-tab-content docutils">
 </div>
 </div>
 <input id="sd-tab-item-3" name="sd-tab-set-0" type="radio">
-<label class="sd-tab-label" for="sd-tab-item-3">
-pyproject.toml</label><div class="sd-tab-content docutils">
+<label aria-controls="sd-tab-item-3-content" class="sd-tab-label" for="sd-tab-item-3">
+pyproject.toml</label><div class="sd-tab-content docutils" id="sd-tab-item-3-content">
 <div class="highlight-toml notranslate"><div class="highlight"><pre><span></span><span class="k">[tool.linkml.config]</span>
 <span class="n">user_dir</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;~/.config/linkml&quot;</span>
 <span class="n">config_file</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;linkml_config.yaml&quot;</span>
@@ -560,8 +560,8 @@ pyproject.toml</label><div class="sd-tab-content docutils">
 </div>
 </div>
 <input id="sd-tab-item-4" name="sd-tab-set-0" type="radio">
-<label class="sd-tab-label" for="sd-tab-item-4">
-cli</label><div class="sd-tab-content docutils">
+<label aria-controls="sd-tab-item-4-content" class="sd-tab-label" for="sd-tab-item-4">
+cli</label><div class="sd-tab-content docutils" id="sd-tab-item-4-content">
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>linkml<span class="w"> </span>config<span class="w"> </span><span class="nb">set</span><span class="w"> </span>user_dir<span class="w"> </span><span class="s1">&#39;~/.config/linkml&#39;</span>
 linkml<span class="w"> </span>config<span class="w"> </span><span class="nb">set</span><span class="w"> </span>config_file<span class="w"> </span><span class="s1">&#39;linkml_config.yaml&#39;</span>
 linkml<span class="w"> </span>config<span class="w"> </span><span class="nb">set</span><span class="w"> </span>log.dir<span class="w"> </span><span class="s1">&#39;/var/log/linkml&#39;</span>
@@ -773,6 +773,6 @@ The default configuration directories for linkml are:</p>
     <script src="../_static/doctools.js?v=9bcbadda"></script>
     <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
-    <script src="../_static/design-tabs.js?v=f930bc37"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
     </body>
 </html>
