@@ -18,6 +18,7 @@ from jinja2 import DictLoader, Environment, Template
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from linkml.generators import pydanticgen as pydanticgen_root
+from linkml.generators.common.array import ArrayValidator
 from linkml.generators.common.lifecycle import TClass, TSlot
 from linkml.generators.pydanticgen import (
     MetadataMode,
@@ -27,7 +28,7 @@ from linkml.generators.pydanticgen import (
     pydanticgen,
     template,
 )
-from linkml.generators.pydanticgen.array import AnyShapeArray, ArrayRepresentation, ArrayValidator
+from linkml.generators.pydanticgen.array import AnyShapeArray, ArrayRepresentation
 from linkml.generators.pydanticgen.template import (
     ConditionalImport,
     Import,
@@ -39,14 +40,13 @@ from linkml.generators.pydanticgen.template import (
     PydanticTemplateModel,
     PydanticValidator,
 )
-from linkml.utils.exceptions import ValidationError as ArrayValidationError
+from linkml.utils.exceptions import SchemaValidationError as ArrayValidationError
 from linkml_runtime import SchemaView
 from linkml_runtime.dumpers import yaml_dumper
 from linkml_runtime.linkml_model import ClassDefinition, Definition, SchemaDefinition, SlotDefinition
 from linkml_runtime.utils.compile_python import compile_python
 from linkml_runtime.utils.formatutils import camelcase, remove_empty_items, underscore
 from linkml_runtime.utils.schema_builder import SchemaBuilder
-from linkml_runtime.utils.schemaview import load_schema_wrap
 
 from .conftest import MyInjectedClass
 
@@ -242,6 +242,26 @@ enums:
         )
 
 
+def test_pydantic_keyword_slot_collision():
+    """A class with slots ``from`` and ``from_`` fails to generate rather than silently keeping one field."""
+    schema = """id: https://example.org/keyword-collision
+name: keyword-collision
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_range: string
+
+classes:
+  Window:
+    attributes:
+      from:
+      from_:
+"""
+    with pytest.raises(ValueError, match="slots 'from' and 'from_' would both be the Python field 'from_'"):
+        PydanticGenerator(schema).serialize()
+
+
 def test_pydantic_unmasked_keywords(input_path):
     gen = PydanticGenerator(input_path("unmasked_python_keywords_example.yaml"), package=PACKAGE)
     code = gen.serialize()
@@ -249,11 +269,47 @@ def test_pydantic_unmasked_keywords(input_path):
         mod = compile_python(code, PACKAGE)
     except SyntaxError as e:
         assert False, f"Failed to compile generated bindings: {str(e)}"
-    translation_dict = {"from": "eng", "to": "del"}
-    translation_inst = mod.Translation.model_validate(translation_dict)
-    assert translation_inst.from_ == mod.LanguageEnum("eng")
-    assert translation_inst.to == mod.LanguageEnum("del")
-    assert translation_inst.model_dump() == translation_dict
+    keyword_values = {
+        "False": "False",
+        "None": "None",
+        "True": "True",
+        "and": "and",
+        "as": "as",
+        "assert": "assert",
+        "async": "async",
+        "await": "await",
+        "break": "break",
+        "class": "class",
+        "continue": "continue",
+        "def": "def",
+        "del": "del",
+        "elif": "elif",
+        "else": "else",
+        "except": "except",
+        "finally": "finally",
+        "for": "for",
+        "from": "from",
+        "global": "global",
+        "if": "if",
+        "import": "import",
+        "in": "in",
+        "is": "is",
+        "lambda": "lambda",
+        "nonlocal": "nonlocal",
+        "not": "not",
+        "or": "or",
+        "pass": "pass",
+        "raise": "raise",
+        "return": "return",
+        "try": "try",
+        "while": "while",
+        "with": "with",
+        "yield": "yield",
+    }
+    thing = mod.Thing.model_validate(keyword_values)
+    for keyword, expected in keyword_values.items():
+        assert getattr(thing, f"{keyword}_") == mod.KeywordEnum(expected)
+    assert thing.model_dump() == keyword_values
 
 
 def test_pydantic_any_of():
@@ -579,7 +635,13 @@ def test_pydantic_pattern_multivalued(input_path) -> None:
         str(input_path("pattern-example.yaml")),
         package="pattern-example",
     )
+    height_slot = gen.schemaview.get_slot("height")
+    assert height_slot.pattern is None
+
     code = gen.serialize()
+    assert r"^(?:\d+[\.\d+] (centimeter|meter|inch))$" in code
+    assert height_slot.pattern is None
+
     module = compile_python(code, "pattern-example")
 
     # name and nicknames must match "^[A-Z0-9]\w+.*$"
@@ -1702,55 +1764,6 @@ def test_arrays_anyshape_strict():
 # --------------------------------------------------
 
 
-@pytest.fixture(scope="module")
-def array_anyshape(input_path) -> SchemaDefinition:
-    schema = str(Path(input_path("arrays")) / "any_shape.yaml")
-    return load_schema_wrap(schema)
-
-
-@pytest.fixture(scope="module")
-def array_bounded(input_path) -> SchemaDefinition:
-    schema = str(Path(input_path("arrays")) / "bounded_dimensions.yaml")
-    return load_schema_wrap(schema)
-
-
-@pytest.fixture(scope="module")
-def array_parameterized(input_path) -> SchemaDefinition:
-    schema = str(Path(input_path("arrays")) / "parameterized_dimensions.yaml")
-    return load_schema_wrap(schema)
-
-
-@pytest.fixture(scope="module")
-def array_complex(input_path) -> SchemaDefinition:
-    schema = str(Path(input_path("arrays")) / "complex_dimensions.yaml")
-    return load_schema_wrap(schema)
-
-
-@pytest.fixture(scope="module")
-def array_dtype(input_path) -> SchemaDefinition:
-    schema = str(Path(input_path("arrays")) / "dtype.yaml")
-    return load_schema_wrap(schema)
-
-
-@pytest.fixture(scope="module")
-def array_error_complex_dimensions(input_path) -> SchemaDefinition:
-    schema = str(Path(input_path("arrays")) / "error_complex_dimensions.yaml")
-    return load_schema_wrap(schema)
-
-
-@pytest.fixture(scope="module")
-def array_error_complex_unbounded(input_path) -> SchemaDefinition:
-    schema = str(Path(input_path("arrays")) / "error_complex_unbounded.yaml")
-    return load_schema_wrap(schema)
-
-
-@pytest.fixture(scope="module")
-def array_validator_errors(input_path) -> ClassDefinition:
-    schema_file = str(Path(input_path("arrays")) / "validator_errors.yaml")
-    schema = load_schema_wrap(schema_file)
-    return schema.classes["ErrorRiddenClass"]
-
-
 @pytest.fixture(
     scope="function",
     params=[
@@ -1778,6 +1791,7 @@ class TestCase:
             return pytest.raises(ValidationError)
 
 
+@pytest.mark.arrays
 @pytest.mark.parametrize(
     "case",
     [TestCase(type="pass", array=np.zeros((3, 4, 5, 6), dtype=dt)) for dt in (int, float, str)]
@@ -1799,6 +1813,7 @@ def test_generate_array_anyshape(case, array_representation, array_anyshape):
         cls(array=case.array)
 
 
+@pytest.mark.arrays
 @pytest.mark.parametrize(
     "case",
     [
@@ -1821,6 +1836,7 @@ def test_generate_array_anyshape_typed(case, array_representation, array_anyshap
         cls(array=case.array)
 
 
+@pytest.mark.arrays
 @pytest.mark.parametrize(
     "case",
     [
@@ -1845,6 +1861,7 @@ def test_generate_array_dtype_union(case, array_representation, array_dtype):
         cls(array=case.array)
 
 
+@pytest.mark.arrays
 @pytest.mark.parametrize(
     "case",
     [
@@ -1868,6 +1885,7 @@ def test_generate_array_dtype_numpy(case, array_representation, array_dtype):
         cls(array=case.array)
 
 
+@pytest.mark.arrays
 def test_generate_array_dtype_class(array_representation, array_dtype):
     """
     Array representations can use classes as ranges
@@ -1891,6 +1909,7 @@ def test_generate_array_dtype_class(array_representation, array_dtype):
     assert isinstance(instance.array[0][0][0], target_cls)
 
 
+@pytest.mark.arrays
 @pytest.mark.parametrize(
     "case",
     [
@@ -1916,6 +1935,7 @@ def test_generate_array_bounded_min(case, array_representation, array_bounded):
         cls(array=case.array)
 
 
+@pytest.mark.arrays
 @pytest.mark.parametrize(
     "case",
     [
@@ -1940,6 +1960,7 @@ def test_generate_array_bounded_max(case, array_representation, array_bounded):
         cls(array=case.array)
 
 
+@pytest.mark.arrays
 @pytest.mark.parametrize(
     "case",
     [
@@ -1968,6 +1989,7 @@ def test_generate_array_bounded_range(case, array_representation, array_bounded)
         cls(array=case.array)
 
 
+@pytest.mark.arrays
 @pytest.mark.parametrize(
     "case",
     [
@@ -1994,6 +2016,7 @@ def test_generate_array_bounded_exact(case, array_representation, array_bounded)
         cls(array=case.array)
 
 
+@pytest.mark.arrays
 @pytest.mark.parametrize(
     "case",
     [
@@ -2020,6 +2043,7 @@ def test_generate_array_parameterized_min(case, array_representation, array_para
         cls(array=case.array)
 
 
+@pytest.mark.arrays
 @pytest.mark.parametrize(
     "case",
     [
@@ -2043,6 +2067,7 @@ def test_generate_array_parameterized_max(case, array_representation, array_para
         cls(array=case.array)
 
 
+@pytest.mark.arrays
 @pytest.mark.parametrize(
     "case",
     [
@@ -2067,6 +2092,7 @@ def test_generate_array_parameterized_range(case, array_representation, array_pa
         cls(array=case.array)
 
 
+@pytest.mark.arrays
 @pytest.mark.parametrize(
     "case",
     [
@@ -2090,6 +2116,7 @@ def test_generate_array_parameterized_exact(case, array_representation, array_pa
         cls(array=case.array)
 
 
+@pytest.mark.arrays
 @pytest.mark.parametrize(
     "case",
     [
@@ -2123,6 +2150,7 @@ def test_generate_array_complex_any(case, array_representation, array_complex):
         cls(array=case.array)
 
 
+@pytest.mark.arrays
 @pytest.mark.parametrize(
     "case",
     [
@@ -2157,6 +2185,7 @@ def test_generate_array_complex_max(case, array_representation, array_complex):
         cls(array=case.array)
 
 
+@pytest.mark.arrays
 @pytest.mark.parametrize(
     "case",
     [
@@ -2179,6 +2208,7 @@ def test_generate_array_complex_min(case, array_representation, array_complex):
         cls(array=case.array)
 
 
+@pytest.mark.arrays
 @pytest.mark.parametrize(
     "case",
     [
@@ -2214,6 +2244,7 @@ def test_generate_array_complex_range(case, array_representation, array_complex)
         cls(array=case.array)
 
 
+@pytest.mark.arrays
 @pytest.mark.parametrize(
     "case",
     [
@@ -2247,6 +2278,7 @@ def test_generate_array_complex_exact(case, array_representation, array_complex)
         cls(array=case.array)
 
 
+@pytest.mark.arrays
 def test_generate_array_bounded_implicit_exact(array_representation, array_bounded):
     """
     The representation of an bounded array with min and max dimensions that are equal should be the same as
@@ -2261,6 +2293,7 @@ def test_generate_array_bounded_implicit_exact(array_representation, array_bound
     assert explicit.render() == implicit.render()
 
 
+@pytest.mark.arrays
 def test_generate_array_complex_implicit_exact(array_representation, array_complex):
     """
     The representation of an complex array with min and max dimensions that are equal should be the same as
@@ -2275,6 +2308,7 @@ def test_generate_array_complex_implicit_exact(array_representation, array_compl
     assert explicit.render() == implicit.render()
 
 
+@pytest.mark.arrays
 def test_generate_array_complex_noop_exact(array_representation, array_complex, array_parameterized):
     """
     When the exact number of dimensions is equal to the number of parameterized dimensions,
@@ -2292,6 +2326,7 @@ def test_generate_array_complex_noop_exact(array_representation, array_complex, 
     assert complex.render() == parameterized.render()
 
 
+@pytest.mark.arrays
 def test_generate_array_error_complex_exact_shape(array_representation, array_error_complex_dimensions):
     """
     When we try and make a complex array where the exact number of dimensions are lower than the parameterized
@@ -2302,6 +2337,7 @@ def test_generate_array_error_complex_exact_shape(array_representation, array_er
         _ = PydanticGenerator(array_error_complex_dimensions, array_representations=array_representation).serialize()
 
 
+@pytest.mark.arrays
 def test_generate_array_error_complex_unbounded_shape(array_representation, array_error_complex_unbounded):
     """
     When we specify a minimum number of dimensions without a max (or setting max to False) in a complex array,
@@ -2313,6 +2349,7 @@ def test_generate_array_error_complex_unbounded_shape(array_representation, arra
         _ = PydanticGenerator(array_error_complex_unbounded, array_representations=array_representation).serialize()
 
 
+@pytest.mark.arrays
 @pytest.mark.parametrize(
     "method",
     [
@@ -2338,6 +2375,7 @@ def test_array_validator(method, array_validator_errors):
         getattr(ArrayValidator, method)(array_expr)
 
 
+@pytest.mark.arrays
 @pytest.mark.parametrize("method", ["dimension_exact_cardinality", "dimension_ordinal"])
 def test_dimension_validator(method, array_validator_errors):
     """Dimension-level validator method testing for ArrayValidator"""
@@ -2654,6 +2692,19 @@ def test_generate_split_directory(input_path, tmp_path):
 
     # we didn't generate __init__.py files outside the topmost common directory
     assert not (tmp_path / "__init__.py").exists()
+
+
+@pytest.mark.pydanticgen_split
+def test_generate_split_default_pattern(input_path, tmp_path, monkeypatch):
+    """Without a split_pattern, generate_split uses the generator's default one."""
+    schema = input_path("split/main.yaml")
+    output_file = tmp_path / "split_default_pattern" / "main.py"
+    results = PydanticGenerator.generate_split(schema, output_file)
+
+    assert {result.path.name for result in results} == {"main.py", "schema_1.py", "schema_2.py"}
+    monkeypatch.syspath_prepend(str(tmp_path))
+    main = importlib.import_module("split_default_pattern.main")
+    assert issubclass(main.S1Inheritance, BaseModel)
 
 
 @pytest.mark.parametrize(

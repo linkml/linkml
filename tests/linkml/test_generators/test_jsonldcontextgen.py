@@ -1,11 +1,16 @@
 import json
+import re
+import textwrap
 
 import pytest
 from click.testing import CliRunner
+from rdflib import OWL, RDF, XSD, Graph, Literal, URIRef
 
-from linkml.generators import ContextGenerator, JSONLDGenerator
+from linkml.generators import ContextGenerator, JSONLDGenerator, OwlSchemaGenerator
 from linkml.generators.jsonldcontextgen import ContextGenerator as FrameContextGenerator
 from linkml.generators.jsonldcontextgen import cli as jsonld_context_cli
+from linkml.generators.owlgen import cli as owl_cli
+from linkml.utils.deprecation import EMITTED, XSD_ANYURI_AS_IRI_OPTION
 from tests.linkml.utils.compare_jsonld_context import CompareJsonldContext
 from tests.linkml.utils.validate_jsonld_context import RdfExpectations
 
@@ -342,6 +347,159 @@ classes:
     assert "requires --output" in result.output
 
 
+def test_scoped_context_for_attribute_range_override(tmp_path):
+    """When a class attribute overrides a global slot's range, the class should
+    get a scoped @context with the correct @type for that slot (issue #2970)."""
+    schema = tmp_path / "type_conflict.yaml"
+    schema.write_text(
+        """
+id: example_schema
+name: ExampleSchema
+prefixes:
+  ex: http://example.org/
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+default_range: string
+imports:
+  - linkml:types
+
+classes:
+  Attribute:
+    slots:
+      - name
+      - value
+
+  Measurement:
+    slots:
+      - unit
+    attributes:
+      value:
+        required: true
+        range: double
+
+slots:
+  name:
+    required: true
+    range: string
+
+  value:
+    required: true
+    range: integer
+
+  unit:
+    required: true
+    range: string
+""",
+        encoding="utf-8",
+    )
+
+    context = json.loads(ContextGenerator(str(schema)).serialize())
+    ctx = context["@context"]
+
+    # Global slot "value" should have @type xsd:integer
+    assert ctx["value"]["@type"] == "xsd:integer"
+
+    # Measurement class should have a scoped @context overriding value's type
+    assert "@context" in ctx["Measurement"]
+    assert ctx["Measurement"]["@context"]["value"]["@type"] == "xsd:double"
+
+    # Attribute class should NOT have a scoped context (it uses the global range)
+    assert "@context" not in ctx.get("Attribute", {})
+
+
+def test_scoped_context_for_slot_usage_range_override(tmp_path):
+    """When a class overrides a slot's range via slot_usage, the class should
+    get a scoped @context (issue #2970)."""
+    schema = tmp_path / "slot_usage_override.yaml"
+    schema.write_text(
+        """
+id: example_schema
+name: ExampleSchema
+prefixes:
+  ex: http://example.org/
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+default_range: string
+imports:
+  - linkml:types
+
+classes:
+  Base:
+    slots:
+      - score
+
+  Extended:
+    slots:
+      - score
+    slot_usage:
+      score:
+        range: double
+
+slots:
+  score:
+    range: integer
+""",
+        encoding="utf-8",
+    )
+
+    context = json.loads(ContextGenerator(str(schema)).serialize())
+    ctx = context["@context"]
+
+    assert ctx["score"]["@type"] == "xsd:integer"
+    assert "@context" in ctx["Extended"]
+    assert ctx["Extended"]["@context"]["score"]["@type"] == "xsd:double"
+    assert "@context" not in ctx.get("Base", {})
+
+
+def test_scoped_context_class_range_override(tmp_path):
+    """When a slot's range is overridden from a type to a class, the scoped
+    context should use @id as the @type."""
+    schema = tmp_path / "class_range_override.yaml"
+    schema.write_text(
+        """
+id: example_schema
+name: ExampleSchema
+prefixes:
+  ex: http://example.org/
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+default_range: string
+imports:
+  - linkml:types
+
+classes:
+  Thing:
+    attributes:
+      id: {identifier: true, range: string}
+
+  Container:
+    slots:
+      - ref
+
+  TypedContainer:
+    slots:
+      - ref
+    slot_usage:
+      ref:
+        range: Thing
+
+slots:
+  ref:
+    range: string
+""",
+        encoding="utf-8",
+    )
+
+    context = json.loads(ContextGenerator(str(schema)).serialize())
+    ctx = context["@context"]
+
+    # Global ref should have no @type (string range)
+    assert "@type" not in ctx.get("ref", {}) or ctx["ref"] == {"@id": "ref"}
+
+    # TypedContainer should have scoped context with @id type
+    assert ctx["TypedContainer"]["@context"]["ref"]["@type"] == "@id"
+
+
 @pytest.mark.parametrize(
     "fix_container,attribute,container_type",
     [
@@ -571,3 +729,822 @@ def test_exclude_imports(input_path):
     # Imported class and slot must NOT be present
     assert "BaseClass" not in ctx, "Imported class 'BaseClass' must not appear in exclude-imports context"
     assert "baseProperty" not in ctx, "Imported slot 'baseProperty' must not appear in exclude-imports context"
+
+
+@pytest.mark.parametrize("mergeimports", [True, False], ids=["merge", "no-merge"])
+def test_exclude_external_imports(tmp_path, mergeimports):
+    """With --exclude-external-imports, elements from URL-based external
+    vocabulary imports must not appear in the generated JSON-LD context,
+    while local file imports and linkml standard imports are kept.
+
+    When a schema imports terms from an external vocabulary (e.g. W3C VC
+    v2), those terms already have context definitions in their own JSON-LD
+    context file.  Re-defining them in the local context can conflict with
+    @protected term definitions from the external context (JSON-LD 1.1
+    section 4.1.11).
+    """
+    ext_dir = tmp_path / "ext"
+    ext_dir.mkdir()
+    (ext_dir / "external_vocab.yaml").write_text(
+        textwrap.dedent("""\
+            id: https://example.org/external-vocab
+            name: external_vocab
+            default_prefix: ext
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              ext: https://example.org/external-vocab/
+            imports:
+              - linkml:types
+            slots:
+              issuer:
+                slot_uri: ext:issuer
+                range: string
+              validFrom:
+                slot_uri: ext:validFrom
+                range: date
+            classes:
+              ExternalCredential:
+                class_uri: ext:ExternalCredential
+                slots:
+                  - issuer
+                  - validFrom
+        """),
+        encoding="utf-8",
+    )
+
+    (tmp_path / "main.yaml").write_text(
+        textwrap.dedent("""\
+            id: https://example.org/main
+            name: main
+            default_prefix: main
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              main: https://example.org/main/
+              ext: https://example.org/external-vocab/
+            imports:
+              - linkml:types
+              - https://example.org/external-vocab
+            slots:
+              localName:
+                slot_uri: main:localName
+                range: string
+            classes:
+              LocalThing:
+                class_uri: main:LocalThing
+                slots:
+                  - localName
+        """),
+        encoding="utf-8",
+    )
+
+    importmap = {"https://example.org/external-vocab": str(ext_dir / "external_vocab")}
+
+    context_text = ContextGenerator(
+        str(tmp_path / "main.yaml"),
+        exclude_external_imports=True,
+        mergeimports=mergeimports,
+        importmap=importmap,
+        base_dir=str(tmp_path),
+    ).serialize()
+    context = json.loads(context_text)
+    ctx = context["@context"]
+
+    # Local terms must be present
+    assert "localName" in ctx or "local_name" in ctx, (
+        f"Local slot missing with mergeimports={mergeimports}, got: {list(ctx.keys())}"
+    )
+    assert "LocalThing" in ctx, f"Local class missing with mergeimports={mergeimports}, got: {list(ctx.keys())}"
+
+    # External vocabulary terms must NOT be present
+    assert "issuer" not in ctx, f"External slot 'issuer' present with mergeimports={mergeimports}"
+    assert "validFrom" not in ctx and "valid_from" not in ctx, (
+        f"External slot 'validFrom' present with mergeimports={mergeimports}"
+    )
+    assert "ExternalCredential" not in ctx, (
+        f"External class 'ExternalCredential' present with mergeimports={mergeimports}"
+    )
+
+
+def test_exclude_external_imports_preserves_linkml_types(tmp_path):
+    """linkml:types (standard library import) must NOT be treated as external.
+
+    The ``linkml:types`` import resolves to a URL internally
+    (``https://w3id.org/linkml/types``), but it is a standard LinkML import,
+    not a user-declared external vocabulary.  The ``_collect_external_elements``
+    method filters by ``schema_key.startswith("http")`` — this test verifies
+    that linkml built-in types (string, integer, date, etc.) survive the filter.
+    """
+    (tmp_path / "schema.yaml").write_text(
+        textwrap.dedent("""\
+            id: https://example.org/test
+            name: test_linkml_types
+            default_prefix: ex
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              ex: https://example.org/
+            imports:
+              - linkml:types
+            slots:
+              name:
+                slot_uri: ex:name
+                range: string
+              age:
+                slot_uri: ex:age
+                range: integer
+            classes:
+              Person:
+                class_uri: ex:Person
+                slots:
+                  - name
+                  - age
+        """),
+        encoding="utf-8",
+    )
+
+    context_text = ContextGenerator(
+        str(tmp_path / "schema.yaml"),
+        exclude_external_imports=True,
+    ).serialize()
+    ctx = json.loads(context_text)["@context"]
+
+    # Local classes and slots must be present
+    assert "Person" in ctx, f"Local class 'Person' missing, got: {list(ctx.keys())}"
+    assert "name" in ctx, f"Local slot 'name' missing, got: {list(ctx.keys())}"
+    assert "age" in ctx, f"Local slot 'age' missing, got: {list(ctx.keys())}"
+
+
+def test_exclude_external_imports_preserves_local_file_imports(tmp_path):
+    """Local file imports (non-URL) must be preserved when exclude_external_imports is set.
+
+    Only URL-based imports (http:// or https://) are considered external.
+    File-path imports between local schemas must remain in the context.
+    """
+    local_dir = tmp_path / "local"
+    local_dir.mkdir()
+    (local_dir / "base.yaml").write_text(
+        textwrap.dedent("""\
+            id: https://example.org/base
+            name: base
+            default_prefix: base
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              base: https://example.org/base/
+            imports:
+              - linkml:types
+            slots:
+              baseField:
+                slot_uri: base:baseField
+                range: string
+            classes:
+              BaseRecord:
+                class_uri: base:BaseRecord
+                slots:
+                  - baseField
+        """),
+        encoding="utf-8",
+    )
+
+    (tmp_path / "main.yaml").write_text(
+        textwrap.dedent("""\
+            id: https://example.org/main
+            name: main
+            default_prefix: main
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              main: https://example.org/main/
+              base: https://example.org/base/
+            imports:
+              - linkml:types
+              - local/base
+            slots:
+              localField:
+                slot_uri: main:localField
+                range: string
+            classes:
+              MainRecord:
+                class_uri: main:MainRecord
+                slots:
+                  - localField
+        """),
+        encoding="utf-8",
+    )
+
+    context_text = ContextGenerator(
+        str(tmp_path / "main.yaml"),
+        exclude_external_imports=True,
+        mergeimports=True,
+        base_dir=str(tmp_path),
+    ).serialize()
+    ctx = json.loads(context_text)["@context"]
+
+    # Local file import terms must be present
+    assert "MainRecord" in ctx, f"Local class 'MainRecord' missing, got: {list(ctx.keys())}"
+    assert "BaseRecord" in ctx, f"Local-file-imported class 'BaseRecord' missing, got: {list(ctx.keys())}"
+    assert "baseField" in ctx or "base_field" in ctx, (
+        f"Local-file-imported slot 'baseField' missing, got: {list(ctx.keys())}"
+    )
+
+
+def test_exclude_external_imports_works_with_mergeimports_false(tmp_path):
+    """exclude_external_imports is effective even when mergeimports=False.
+
+    Although mergeimports=False prevents most imported elements from appearing,
+    external vocabulary elements can still leak into the context via the
+    schema_map.  The exclude_external_imports flag catches these.
+    """
+    ext_dir = tmp_path / "ext"
+    ext_dir.mkdir()
+    (ext_dir / "external_vocab.yaml").write_text(
+        textwrap.dedent("""\
+            id: https://example.org/external-vocab
+            name: external_vocab
+            default_prefix: ext
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              ext: https://example.org/external-vocab/
+            imports:
+              - linkml:types
+            slots:
+              issuer:
+                slot_uri: ext:issuer
+                range: string
+            classes:
+              ExternalCredential:
+                class_uri: ext:ExternalCredential
+                slots:
+                  - issuer
+        """),
+        encoding="utf-8",
+    )
+
+    (tmp_path / "main.yaml").write_text(
+        textwrap.dedent("""\
+            id: https://example.org/main
+            name: main
+            default_prefix: main
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              main: https://example.org/main/
+              ext: https://example.org/external-vocab/
+            imports:
+              - linkml:types
+              - https://example.org/external-vocab
+            slots:
+              localName:
+                slot_uri: main:localName
+                range: string
+            classes:
+              LocalThing:
+                class_uri: main:LocalThing
+                slots:
+                  - localName
+        """),
+        encoding="utf-8",
+    )
+
+    importmap = {"https://example.org/external-vocab": str(ext_dir / "external_vocab")}
+
+    ctx_text = ContextGenerator(
+        str(tmp_path / "main.yaml"),
+        exclude_external_imports=True,
+        mergeimports=False,
+        importmap=importmap,
+        base_dir=str(tmp_path),
+    ).serialize()
+    ctx = json.loads(ctx_text)["@context"]
+
+    # Local terms must still be present
+    assert "LocalThing" in ctx, f"Local class missing, got: {list(ctx.keys())}"
+
+    # External vocabulary terms must be excluded
+    assert "issuer" not in ctx, "External slot 'issuer' should be excluded with mergeimports=False"
+    assert "ExternalCredential" not in ctx, "External class should be excluded with mergeimports=False"
+
+
+URI_TERMS_SCHEMA = """
+id: https://example.org/uri-terms
+name: uri_terms
+prefixes:
+  ex: https://example.org/
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_prefix: ex
+default_range: string
+types:
+  ImageLink:
+    typeof: uri
+  FilePath:
+    typeof: string
+    uri: xsd:anyURI
+slots:
+  homepage: {range: uri}
+  related: {range: uriorcurie}
+  image: {range: ImageLink}
+  file_path: {range: FilePath}
+  node: {range: objectidentifier}
+  any_node: {range: nodeidentifier}
+  code: {range: curie}
+  name: {}
+  link_or_thing:
+    any_of: [{range: uri}, {range: Thing}]
+classes:
+  Thing:
+    attributes:
+      id: {identifier: true}
+    slots: [homepage, related, image, file_path, node, any_node, code, name, link_or_thing]
+  Special:
+    slots: [name]
+    slot_usage:
+      name: {range: uri}
+"""
+
+
+@pytest.mark.parametrize(
+    "slot,coercion",
+    [
+        ("homepage", "@id"),
+        ("related", "@id"),
+        ("image", "@id"),
+        ("file_path", "xsd:anyURI"),
+        ("node", "@id"),
+        ("any_node", "@id"),
+        ("code", None),
+        ("name", None),
+        ("link_or_thing", "@id"),
+    ],
+)
+def test_type_coercion_follows_term_kind(slot, coercion):
+    """Slots get the coercion of their values' RDF term kind (``linkml_runtime.utils.rdf_terms``).
+
+    ``uri``, ``uriorcurie``, types derived from them and the node types are IRIs
+    (``@id``); a string-derived ``xsd:anyURI`` type keeps URI references as typed
+    literals; ``curie`` and ``string`` are plain strings.
+    """
+    ctx = json.loads(ContextGenerator(URI_TERMS_SCHEMA).serialize())["@context"]
+    assert ctx[slot].get("@type") == coercion
+
+
+def test_type_schemaview_on_both_generator_paths():
+    """A SchemaView-based generator answers type questions from its own view; a SchemaLoader-based one builds one."""
+    owl = OwlSchemaGenerator(URI_TERMS_SCHEMA)
+    assert owl.type_schemaview() is owl.schemaview
+    assert ContextGenerator(URI_TERMS_SCHEMA).type_schemaview().induced_type("ImageLink").uri == "xsd:anyURI"
+
+
+def test_class_scoped_range_override_follows_term_kind():
+    """A ``slot_usage`` override to a link type is coerced to ``@id`` in the class-scoped context."""
+    ctx = json.loads(ContextGenerator(URI_TERMS_SCHEMA).serialize())["@context"]
+    assert ctx["Special"]["@context"]["name"]["@type"] == "@id"
+
+
+def test_links_are_iris_and_uri_references_stay_text():
+    """Through the generated context, links become IRIs and a relative file path stays an ``xsd:anyURI`` literal."""
+    ctx = json.loads(ContextGenerator(URI_TERMS_SCHEMA).serialize())
+    doc = {
+        **ctx,
+        "id": "ex:t1",
+        "homepage": "https://alice.example/",
+        "related": "ex:other",
+        "file_path": "./docs/cv.pdf",
+    }
+    graph = Graph().parse(data=json.dumps(doc), format="json-ld", base="https://reader.example/downloads/doc.json")
+    subject = URIRef("https://example.org/t1")
+    assert graph.value(subject, URIRef("https://example.org/homepage")) == URIRef("https://alice.example/")
+    assert graph.value(subject, URIRef("https://example.org/related")) == URIRef("https://example.org/other")
+    assert graph.value(subject, URIRef("https://example.org/file_path")) == Literal(
+        "./docs/cv.pdf", datatype=XSD.anyURI
+    )
+
+
+@pytest.mark.parametrize("value", [True, False])
+@pytest.mark.parametrize("generator", [ContextGenerator, OwlSchemaGenerator])
+def test_xsd_anyuri_as_iri_is_deprecated_without_effect(generator, value):
+    """Passing the former option reports the deprecation and changes nothing, in either polarity."""
+    EMITTED.discard(XSD_ANYURI_AS_IRI_OPTION)
+    flagged = generator(URI_TERMS_SCHEMA, xsd_anyuri_as_iri=value).serialize()
+    assert XSD_ANYURI_AS_IRI_OPTION in EMITTED
+    assert flagged == generator(URI_TERMS_SCHEMA).serialize()
+
+
+def _homepage_is_a_link_in_context(output: str) -> bool:
+    return json.loads(output)["@context"]["homepage"]["@type"] == "@id"
+
+
+def _homepage_is_a_link_in_owl(output: str) -> bool:
+    graph = Graph().parse(data=output, format="turtle")
+    return (URIRef("https://example.org/homepage"), RDF.type, OWL.ObjectProperty) in graph
+
+
+@pytest.mark.parametrize(
+    "cli,homepage_is_a_link",
+    [(jsonld_context_cli, _homepage_is_a_link_in_context), (owl_cli, _homepage_is_a_link_in_owl)],
+)
+def test_xsd_anyuri_as_iri_cli_option_is_accepted(tmp_path, cli, homepage_is_a_link):
+    """Both command lines still accept the option, so existing build scripts keep working."""
+    schema_path = tmp_path / "schema.yaml"
+    schema_path.write_text(URI_TERMS_SCHEMA, encoding="utf-8")
+    result = CliRunner().invoke(cli, [str(schema_path), "--xsd-anyuri-as-iri"])
+    assert result.exit_code == 0, result.output
+    assert homepage_is_a_link(result.stdout)
+
+
+# Enum @type: @vocab context generation (JSON-LD 1.1 §4.2.3 + §4.1.8)
+# ---------------------------------------------------------------------------
+
+
+def _ctx_for_yaml(yaml_text: str, tmp_path, **kwargs) -> dict:
+    """Generate a context from inline YAML and return the @context dict."""
+    schema_path = tmp_path / "schema.yaml"
+    schema_path.write_text(textwrap.dedent(yaml_text), encoding="utf-8")
+    ctx_text = ContextGenerator(str(schema_path), **kwargs).serialize()
+    return json.loads(ctx_text)["@context"]
+
+
+ELIGIBLE_ENUM_SCHEMA = """\
+    id: https://example.org/test
+    name: test
+    default_prefix: test
+    prefixes:
+      linkml: https://w3id.org/linkml/
+      test: https://example.org/test/
+      myns: https://example.org/myns/
+    imports:
+      - linkml:types
+    enums:
+      ColorEnum:
+        enum_uri: myns:Color
+        permissible_values:
+          Red:
+            meaning: myns:Red
+          Green:
+            meaning: myns:Green
+          Blue:
+            meaning: myns:Blue
+    slots:
+      favorite_color:
+        slot_uri: test:favoriteColor
+        range: ColorEnum
+    classes:
+      Thing:
+        class_uri: test:Thing
+        slots:
+          - favorite_color
+"""
+
+
+def test_eligible_enum_gets_vocab_coercion(tmp_path):
+    """Enum where all values have meanings with matching text gets @type: @vocab."""
+    ctx = _ctx_for_yaml(ELIGIBLE_ENUM_SCHEMA, tmp_path)
+
+    slot_ctx = ctx["favorite_color"]
+    assert slot_ctx["@type"] == "@vocab", "Eligible enum slot should have @type: @vocab"
+    assert "@context" in slot_ctx
+    scoped = slot_ctx["@context"]
+    assert scoped["@vocab"] == "https://example.org/myns/"
+    # SKOS mappings preserved for backward compat with structured values
+    assert scoped["meaning"] == "@id"
+    assert scoped["text"] == "skos:notation"
+    assert scoped["description"] == "skos:prefLabel"
+
+
+INELIGIBLE_TEXT_MISMATCH_SCHEMA = """\
+    id: https://example.org/test
+    name: test
+    default_prefix: test
+    prefixes:
+      linkml: https://w3id.org/linkml/
+      test: https://example.org/test/
+      codes: https://example.org/codes/
+    imports:
+      - linkml:types
+    enums:
+      EventType:
+        permissible_values:
+          HIRE:
+            meaning: codes:001
+          FIRE:
+            meaning: codes:002
+    slots:
+      event_type:
+        slot_uri: test:eventType
+        range: EventType
+    classes:
+      Event:
+        class_uri: test:Event
+        slots:
+          - event_type
+"""
+
+
+def test_text_mismatch_falls_back_to_enum_context(tmp_path):
+    """Enum where text != meaning local name falls back to ENUM_CONTEXT only."""
+    ctx = _ctx_for_yaml(INELIGIBLE_TEXT_MISMATCH_SCHEMA, tmp_path)
+
+    slot_ctx = ctx["event_type"]
+    assert "@type" not in slot_ctx, "Ineligible enum should not get @type"
+    scoped = slot_ctx["@context"]
+    assert "@vocab" not in scoped, "Ineligible enum should not get scoped @vocab"
+    assert scoped["meaning"] == "@id"
+
+
+INELIGIBLE_NO_MEANING_SCHEMA = """\
+    id: https://example.org/test
+    name: test
+    default_prefix: test
+    prefixes:
+      linkml: https://w3id.org/linkml/
+      test: https://example.org/test/
+    imports:
+      - linkml:types
+    enums:
+      MoodEnum:
+        permissible_values:
+          happy:
+            description: feeling happy
+          sad:
+            description: feeling sad
+    slots:
+      mood:
+        slot_uri: test:mood
+        range: MoodEnum
+    classes:
+      Person:
+        class_uri: test:Person
+        slots:
+          - mood
+"""
+
+
+def test_no_meaning_falls_back_to_enum_context(tmp_path):
+    """Enum where some values lack meaning falls back to ENUM_CONTEXT."""
+    ctx = _ctx_for_yaml(INELIGIBLE_NO_MEANING_SCHEMA, tmp_path)
+
+    slot_ctx = ctx["mood"]
+    assert "@type" not in slot_ctx
+    scoped = slot_ctx["@context"]
+    assert "@vocab" not in scoped
+
+
+INELIGIBLE_MIXED_NS_SCHEMA = """\
+    id: https://example.org/test
+    name: test
+    default_prefix: test
+    prefixes:
+      linkml: https://w3id.org/linkml/
+      test: https://example.org/test/
+      ns1: https://example.org/ns1/
+      ns2: https://example.org/ns2/
+    imports:
+      - linkml:types
+    enums:
+      MixedEnum:
+        permissible_values:
+          Foo:
+            meaning: ns1:Foo
+          Bar:
+            meaning: ns2:Bar
+    slots:
+      mixed:
+        slot_uri: test:mixed
+        range: MixedEnum
+    classes:
+      Container:
+        class_uri: test:Container
+        slots:
+          - mixed
+"""
+
+
+def test_mixed_namespaces_falls_back_to_enum_context(tmp_path):
+    """Enum with values from different namespaces falls back to ENUM_CONTEXT."""
+    ctx = _ctx_for_yaml(INELIGIBLE_MIXED_NS_SCHEMA, tmp_path)
+
+    slot_ctx = ctx["mixed"]
+    assert "@type" not in slot_ctx
+    scoped = slot_ctx["@context"]
+    assert "@vocab" not in scoped
+
+
+def test_eligible_enum_bare_string_expands_to_iri(tmp_path):
+    """End-to-end: bare string enum value expands to the correct IRI.
+
+    Verifies the generated context enables the JSON-LD 1.1 expansion
+    described in §4.2.3 (type coercion via @vocab).
+
+    Uses rdflib's JSON-LD parser for expansion verification.
+    """
+    from rdflib import Graph, URIRef
+
+    ctx = _ctx_for_yaml(ELIGIBLE_ENUM_SCHEMA, tmp_path)
+
+    doc = {
+        "@context": ctx,
+        "@id": "urn:test:instance",
+        "favorite_color": "Red",
+    }
+
+    g = Graph()
+    g.parse(data=json.dumps(doc), format="json-ld")
+
+    pred = URIRef("https://example.org/test/favoriteColor")
+    objects = list(g.objects(URIRef("urn:test:instance"), pred))
+    assert len(objects) == 1
+    assert isinstance(objects[0], URIRef), f"Expected URIRef, got {type(objects[0]).__name__}: {objects[0]}"
+    assert str(objects[0]) == "https://example.org/myns/Red"
+
+
+def test_eligible_enum_structured_value_still_works(tmp_path):
+    """Structured enum value {text, meaning} still expands correctly.
+
+    The combined context (@type: @vocab + SKOS mappings) supports both
+    bare strings and structured objects simultaneously.
+
+    Uses rdflib's JSON-LD parser for expansion verification.
+    """
+    from rdflib import Graph, URIRef
+
+    ctx = _ctx_for_yaml(ELIGIBLE_ENUM_SCHEMA, tmp_path)
+
+    doc = {
+        "@context": ctx,
+        "@id": "urn:test:instance",
+        "favorite_color": {
+            "text": "Red",
+            "meaning": "https://example.org/myns/Red",
+        },
+    }
+
+    g = Graph()
+    g.parse(data=json.dumps(doc), format="json-ld")
+
+    pred = URIRef("https://example.org/test/favoriteColor")
+    subjects = list(g.objects(URIRef("urn:test:instance"), pred))
+    assert len(subjects) == 1
+    # The meaning → @id mapping makes the structured value a node with @id
+    assert isinstance(subjects[0], URIRef), f"Expected URIRef, got {type(subjects[0]).__name__}: {subjects[0]}"
+    assert str(subjects[0]) == "https://example.org/myns/Red"
+
+
+@pytest.mark.parametrize("use_curies", [True, False])
+def test_use_uris(caplog, input_path, use_curies):
+    schema = input_path("multiple-ontologies.yaml")
+    generator = ContextGenerator(schema, mergeimports=True, use_curies=use_curies)
+    generated = json.loads(generator.serialize())
+    ctx = generated["@context"]
+    if use_curies:
+        assert "schema:Event" in ctx
+        assert "schema:location" in ctx
+        assert "s4city:Event" in ctx
+        assert "s4ehaw:hasLocation" in ctx
+        assert "ex:something_else" in ctx
+
+        expected_warning = False
+        for log_record in caplog.records:
+            if log_record.levelname == "WARNING" and re.match(
+                ".*https://saref.etsi.org/saref4auto/RendezvousLocation.*",
+                log_record.message,
+            ):
+                expected_warning = True
+        assert expected_warning
+
+        assert "SarefEvent" not in ctx
+        assert "schema_location" not in ctx
+    else:
+        assert "SchemaEvent" in ctx
+        assert "schema_location" in ctx
+        assert "SarefEvent" in ctx
+        assert "saref_location" in ctx
+
+
+def test_kitchen_sink_employment_event_type_falls_back(kitchen_sink_path):
+    """Kitchen sink EmploymentEventType (HIRE→bizcodes:001) must fall back."""
+    ctx_text = ContextGenerator(kitchen_sink_path).serialize()
+    ctx = json.loads(ctx_text)["@context"]
+
+    # EmploymentEventType has text!=local (HIRE vs 001)
+    # Slots using this enum should not get @type: @vocab
+    if "employed_at" in ctx:
+        slot_def = ctx["employed_at"]
+        if isinstance(slot_def, dict) and "@context" in slot_def:
+            assert "@vocab" not in slot_def.get("@context", {})
+
+
+@pytest.mark.parametrize("use_curies", [True, False])
+def test_identifier_slot_aliases_id(tmp_path, use_curies):
+    """Identifier slots without slot_uri must alias @id.
+
+    The context key must be the slot name (term used in instance data), NOT a
+    CURIE, even with --use-curies enabled. An identifier slot's value is the
+    node's subject IRI and does not produce a predicate triple.
+
+    This is a regression test for issue #4056.
+    """
+    schema_file = tmp_path / "identifier_test.yaml"
+    schema_file.write_text(
+        textwrap.dedent(
+            """            id: https://example.org/identifier-test
+            name: identifier-test
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              ex: https://example.org/identifier-test/
+            imports:
+              - linkml:types
+            default_prefix: ex
+            default_range: string
+            classes:
+              MyClass:
+                attributes:
+                  id:
+                    identifier: true
+                    range: string
+                    required: true
+            """
+        )
+    )
+    generator = ContextGenerator(str(schema_file), mergeimports=True, use_curies=use_curies)
+    ctx = json.loads(generator.serialize())["@context"]
+    assert ctx.get("id") == "@id"
+    # no CURIE alias should be emitted for the identifier
+    assert not any(k.endswith(":id") for k in ctx)
+
+
+@pytest.mark.parametrize("use_curies", [True, False])
+def test_identifier_slot_with_slot_uri_aliases_id(tmp_path, use_curies):
+    """Identifier slots with slot_uri must still alias @id (slot_uri is ignored).
+
+    Even when a slot_uri is declared on an identifier slot, the context must
+    still map the slot name to @id and NOT emit the slot_uri as an alias.
+    This is consistent with LinkML's RDF semantics: identifier values become
+    the node subject IRI only; no predicate triple is emitted.
+    """
+    schema_file = tmp_path / "identifier_slot_uri_test.yaml"
+    schema_file.write_text(
+        textwrap.dedent(
+            """            id: https://example.org/identifier-slot-uri-test
+            name: identifier-slot-uri-test
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              ex: https://example.org/identifier-slot-uri-test/
+              sh: http://www.w3.org/ns/shacl#
+            imports:
+              - linkml:types
+            default_prefix: ex
+            default_range: string
+            classes:
+              MyClass:
+                attributes:
+                  id:
+                    identifier: true
+                    range: string
+                    required: true
+                    slot_uri: sh:focusNode
+            """
+        )
+    )
+    generator = ContextGenerator(str(schema_file), mergeimports=True, use_curies=use_curies)
+    ctx = json.loads(generator.serialize())["@context"]
+    assert ctx.get("id") == "@id"
+    # no slot_uri key should appear, even with use_curies
+    assert "sh:focusNode" not in ctx
+    assert "focusNode" not in ctx
+    # no CURIE alias should be emitted for the identifier
+    assert not any(k.endswith(":id") for k in ctx)
+
+
+@pytest.mark.parametrize("use_curies", [True, False])
+def test_identifier_context_round_trips_to_rdf(tmp_path, use_curies):
+    """Data keyed per the generated context yields triples with the identifier as subject.
+
+    Regression test for https://github.com/linkml/linkml/issues/4056: a CURIE-keyed
+    ``@id`` alias is invalid JSON-LD 1.1, and rdflib silently produced no triples.
+    """
+    schema_file = tmp_path / "identifier_test.yaml"
+    schema_file.write_text(
+        textwrap.dedent(
+            """            id: https://example.org/identifier-test
+            name: identifier-test
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              ex: https://example.org/identifier-test/
+            imports:
+              - linkml:types
+            default_prefix: ex
+            default_range: string
+            classes:
+              MyClass:
+                attributes:
+                  id:
+                    identifier: true
+                  name: {}
+            """
+        )
+    )
+    ctx = json.loads(ContextGenerator(str(schema_file), mergeimports=True, use_curies=use_curies).serialize())
+    name_key = "ex:name" if use_curies else "name"
+    doc = {**ctx, "id": "ex:thing1", name_key: "n"}
+
+    graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+
+    ex = "https://example.org/identifier-test/"
+    assert set(graph) == {(URIRef(ex + "thing1"), URIRef(ex + "name"), Literal("n"))}

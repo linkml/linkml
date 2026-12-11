@@ -520,7 +520,6 @@
          "@id": "maximum_cardinality"
       },
       "maximum_number_dimensions": {
-         "@type": "@id",
          "@id": "maximum_number_dimensions"
       },
       "maximum_value": {
@@ -782,8 +781,7 @@
          "@id": "source_ontology"
       },
       "status": {
-         "@type": "xsd:anyURI",
-         "@id": "bibo:status"
+         "@id": "status"
       },
       "string_serialization": {
          "@id": "string_serialization"

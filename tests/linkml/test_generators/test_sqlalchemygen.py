@@ -100,6 +100,14 @@ def test_sqla_basic_declatative(schema):
         assert expected in tables
 
 
+@pytest.mark.parametrize("template", list(TemplateEnum))
+def test_template_enum(schema, template):
+    """TemplateEnum is a Python enum, and the string value of a member selects the same template as the member."""
+    assert TemplateEnum(template.value) is template
+    by_value = SQLAlchemyGenerator(schema).generate_sqla(template=template.value)
+    assert by_value == SQLAlchemyGenerator(schema).generate_sqla(template=template)
+
+
 def test_mixin():
     b = SchemaBuilder()
     b.add_slot(SlotDefinition("ref_to_c1", range="my_class1", multivalued=True))
@@ -112,6 +120,137 @@ def test_mixin():
     i1 = mod.MyClass1(my_mixin_slot="v1", my_abstract_slot="v2")
     i2 = mod.MyClass2(ref_to_c1=[i1])
     assert i2.ref_to_c1[0] == i1
+
+
+@pytest.mark.parametrize("template", [TemplateEnum.DECLARATIVE, TemplateEnum.DECLARATIVE_2X])
+def test_one_to_many_fk_references_mapped_class(template):
+    """A One-To-Many (inlined composition) relationship must reference the mapped class.
+
+    The relationship() ``foreign_keys`` clause is a string evaluated by SQLAlchemy in the
+    class registry. Using the raw (snake_case) class name resolves to the Table object,
+    whose columns are not directly accessible, raising
+    ``AttributeError: 'Table' object has no attribute '<fk>'`` when mappers are configured.
+    It must use the mapped class name instead.
+
+    Uses snake_case class names and an explicit ``inlined`` slot so the composition
+    (One-To-Many) branch is exercised regardless of identifier-based inlining inference.
+
+    Regression test for https://github.com/linkml/linkml/issues/3929.
+    """
+    from sqlalchemy.orm import clear_mappers, configure_mappers
+
+    # Mappers live in a process-global registry; isolate this test from any model compiled
+    # by earlier tests so configure_mappers() only sees the model built here.
+    clear_mappers()
+
+    b = SchemaBuilder()
+    b.add_class("child_class", slots=[SlotDefinition("value")])
+    b.add_slot(SlotDefinition("children", range="child_class", multivalued=True, inlined=True))
+    b.add_class("parent_class", slots=["children"])
+
+    mod = SQLAlchemyGenerator(b.schema).compile_sqla(template=template)
+    # Forces SQLAlchemy to resolve the relationship() foreign_keys strings; this is where
+    # the raw-table-name reference previously failed.
+    configure_mappers()
+
+    parent = mod.ParentClass()
+    child = mod.ChildClass(value="v")
+    parent.children.append(child)
+    assert parent.children[0] is child
+
+
+# Slots named after Python keywords: a plain column, a many-to-many, a multivalued scalar and a one-to-many
+_KEYWORD_SCHEMA = """id: https://example.org/keywords
+name: keywords
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_range: string
+
+classes:
+  Source:
+    attributes:
+      id:
+        identifier: true
+  Term:
+    attributes:
+      id:
+        identifier: true
+      from:
+        range: date
+      class:
+        multivalued: true
+      import:
+        range: Source
+        multivalued: true
+  Holder:
+    attributes:
+      id:
+        identifier: true
+      with:
+        range: Term
+        multivalued: true
+        inlined_as_list: true
+"""
+
+
+@pytest.mark.parametrize("template", [TemplateEnum.DECLARATIVE, TemplateEnum.DECLARATIVE_2X])
+def test_keyword_named_slots(template):
+    """A slot named after a Python keyword, such as from, has the attribute from_. Its column keeps the name from."""
+    from datetime import date
+
+    from sqlalchemy import inspect
+    from sqlalchemy.orm import clear_mappers
+
+    clear_mappers()
+    mod = SQLAlchemyGenerator(_KEYWORD_SCHEMA).compile_sqla(template=template)
+    engine = create_engine("sqlite://")
+    mod.Base.metadata.create_all(engine)
+    assert "from" in [c["name"] for c in inspect(engine).get_columns("Term")]
+    assert "class" in [c["name"] for c in inspect(engine).get_columns("Term_class")]
+
+    session = sessionmaker(bind=engine)()
+    term = mod.Term(id="t1", from_=date(2026, 1, 1), import_=[mod.Source(id="s1")])
+    term.class_ = ["a", "b"]
+    session.add(mod.Holder(id="h1", with_=[term]))
+    session.commit()
+
+    term = session.get(mod.Term, "t1")
+    assert term.from_ == date(2026, 1, 1)
+    assert sorted(term.class_) == ["a", "b"]
+    assert [s.id for s in term.import_] == ["s1"]
+    assert [t.id for t in session.get(mod.Holder, "h1").with_] == ["t1"]
+    session.close()
+
+
+def test_keyword_named_slots_imperative():
+    """In the imperative style, the attribute from_ of the Python class is stored in the column from."""
+    from sqlalchemy import text
+
+    engine = create_engine("sqlite://")
+    with engine.connect() as connection:
+        cur = connection.connection.cursor()
+        cur.executescript(SQLTableGenerator(_KEYWORD_SCHEMA).generate_ddl())
+    mod = SQLAlchemyGenerator(_KEYWORD_SCHEMA).compile_sqla(
+        template=TemplateEnum.IMPERATIVE, compile_python_dataclasses=True
+    )
+    session = sessionmaker(bind=engine)()
+    session.add(mod.Term(id="t1", from_="2026-01-01"))
+    session.commit()
+    session.close()
+
+    with engine.connect() as connection:
+        assert connection.execute(text('SELECT "from" FROM "Term"')).scalar_one() == "2026-01-01"
+    engine.dispose()
+
+
+def test_keyword_slot_collision():
+    """A class with the slots from and from_ fails to generate, because both would have the attribute from_."""
+    b = SchemaBuilder()
+    b.add_class("Window", slots=["from", "from_"])
+    with pytest.raises(ValueError, match="slots 'from' and 'from_' would both be the Python field 'from_'"):
+        SQLAlchemyGenerator(b.schema).generate_sqla()
 
 
 def test_sqla_compile_imperative(schema):
@@ -372,15 +511,14 @@ def test_sqla_2x_basic_declarative(schema):
 def test_sqla_2x_declarative_exec(schema):
     """Full integration test: generate 2.x declarative, create DB, insert, query."""
     engine = create_engine("sqlite://")
-    ddl = SQLTableGenerator(schema).generate_ddl()
-    with engine.connect() as connection:
-        cur = connection.connection.cursor()
-        cur.executescript(ddl)
+    gen = SQLAlchemyGenerator(schema)
+    mod = gen.compile_sqla(template=TemplateEnum.DECLARATIVE_2X)
+    # 2.x declarative models use their own column naming (FK columns always
+    # suffixed). Let the ORM create the schema so the DDL matches the model.
+    mod.Base.metadata.create_all(engine)
 
     session_class = sessionmaker(bind=engine)
     session = session_class()
-    gen = SQLAlchemyGenerator(schema)
-    mod = gen.compile_sqla(template=TemplateEnum.DECLARATIVE_2X)
 
     # Insert and query
     session.add(mod.DiagnosisConcept(id="C999", name="rash"))
@@ -391,7 +529,7 @@ def test_sqla_2x_declarative_exec(schema):
     p1 = mod.Person(id="P1", name="a b", age=22, has_medical_history=[e1, e2])
     p1.aliases = ["Anne"]
     p1.aliases.append("Fred")
-    p1.has_familial_relationships.append(mod.FamilialRelationship(related_to="P2", type="SIBLING_OF"))
+    p1.has_familial_relationships.append(mod.FamilialRelationship(related_to_id="P2", type="SIBLING_OF"))
     p1.current_address = mod.Address(street="1 a street", city="big city", postal_code="ZZ1 ZZ2")
     session.add(p1)
     session.add(mod.Person(id="P2", name="Ferdinand Giggleheim", aliases=["Fred"]))
@@ -406,7 +544,10 @@ def test_sqla_2x_declarative_exec(schema):
     assert len(p1_from_query.has_medical_history) == 2
     assert any(e for e in p1_from_query.has_medical_history if e.diagnosis_id == "C999")
     assert any(e for e in p1_from_query.has_medical_history if e.diagnosis.name == "cough")
-    assert any(r for r in p1_from_query.has_familial_relationships if r.related_to == "P2")
+    assert any(r for r in p1_from_query.has_familial_relationships if r.related_to_id == "P2")
+    # The relationship() attribute should resolve to a loaded Person object
+    fam = next(r for r in p1_from_query.has_familial_relationships if r.related_to_id == "P2")
+    assert fam.related_to.id == "P2"
 
     session.commit()
     session.close()
@@ -455,6 +596,163 @@ def test_sqla_style_without_declarative_fails(schema_path):
     result = runner.invoke(cli, [schema_path, "--no-declarative", "--sqla-style", "2"])
     assert result.exit_code != 0
     assert "only applies in declarative mode" in result.output
+
+
+# --- issue #3416 regression tests ---
+
+
+ISSUE_3416_SCHEMA = """
+id: https://example.org/test
+name: test_3416
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+
+classes:
+  Term:
+    attributes:
+      uri:
+        identifier: true
+        range: uriorcurie
+        required: true
+  Event:
+    attributes:
+      id:
+        identifier: true
+        range: integer
+      term:
+        range: Term
+"""
+
+
+def test_sqla_2x_fk_column_type_matches_string_identifier_target(tmp_path):
+    """Issue #3416: FK column for a class with a string-typed identifier
+    must use Text(), not Integer()."""
+    schema_file = tmp_path / "s.yaml"
+    schema_file.write_text(ISSUE_3416_SCHEMA)
+    gen = SQLAlchemyGenerator(str(schema_file))
+    code = gen.generate_sqla(template=TemplateEnum.DECLARATIVE_2X)
+    # The FK column on Event -> Term.uri should be Text() (since uri is uriorcurie),
+    # and its Mapped annotation should be str, not int.
+    assert 'mapped_column(Text(), ForeignKey("Term.uri"))' in code
+    assert "Mapped[int | None] = mapped_column(Integer(), ForeignKey" not in code
+
+
+ISSUE_3416_ABSTRACT_PARENT_SCHEMA = """
+id: https://example.org/test
+name: test_3416_abstract
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_range: string
+
+classes:
+  OntologyEntity:
+    abstract: true
+    description: Abstract parent with no declared identifier.
+  Term:
+    is_a: OntologyEntity
+    attributes:
+      term_uri:
+        identifier: true
+        range: uriorcurie
+        required: true
+      term_label:
+        range: string
+  Event:
+    attributes:
+      id:
+        identifier: true
+        range: integer
+      term:
+        range: Term
+"""
+
+
+def test_sqla_2x_fk_type_when_target_inherits_from_identifier_less_abstract(tmp_path):
+    """Issue #3416: when a class inherits from an abstract parent that declares
+    no identifier and declares its own string-typed identifier, FK columns
+    pointing at it must use Text() — not the Integer() type of the transformer's
+    auto-injected PK that leaks through inheritance."""
+    schema_file = tmp_path / "s.yaml"
+    schema_file.write_text(ISSUE_3416_ABSTRACT_PARENT_SCHEMA)
+    gen = SQLAlchemyGenerator(str(schema_file))
+    code = gen.generate_sqla(template=TemplateEnum.DECLARATIVE_2X)
+    assert 'term_term_uri: Mapped[str | None] = mapped_column(Text(), ForeignKey("Term.term_uri"))' in code
+    assert 'ForeignKey("Term.term_uri")' in code
+    assert 'Mapped[int | None] = mapped_column(Integer(), ForeignKey("Term.' not in code
+
+
+def test_sqla_2x_emits_relationship_for_non_inlined_fk(tmp_path):
+    """Issue #3416: non-inlined FK slots should still get a relationship()
+    attribute so ORM-side joins work."""
+    schema_file = tmp_path / "s.yaml"
+    schema_file.write_text(ISSUE_3416_SCHEMA)
+    gen = SQLAlchemyGenerator(str(schema_file))
+    code = gen.generate_sqla(template=TemplateEnum.DECLARATIVE_2X)
+    # FK column gets a _uri suffix, original name becomes the relationship attribute.
+    assert 'term_uri: Mapped[str | None] = mapped_column(Text(), ForeignKey("Term.uri"))' in code
+    assert "term: Mapped[Term | None] = relationship(foreign_keys=[term_uri])" in code
+
+
+def test_sqla_2x_non_inlined_fk_orm_join_works(tmp_path):
+    """Issue #3416: ORM-side joins via relationship() should work for
+    non-inlined FK slots once the relationship attribute is emitted."""
+    schema_file = tmp_path / "s.yaml"
+    schema_file.write_text(ISSUE_3416_SCHEMA)
+    gen = SQLAlchemyGenerator(str(schema_file))
+    mod = gen.compile_sqla(template=TemplateEnum.DECLARATIVE_2X)
+
+    engine = create_engine("sqlite://")
+    mod.Base.metadata.create_all(engine)
+    session = sessionmaker(bind=engine)()
+
+    term = mod.Term(uri="GO:0001234")
+    event = mod.Event(id=1, term=term)
+    session.add(term)
+    session.add(event)
+    session.commit()
+
+    fetched = session.query(mod.Event).where(mod.Event.id == 1).one()
+    # FK column holds the string identifier value
+    assert fetched.term_uri == "GO:0001234"
+    # ORM relationship resolves to the Term object without a separate query
+    assert fetched.term.uri == "GO:0001234"
+
+    session.close()
+    engine.dispose()
+
+
+def test_sqla_2x_non_inlined_fk_orm_join_works_with_aligned_ddl(tmp_path):
+    """Cross-generator integration: SQLTableGenerator with rename_foreign_keys=True
+    must emit DDL whose column names match the SQLA 2.x ORM, so the two
+    generators can be used together for the same schema."""
+    schema_file = tmp_path / "s.yaml"
+    schema_file.write_text(ISSUE_3416_SCHEMA)
+
+    ddl = SQLTableGenerator(str(schema_file), rename_foreign_keys=True).generate_ddl()
+    engine = create_engine("sqlite://")
+    with engine.connect() as connection:
+        connection.connection.cursor().executescript(ddl)
+
+    gen = SQLAlchemyGenerator(str(schema_file))
+    mod = gen.compile_sqla(template=TemplateEnum.DECLARATIVE_2X)
+    session = sessionmaker(bind=engine)()
+
+    term = mod.Term(uri="GO:0001234")
+    event = mod.Event(id=1, term=term)
+    session.add(term)
+    session.add(event)
+    session.commit()
+
+    fetched = session.query(mod.Event).where(mod.Event.id == 1).one()
+    assert fetched.term_uri == "GO:0001234"
+    assert fetched.term.uri == "GO:0001234"
+
+    session.close()
+    engine.dispose()
 
 
 GOLDEN_FILE = Path(__file__).parent / "golden" / "personinfo_sqla_2x.py"

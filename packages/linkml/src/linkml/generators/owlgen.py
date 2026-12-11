@@ -3,11 +3,11 @@
 import logging
 import os
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterable, Sequence
 from copy import copy
 from dataclasses import dataclass, field
 from enum import Enum, unique
-from typing import Any
+from typing import Any, ClassVar, TypeAlias, TypeVar
 
 import click
 import rdflib
@@ -19,8 +19,10 @@ from rdflib.plugin import plugins as rdflib_plugins
 
 from linkml import METAMODEL_NAMESPACE_NAME
 from linkml._version import __version__
-from linkml.utils.deprecation import deprecation_warning
+from linkml.generators.common.annotations import declared_annotation
+from linkml.utils.deprecation import XSD_ANYURI_AS_IRI_OPTION, deprecation_warning
 from linkml.utils.generator import Generator, shared_arguments
+from linkml.utils.language_tags import LanguageTagResolver
 from linkml_runtime import SchemaView
 from linkml_runtime.linkml_model.meta import (
     AnonymousClassExpression,
@@ -41,10 +43,15 @@ from linkml_runtime.linkml_model.meta import (
 )
 from linkml_runtime.utils.formatutils import camelcase, underscore
 from linkml_runtime.utils.introspection import package_schemaview
+from linkml_runtime.utils.rdf_canonicalize import canonicalize_rdf_graph
+from linkml_runtime.utils.rdf_terms import link_iri, type_term, value_term
 
 logger = logging.getLogger(__name__)
 
-OWL_TYPE = URIRef  ## RDFS.Literal or OWL.Thing
+OWL_TYPE: TypeAlias = URIRef  ## RDFS.Literal or OWL.Thing
+OWL_EXPRESSION: TypeAlias = BNode | URIRef
+OWL_VALUE: TypeAlias = OWL_EXPRESSION | Literal
+_T = TypeVar("_T")
 
 SWRL = rdflib.Namespace("http://www.w3.org/2003/11/swrl#")
 SWRLB = rdflib.Namespace("http://www.w3.org/2003/11/swrlb#")
@@ -66,7 +73,7 @@ class MetadataProfile(Enum):
     ols = "ols"
 
     @staticmethod
-    def list():
+    def list() -> list[str]:
         return list(map(lambda c: c.value, MetadataProfile))
 
 
@@ -83,8 +90,8 @@ class OWLProfile(Enum):
     """May include punning (metaclasses)."""
 
     @staticmethod
-    def list():
-        return list(map(lambda c: c.value, MetadataProfile))
+    def list() -> list[str]:
+        return list(map(lambda c: c.value, OWLProfile))
 
 
 @dataclass
@@ -112,11 +119,14 @@ class OwlSchemaGenerator(Generator):
     file_extension = "owl"
     uses_schemaloader = False
 
-    ontology_uri_suffix: str = None
+    ontology_uri_suffix: str | None = None
     """Suffix to add to the schema name to create the ontology URI, e.g. .owl.ttl"""
 
     # ObjectVars
-    metadata_profile: MetadataProfile = None
+    diff_stable: bool = False
+    """Reduce blank-node label churn. See :ref:`rdf-in-version-control`."""
+
+    metadata_profile: MetadataProfile | None = None
     """Deprecated - use metadata_profiles."""
 
     metadata_profiles: list[MetadataProfile] = field(default_factory=lambda: [])
@@ -129,8 +139,12 @@ class OwlSchemaGenerator(Generator):
     add_root_classes: bool = False
 
     add_ols_annotations: bool = True
-    graph: Graph | None = None
-    """Mutable graph that is being built up during OWL generation."""
+
+    graph: Graph = field(default_factory=Graph)
+    """Mutable graph that is being built up during OWL generation.
+
+    The graph is reinitialized in ``as_graph`` for each generation run.
+    """
 
     top_value_uri: URIRef | None = None
     """If metaclasses=True, then this property is used to connect object shadows to literals"""
@@ -148,15 +162,15 @@ class OwlSchemaGenerator(Generator):
     use_native_uris: bool = True
     """If True, use the definition_uris, otherwise use class_uris."""
 
-    mixins_as_expressions: bool = None
+    mixins_as_expressions: bool | None = None
     """EXPERIMENTAL: If True, use OWL existential restrictions to represent mixins"""
 
     default_permissible_value_type: str | URIRef = field(default_factory=lambda: OWL.Class)
 
-    slot_is_literal_map: Mapping[str, set[bool]] = field(default_factory=lambda: defaultdict(set))
+    slot_is_literal_map: defaultdict[str, set[bool]] = field(default_factory=lambda: defaultdict(set))
     """DEPRECATED: use node_owltypes"""
 
-    node_owltypes: Mapping[BNode | URIRef, set[OWL_TYPE]] = field(default_factory=lambda: defaultdict(set))
+    node_owltypes: defaultdict[OWL_EXPRESSION, set[OWL_TYPE]] = field(default_factory=lambda: defaultdict(set))
     """rdfs:Datatype, owl:Thing"""
 
     simplify: bool = True
@@ -201,7 +215,149 @@ class OwlSchemaGenerator(Generator):
     one direct ``is_a`` child, the generator adds
     ``AbstractClass rdfs:subClassOf (Child1 or Child2 or …)``, expressing the open-world covering
     constraint that every instance of the abstract class must also be an instance of one of its
-    direct subclasses."""
+    direct subclasses.
+
+    .. note:: An info message is emitted when an abstract class has no children (no axiom generated).
+       A warning is emitted when there is only one child (covering axiom degenerates to equivalence
+       Parent ≡ Child).  Use this flag to suppress covering axioms entirely if equivalence is undesired."""
+
+    @staticmethod
+    def _present(values: Iterable[_T | None]) -> list[_T]:
+        """Return only the non-null values from *values* while preserving order."""
+
+        return [value for value in values if value is not None]
+
+    xsd_anyuri_as_iri: bool | None = None
+    """Deprecated and without effect: slots whose values are IRIs or blank nodes
+    (:func:`~linkml_runtime.utils.rdf_terms.type_term`) are always object properties."""
+
+    default_language: str | None = None
+    """Default BCP 47 language tag for human-readable string literals.
+
+    When set, ``rdfs:label``, ``rdfs:comment``, ``skos:definition``,
+    ``dcterms:title``, and other annotation literals are emitted with the
+    specified language tag (e.g. ``"Person"@en``).  An element-level
+    ``in_language`` value overrides this default for that element.
+
+    Technical literals (URIs, numeric constraints, XSD facets) are never
+    language-tagged.  Conforms to :rfc:`5646` (BCP 47).
+    """
+
+    # Metaslot ranges that represent human-readable text (eligible for language tags).
+    # Everything else (uri, uriorcurie, datetime, boolean, integer, classes, enums, …)
+    # is technical and must never be language-tagged.
+    _LANGUAGE_TAGGABLE_RANGES: ClassVar[frozenset[str]] = frozenset({"string", "ncname"})
+
+    # The built-in annotation properties of OWL 2 (Structural Specification §5.5, Table 5).
+    _BUILTIN_ANNOTATION_PROPERTIES: ClassVar[frozenset[URIRef]] = frozenset(
+        {
+            RDFS.label,
+            RDFS.comment,
+            RDFS.seeAlso,
+            RDFS.isDefinedBy,
+            OWL.deprecated,
+            OWL.versionInfo,
+            OWL.priorVersion,
+            OWL.backwardCompatibleWith,
+            OWL.incompatibleWith,
+        }
+    )
+    # The namespaces of the OWL 2 reserved vocabulary (Structural Specification §2.4, Table 2).
+    _RESERVED_NAMESPACES: ClassVar[tuple[str, ...]] = (str(RDF), str(RDFS), str(XSD), str(OWL))
+    # The declarations of a property's role (§5.3 to §5.5).
+    _PROPERTY_DECLARATIONS: ClassVar[frozenset[URIRef]] = frozenset(
+        {OWL.ObjectProperty, OWL.DatatypeProperty, OWL.AnnotationProperty}
+    )
+
+    def _declare_annotation_properties(self) -> None:
+        """Declare every predicate of the ontology that has no role as an annotation property.
+
+        OWL 2 DL requires each IRI used as a property to be declared (Structural
+        Specification §5.8.1). The generator declares the object and data
+        properties of the slots it emits; every other predicate it writes outside
+        the reserved vocabulary (§2.4) is an annotation: the metadata of elements
+        (``skos:definition``, ``skos:inScheme``, ``dcterms:title``, ...), the
+        mappings, and annotations. A predicate that a restriction uses
+        (``owl:onProperty``) is a logical property and is left alone.
+        """
+        graph = self.graph
+        declared = {s for s, role in graph.subject_objects(RDF.type) if role in self._PROPERTY_DECLARATIONS}
+        restricted = set(graph.objects(None, OWL.onProperty))
+        for predicate in set(graph.predicates()):
+            if str(predicate).startswith(self._RESERVED_NAMESPACES) or predicate in declared | restricted:
+                continue
+            graph.add((predicate, RDF.type, OWL.AnnotationProperty))
+
+    # The property roles a slot can declare with ``implements`` (OWL 2 §5.3 to §5.5).
+    _PROPERTY_ROLES: ClassVar[frozenset[URIRef]] = frozenset(
+        {OWL.AnnotationProperty, OWL.ObjectProperty, OWL.DatatypeProperty}
+    )
+
+    def _declared_property_role(self, slot: SlotDefinition) -> URIRef | None:
+        """Return the OWL property role that *slot* declares with ``implements``, if any.
+
+        :raises ValueError: if the slot declares more than one role; an IRI is an
+            annotation, an object or a data property (OWL 2 §5.8.1)
+        """
+        roles: set[URIRef] = set()
+        for value in slot.implements:
+            uri = self.schemaview.expand_curie(value)
+            if uri.startswith("owl:"):
+                uri = str(OWL) + uri[len("owl:") :]
+            if URIRef(uri) in self._PROPERTY_ROLES:
+                roles.add(URIRef(uri))
+        if len(roles) > 1:
+            raise ValueError(f"Slot {slot.name!r} implements more than one OWL property role: {sorted(roles)}")
+        return next(iter(roles), None)
+
+    def is_annotation_property(self, slot: SlotDefinition) -> bool:
+        """Whether *slot* is an OWL annotation property.
+
+        It is one when it implements ``owl:AnnotationProperty`` or when its property
+        IRI is a built-in annotation property (OWL 2 §5.5), as for a slot mapped to
+        ``rdfs:label`` and emitted with that IRI.
+        """
+        return (
+            self._declared_property_role(slot) == OWL.AnnotationProperty
+            or self._prop_uri(slot) in self._BUILTIN_ANNOTATION_PROPERTIES
+        )
+
+    def _resolved_slot(
+        self, slot: SlotDefinition, cls: "ClassDefinition | AnonymousClassExpression | None"
+    ) -> SlotDefinition:
+        """Return *slot* with its global definition and, within a class, the class's usage applied."""
+        sv = self.schemaview
+        if isinstance(cls, ClassDefinition) and slot.name in sv.class_slots(cls.name):
+            return sv.induced_slot(slot.name, cls.name)
+        return sv.get_slot(slot.name, attributes=True) or slot
+
+    def __post_init__(self) -> None:
+        # Resolver must be assigned before ``super().__post_init__()`` so that
+        # any hook the parent invokes during initialisation can safely call
+        # ``_resolve_language``. The resolver also validates the default tag
+        # once here; per-element tags are validated lazily, with at most one
+        # warning per distinct malformed tag.
+        self._language_resolver = LanguageTagResolver(self.default_language)
+        if self.xsd_anyuri_as_iri is not None:
+            deprecation_warning(XSD_ANYURI_AS_IRI_OPTION, stack_level=4)
+        super().__post_init__()
+
+    def _resolve_language(self, element: "Definition | PermissibleValue | None" = None) -> str | None:
+        """Return the BCP 47 language tag for *element*, or ``None``.
+
+        Delegates to :class:`linkml.utils.language_tags.LanguageTagResolver`.
+        Resolution order is element-level ``in_language`` first, then the
+        generator-level default.
+        """
+        return self._language_resolver.resolve(element)
+
+    def _literal(self, value: str, element: "Definition | PermissibleValue | None" = None) -> Literal:
+        """Create a language-tagged ``Literal`` for a human-readable string.
+
+        If no language tag is resolved, falls back to a plain literal.
+        """
+        lang = self._resolve_language(element)
+        return Literal(value, lang=lang) if lang else Literal(value)
 
     def as_graph(self) -> Graph:
         """
@@ -220,6 +376,8 @@ class OwlSchemaGenerator(Generator):
             self.consolidate_cardinality_axioms = False
 
         sv = self.schemaview
+        sv.imports_closure()  # populate schema_map with all imported sub-schemas
+        sv.namespaces.cache_clear()  # ensure namespace cache is rebuilt with the full schema_map
         schema = sv.schema
         owl_id = schema.id
         if self.ontology_uri_suffix:
@@ -243,7 +401,9 @@ class OwlSchemaGenerator(Generator):
         for slot in sv.all_slots(imports=mergeimports, attributes=False).values():
             self.add_slot(slot, attribute=False)
         for typ in sv.all_types(imports=mergeimports).values():
-            self.add_type(typ)
+            # Type constraints are inherited, so emit the effective type rather
+            # than the asserted definition from the schema.
+            self.add_type(sv.induced_type(typ.name))
         for enm in sv.all_enums(imports=mergeimports).values():
             self.add_enum(enm)
         for cls in sv.all_classes(imports=mergeimports).values():
@@ -257,9 +417,10 @@ class OwlSchemaGenerator(Generator):
 
         # Add metadata as annotation properties
         self.add_metadata(schema, base)
+        self._declare_annotation_properties()
         return graph
 
-    def serialize(self, **kwargs) -> str:
+    def serialize(self, **kwargs: Any) -> str:
         """
         Serialize the OWL triple graph to a standard RDF serialization format.
 
@@ -267,14 +428,16 @@ class OwlSchemaGenerator(Generator):
         :return:
         """
         self.as_graph()
-        data = self.graph.serialize(format="turtle" if self.format in ["owl", "ttl"] else self.format)
-        return data
+        fmt = "turtle" if self.format in ["owl", "ttl"] else self.format
+        return canonicalize_rdf_graph(self.graph, output_format=fmt, diff_stable=self.diff_stable)
 
     def add_metadata(self, e: Definition | PermissibleValue, uri: URIRef) -> None:
         """
         Add annotation properties.
 
         Set the profile attribute to the appropriate OWL profile.
+        Human-readable string literals are language-tagged when
+        ``default_language`` is set or the element has ``in_language``.
 
         :param e: schema element
         :param uri: URI representation of schema element
@@ -284,6 +447,7 @@ class OwlSchemaGenerator(Generator):
         msv = self.metamodel_schemaview
         this_sv = self.schemaview
         sn_mappings = msv.slot_name_mappings()
+        lang = self._resolve_language(e)
 
         # iterate through all the assigned metamodel slots
         for metaslot_name, metaslot_value in vars(e).items():
@@ -304,12 +468,7 @@ class OwlSchemaGenerator(Generator):
                 metaslot_value = [metaslot_value]
             for v in metaslot_value:
                 if metaslot_range in msv.all_types():
-                    if metaslot_range == "uri":
-                        obj = URIRef(v)
-                    elif metaslot_range == "uriorcurie":
-                        obj = URIRef(this_sv.expand_curie(v))
-                    else:
-                        obj = Literal(v)
+                    obj = self._metaslot_term(metaslot_range, v, lang, f"{metaslot_name} of {uri}")
                 elif metaslot_range in msv.all_subsets():
                     obj = Literal(v)  # TODO
                 elif metaslot_range in msv.all_classes():
@@ -319,11 +478,29 @@ class OwlSchemaGenerator(Generator):
                     # else:
                     #    logger.debug(f"Skipping {uri} {metaslot_uri} => {v}")
                 else:
+                    # Catch-all for ranges that are not types, subsets, or
+                    # classes -- in practice these are enum-ranged metaslots
+                    # such as ``pv_formula`` (range ``pv_formula_options``) on
+                    # a PermissibleValue or ``obligation_level`` (range
+                    # ``obligation_level_enum``) on a SlotDefinition. Their
+                    # values are permissible-value identifiers, i.e. constraint
+                    # data, not labels: tagging them would shift the datatype
+                    # from ``xsd:string`` to ``rdf:langString`` and break
+                    # downstream string equality / SHACL ``sh:in`` matching.
                     obj = Literal(v)
                 self.graph.add((uri, metaslot_uri, obj))
 
         for k, v in e.annotations.items():
             if isinstance(v, dict) or isinstance(v, list):
+                continue
+            declared = declared_annotation(this_sv, e, k, v.value, lang)
+            if declared is not None:
+                if (
+                    self.is_annotation_property(declared.slot)
+                    and declared.predicate not in self._BUILTIN_ANNOTATION_PROPERTIES
+                ):
+                    self.graph.add((declared.predicate, RDF.type, OWL.AnnotationProperty))
+                self.graph.add((uri, declared.predicate, declared.value))
                 continue
             if ":" not in k:
                 default_prefix = this_sv.schema.default_prefix
@@ -336,7 +513,37 @@ class OwlSchemaGenerator(Generator):
                 if k_uri == k:
                     k_uri = None
             if k_uri:
-                self.graph.add((uri, URIRef(k_uri), Literal(v.value)))
+                if isinstance(v.value, str):
+                    obj = self._literal(v.value, e)
+                else:
+                    obj = Literal(v.value)
+                self.graph.add((uri, URIRef(k_uri), obj))
+
+    def _metaslot_term(
+        self, range_name: str, value: Any, language: str | None, origin: str
+    ) -> URIRef | BNode | Literal:
+        """Return the RDF term of a native metadata value according to the metamodel slot's range.
+
+        The term kind follows :func:`~linkml_runtime.utils.rdf_terms.value_term`, so
+        ``see_also`` and ``source`` values are IRIs and ``license`` values are
+        strings. A link's CURIE is expanded with the schema's prefixes, then with the
+        metamodel's. Human-readable text carries the resolved language. A link value
+        that is neither an IRI nor a CURIE, such as a bare element name in
+        ``see_also``, cannot be resolved; it is written as a plain literal, with a
+        warning, since a relative IRI would make the whole graph non-standard RDF
+        and OWL 2 admits a literal as an annotation value (Structural Specification
+        §10.1).
+        """
+        msv = self.metamodel_schemaview
+        if range_name in self._LANGUAGE_TAGGABLE_RANGES and language:
+            return Literal(value, lang=language)
+        if not type_term(msv, range_name).kind.is_node:
+            return value_term(msv, range_name, value)
+        link = self.schemaview.expand_curie(str(value))
+        if link_iri(msv, link) is None and not link.startswith("_:"):
+            logger.warning(f"{origin}: {value!r} is neither an IRI nor a CURIE; written as a literal")
+            return Literal(str(value))
+        return value_term(msv, range_name, link)
 
     def add_class(self, cls: ClassDefinition) -> None:
         """
@@ -384,8 +591,14 @@ class OwlSchemaGenerator(Generator):
             # If user selects add_root_classes, then all classes will be subclasses of LinkML:ClassDefinition
             if cls.mixin and self.mixins_as_expressions:
                 self.graph.add((cls_uri, RDFS.subClassOf, self._mixin_grouping_class_uri()))
+                self._declare_grouping_class(
+                    self._mixin_grouping_class_uri(),
+                    label="mixin",
+                    description="Grouping class for LinkML mixins referenced via add_root_classes.",
+                )
             else:
                 self.graph.add((cls_uri, RDFS.subClassOf, URIRef(ClassDefinition.class_class_uri)))
+                self._declare_grouping_class(URIRef(ClassDefinition.class_class_uri), ClassDefinition.class_name)
         if self.has_profile(MetadataProfile.ols):
             # Add annotations for browser hints. See https://www.ebi.ac.uk/ols/docs/installation-guide
             if cls.is_a is None:
@@ -413,18 +626,25 @@ class OwlSchemaGenerator(Generator):
         # then create an axiom: (t some C) subClassOf C.
         type_designator = sv.get_type_designator_slot(cls.name)
         if type_designator:
+            if self.is_annotation_property(self._resolved_slot(type_designator, cls)):
+                raise ValueError(
+                    f"Annotation property {type_designator.name!r} cannot be the type designator of {cls.name!r}"
+                )
             td_prop = self._prop_uri(type_designator.name)
             restr = self._some_values_from(td_prop, subject_expr)
             self.graph.add((restr, RDFS.subClassOf, subject_expr))
         # unique key constraints are mapped to OWL hasKey
         if cls.unique_keys:
             for uk in cls.unique_keys.values():
+                for slot_name in uk.unique_key_slots:
+                    if self.is_annotation_property(sv.induced_slot(slot_name, cls.name)):
+                        raise ValueError(f"Annotation property {slot_name!r} cannot be in a unique key of {cls.name!r}")
                 uk_props = [self._prop_uri(slot) for slot in uk.unique_key_slots]
                 uk_props_listnode = BNode()
                 Collection(self.graph, uk_props_listnode, uk_props)
                 self.graph.add((subject_expr, OWL.hasKey, uk_props_listnode))
 
-        def condition_to_bnode(expr: AnonymousClassExpression) -> BNode | None:
+        def condition_to_bnode(expr: AnonymousClassExpression) -> OWL_EXPRESSION | None:
             # inner function: translate a LinkML class expression to an OWL class expression.
             ixn_listnode = self.transform_class_expression(expr, quantifier_predicate=OWL.someValuesFrom)
             if not ixn_listnode:
@@ -446,6 +666,8 @@ class OwlSchemaGenerator(Generator):
         # classification rules yield OWL GCI subClassOf axioms
         for expr in cls.classification_rules:
             ixn_listnode = condition_to_bnode(expr)
+            if not ixn_listnode:
+                continue
             self.graph.add((ixn_listnode, RDFS.subClassOf, subject_expr))
         # Other axioms, including those from anonymous expressions
         superclass_expr = self.transform_class_expression(cls)
@@ -471,6 +693,26 @@ class OwlSchemaGenerator(Generator):
         # must be an instance of at least one of its direct subclasses.
         if cls.abstract and not self.skip_abstract_class_as_unionof_subclasses:
             children = sorted(sv.class_children(cls.name, imports=self.mergeimports, mixins=False, is_a=True))
+            if not children:
+                logger.info(
+                    "Abstract class '%s' has no children. No covering axiom will be generated.",
+                    cls.name,
+                )
+            elif len(children) == 1:
+                # Warn: with one child C, the covering axiom degenerates to
+                # Parent ⊑ C which, combined with C ⊑ Parent (from is_a),
+                # creates Parent ≡ C (equivalence).  This is semantically
+                # correct per OWL 2 but may be surprising for extensible
+                # ontologies where more children are added later.
+                logger.warning(
+                    "Abstract class '%s' has only 1 direct child ('%s'). "
+                    "The covering axiom makes them equivalent (%s ≡ %s). "
+                    "Use --skip-abstract-class-as-unionof-subclasses to suppress.",
+                    cls.name,
+                    children[0],
+                    cls.name,
+                    children[0],
+                )
             if children:
                 child_uris = [self._class_uri(child) for child in children]
                 union_node = self._union_of(child_uris)
@@ -485,9 +727,7 @@ class OwlSchemaGenerator(Generator):
         """
         sv = self.schemaview
         if isinstance(cls, ClassDefinition):
-            own_slots = (
-                list(cls.slot_usage.values()) + list(cls.attributes.values()) + list(cls.slot_conditions.values())
-            )
+            own_slots = list(cls.slot_usage.values()) + list(cls.attributes.values())
             for slot_name in cls.slots:
                 # if slot_name not in cls.slot_usage:
                 slot = sv.get_slot(slot_name)
@@ -499,7 +739,7 @@ class OwlSchemaGenerator(Generator):
             own_slots = []
         own_slots.extend(cls.slot_conditions.values())
         # merge slots with the same name
-        slot_map = {}
+        slot_map: dict[str, dict[str, Any]] = {}
         for slot in own_slots:
             if slot.name in slot_map:
                 for k, v in slot.__dict__.items():
@@ -515,9 +755,9 @@ class OwlSchemaGenerator(Generator):
 
     def transform_class_expression(
         self,
-        cls: ClassDefinition | AnonymousClassExpression,
+        cls: ClassDefinition | AnonymousClassExpression | None,
         quantifier_predicate: URIRef = OWL.allValuesFrom,
-    ) -> BNode:
+    ) -> OWL_EXPRESSION | None:
         """
         Transform a LinkML class expression into an OWL expression.
 
@@ -534,30 +774,49 @@ class OwlSchemaGenerator(Generator):
         graph = self.graph
         sv = self.schemaview
         own_slots = self.get_own_slots(cls)
-        owl_exprs = []
+        owl_exprs: list[OWL_EXPRESSION] = []
         if cls.any_of:
-            owl_exprs.append(self._union_of([self.transform_class_expression(x) for x in cls.any_of]))
+            any_of_expr = self._union_of([self.transform_class_expression(x) for x in cls.any_of])
+            if any_of_expr:
+                owl_exprs.append(any_of_expr)
         if cls.exactly_one_of:
-            sub_exprs = [self.transform_class_expression(x) for x in cls.exactly_one_of]
+            sub_exprs: list[OWL_EXPRESSION] = self._present(
+                self.transform_class_expression(x) for x in cls.exactly_one_of
+            )
             if isinstance(cls, ClassDefinition):
                 cls_uri = self._class_uri(cls.name)
                 listnode = BNode()
                 Collection(graph, listnode, sub_exprs)
                 graph.add((cls_uri, OWL.disjointUnionOf, listnode))
             else:
-                sub_sub_exprs = []
+                sub_sub_exprs: list[OWL_EXPRESSION] = []
                 for i, x in enumerate(cls.exactly_one_of):
+                    operand_expr = self.transform_class_expression(x)
+                    if not operand_expr:
+                        continue
                     rest = cls.exactly_one_of[0:i] + cls.exactly_one_of[i + 1 :]
                     neg_expr = self._complement_of_union_of([self.transform_class_expression(nx) for nx in rest])
-                    pos_expr = self._intersection_of([self.transform_class_expression(x), neg_expr])
-                    sub_sub_exprs.append(pos_expr)
-                owl_exprs.append(self._union_of(sub_sub_exprs))
+                    pos_expr = self._intersection_of([operand_expr, neg_expr])
+                    if pos_expr:
+                        sub_sub_exprs.append(pos_expr)
+                union_expr = self._union_of(sub_sub_exprs)
+                if union_expr:
+                    owl_exprs.append(union_expr)
                 # owl_exprs.extend(sub_exprs)
         if cls.all_of:
-            owl_exprs.append(self._intersection_of([self.transform_class_expression(x) for x in cls.all_of]))
+            all_of_expr = self._intersection_of([self.transform_class_expression(x) for x in cls.all_of])
+            if all_of_expr:
+                owl_exprs.append(all_of_expr)
         if cls.none_of:
-            owl_exprs.append(self._complement_of_union_of([self.transform_class_expression(x) for x in cls.none_of]))
+            none_of_expr = self._complement_of_union_of([self.transform_class_expression(x) for x in cls.none_of])
+            if none_of_expr:
+                owl_exprs.append(none_of_expr)
         for slot in own_slots:
+            if self.is_annotation_property(self._resolved_slot(slot, cls)):
+                if isinstance(cls, AnonymousClassExpression):
+                    raise ValueError(f"Annotation property {slot.name!r} cannot be a condition of a class expression")
+                # An annotation property has no logical meaning (OWL 2 §10.1), so no restriction.
+                continue
             if slot.name:
                 owltypes = self.slot_node_owltypes(sv.get_slot(slot.name), owning_class=cls)
             else:
@@ -602,7 +861,9 @@ class OwlSchemaGenerator(Generator):
                 min_card = slot.minimum_cardinality
             elif top_slot.minimum_cardinality is not None:
                 min_card = top_slot.minimum_cardinality
-            elif slot.required or top_slot.required:
+            elif (
+                slot.required or top_slot.required or slot.identifier or slot.key or top_slot.identifier or top_slot.key
+            ):
                 min_card = 1
             else:
                 min_card = 0
@@ -649,18 +910,19 @@ class OwlSchemaGenerator(Generator):
         self,
         slot: SlotDefinition | AnonymousSlotExpression,
         owning_class: ClassDefinition | AnonymousClassExpression | None = None,
-    ) -> set[URIRef]:
+    ) -> set[OWL_TYPE]:
         """
         Determine the OWL types of a named slot or slot expression
 
-        The OWL type is either OWL.Thing or RDFS.Datatype
+        The OWL type is either OWL.Thing or RDFS.Datatype. A type range gives OWL.Thing
+        when its values are IRIs or blank nodes (:meth:`_type_values_are_nodes`).
 
         :param slot:
         :param owning_class:
         :return:
         """
         sv = self.schemaview
-        node_types = set()
+        node_types: set[OWL_TYPE] = set()
         if isinstance(slot, SlotDefinition):
             slot_range = slot.range
             if isinstance(owning_class, ClassDefinition):
@@ -670,10 +932,12 @@ class OwlSchemaGenerator(Generator):
                 if not (range_class and range_class.class_uri == "linkml:Any"):
                     node_types.add(OWL.Thing)
             if slot.range in sv.all_types():
-                node_types.add(RDFS.Datatype)
+                node_types.add(OWL.Thing if self._type_values_are_nodes(slot.range) else RDFS.Datatype)
         for k in ["any_of", "all_of", "exactly_one_of", "none_of"]:
-            subslot = getattr(slot, k, None)
-            if subslot:
+            subslots = getattr(slot, k, None)
+            if not subslots:
+                continue
+            for subslot in subslots:
                 node_types.update(self.slot_node_owltypes(subslot, owning_class=owning_class))
         return node_types
 
@@ -681,9 +945,9 @@ class OwlSchemaGenerator(Generator):
         self,
         cls: ClassDefinition | AnonymousClassExpression | None,
         slot: SlotDefinition | AnonymousSlotExpression,
-        main_slot: SlotDefinition = None,
-        owl_types: set[OWL_TYPE] = None,
-    ) -> BNode | URIRef | None:
+        main_slot: SlotDefinition | None = None,
+        owl_types: set[OWL_TYPE] | None = None,
+    ) -> OWL_EXPRESSION | None:
         """
         Take a ClassExpression and SlotExpression combination and transform to a node.
 
@@ -699,26 +963,29 @@ class OwlSchemaGenerator(Generator):
                 raise ValueError(f"Must pass main slot for {slot}")
             main_slot = slot
 
-        owl_exprs = []
+        owl_exprs: list[OWL_EXPRESSION] = []
 
         if slot.range_expression:
             if isinstance(slot.range_expression, AnonymousClassExpression):
-                owl_exprs.append(self.transform_class_expression(slot.range_expression))
+                range_expr = self.transform_class_expression(slot.range_expression)
+                if range_expr:
+                    owl_exprs.append(range_expr)
 
         if slot.all_members:
-            owl_exprs.append(self.transform_class_slot_expression(cls, slot.all_members, main_slot, owl_types))
+            all_members_expr = self.transform_class_slot_expression(cls, slot.all_members, main_slot, owl_types)
+            if all_members_expr:
+                owl_exprs.append(all_members_expr)
 
-        def _get_slot_nodes(slot_definition) -> list[BNode | URIRef] | None:
-            if not slot_definition:
+        def _get_slot_nodes(
+            slot_definitions: Sequence[SlotDefinition | AnonymousSlotExpression] | None,
+        ) -> list[OWL_EXPRESSION] | None:
+            if not slot_definitions:
                 return None
-            rdflib_nodes = [
-                rdflib_node
-                for slot_expression in slot.any_of
-                if (rdflib_node := self.transform_class_slot_expression(cls, slot_expression, main_slot, owl_types))
-            ]
-            if rdflib_nodes:
-                return rdflib_nodes
-            return None
+            rdflib_nodes: list[OWL_EXPRESSION] = self._present(
+                self.transform_class_slot_expression(cls, slot_expression, main_slot, owl_types)
+                for slot_expression in slot_definitions
+            )
+            return rdflib_nodes or None
 
         if any_of_rdflib_nodes := _get_slot_nodes(slot.any_of):
             owl_exprs.append(self._union_of(any_of_rdflib_nodes))
@@ -726,44 +993,49 @@ class OwlSchemaGenerator(Generator):
             owl_exprs.append(self._intersection_of(all_of_rdflib_nodes))
         if none_of_rdflib_nodes := _get_slot_nodes(slot.none_of):
             owl_exprs.append(self._complement_of_union_of(none_of_rdflib_nodes))
-
         if slot.exactly_one_of:
-            disj_exprs = []
+            disj_exprs: list[OWL_EXPRESSION] = []
             for i, operand in enumerate(slot.exactly_one_of):
+                operand_expr = self.transform_class_slot_expression(cls, operand, main_slot, owl_types)
+                if not operand_expr:
+                    continue
                 rest = slot.exactly_one_of[0:i] + slot.exactly_one_of[i + 1 :]
                 neg_expr = self._complement_of_union_of(
                     [self.transform_class_slot_expression(cls, x, main_slot, owl_types) for x in rest],
                     owl_types=owl_types,
                 )
                 pos_expr = self._intersection_of(
-                    [self.transform_class_slot_expression(cls, operand, main_slot, owl_types), neg_expr],
+                    [operand_expr, neg_expr],
                     owl_types=owl_types,
                 )
-                disj_exprs.append(pos_expr)
-            owl_exprs.append(self._union_of(disj_exprs, owl_types=owl_types))
-        range = slot.range
+                if pos_expr:
+                    disj_exprs.append(pos_expr)
+            exactly_one_expr = self._union_of(disj_exprs, owl_types=owl_types)
+            if exactly_one_expr:
+                owl_exprs.append(exactly_one_expr)
+        slot_range = slot.range
         # if not range and not owl_exprs:
         #    range = sv.schema.default_range
-        this_owl_types = set()
-        if range:
-            if range in sv.all_types(imports=True):
-                self.slot_is_literal_map[main_slot.name].add(True)
-                this_owl_types.add(RDFS.Literal)
-                typ = sv.get_type(range)
-                if self.type_objects:
-                    # TODO
-                    owl_exprs.append(self._type_uri(typ.name))
+        this_owl_types: set[OWL_TYPE] = set()
+        if slot_range:
+            if slot_range in sv.all_types(imports=True):
+                if self._type_values_are_nodes(slot_range):
+                    self.slot_is_literal_map[main_slot.name].add(False)
+                    this_owl_types.add(OWL.Thing)
                 else:
+                    self.slot_is_literal_map[main_slot.name].add(True)
+                    this_owl_types.add(RDFS.Literal)
+                    typ = sv.get_type(slot_range)
                     owl_exprs.append(self._type_uri(typ.name))
-            elif range in sv.all_enums(imports=True):
+            elif slot_range in sv.all_enums(imports=True):
                 # TODO: enums fill this in
-                owl_exprs.append(self._enum_uri(EnumDefinitionName(range)))
-            elif range in sv.all_classes(imports=True):
+                owl_exprs.append(self._enum_uri(EnumDefinitionName(slot_range)))
+            elif slot_range in sv.all_classes(imports=True):
                 this_owl_types.add(OWL.Thing)
                 self.slot_is_literal_map[main_slot.name].add(False)
-                owl_exprs.append(self._class_uri(ClassDefinitionName(range)))
+                owl_exprs.append(self._class_uri(ClassDefinitionName(slot_range)))
             else:
-                raise ValueError(f"Unknown range {range}")
+                raise ValueError(f"Unknown range {slot_range}")
         is_literal = None
         if owl_types:
             is_literal = RDFS.Datatype in owl_types
@@ -771,21 +1043,22 @@ class OwlSchemaGenerator(Generator):
         this_owl_types.update(constraints_owltypes)
         owl_exprs.extend(constraints_exprs)
         this_expr = self._intersection_of(owl_exprs, owl_types=this_owl_types)
-        self.node_owltypes[this_expr].update(self._get_owltypes(this_owl_types, owl_exprs))
+        if this_expr:
+            self.node_owltypes[this_expr].update(self._get_owltypes(this_owl_types, owl_exprs))
         return this_expr
 
     def add_constraints(
         self,
         element: SlotDefinition | AnonymousSlotExpression | TypeDefinition | AnonymousTypeExpression,
         is_literal: bool | None = None,
-    ) -> tuple[list[BNode], set[OWL_TYPE]]:
-        owl_types = set()
-        owl_exprs = []
+    ) -> tuple[list[OWL_EXPRESSION], set[OWL_TYPE]]:
+        owl_types: set[OWL_TYPE] = set()
+        owl_exprs: list[OWL_EXPRESSION] = []
         graph = self.graph
         constraints = {
             XSD.minInclusive: element.minimum_value,
             XSD.maxInclusive: element.maximum_value,
-            XSD.pattern: element.pattern,  # TODO: map between ECMAScript and XSD regular expressions
+            XSD.pattern: self._structured_pattern_as_xsd(element),
         }
         if element.equals_number is not None:
             constraints[XSD.minInclusive] = element.equals_number
@@ -793,7 +1066,16 @@ class OwlSchemaGenerator(Generator):
         if element.equals_string is not None:
             equals_string = element.equals_string
             if is_literal is None:
-                logger.warning(f"ignoring equals_string={equals_string} as unable to tell if literal")
+                # Enum-ranged slots sit between literals and URIs in OWL.
+                # Build a proper "owl:oneOf" datatype so that rules like
+                # `none_of: [{equals_string: "X"}]` produce a valid
+                # owl:datatypeComplementOf instead of being silently dropped.
+                one_of_expr = self._boolean_expression(
+                    [Literal(equals_string)], OWL.oneOf, node=BNode(), owl_types={RDFS.Literal}
+                )
+                if one_of_expr:
+                    owl_exprs.append(one_of_expr)
+                    owl_types.add(RDFS.Literal)
             elif is_literal:
                 constraints[XSD.pattern] = equals_string
             else:
@@ -802,9 +1084,10 @@ class OwlSchemaGenerator(Generator):
         if element.equals_string_in:
             equals_string_in = element.equals_string_in
             literals = [Literal(s) for s in equals_string_in]
-            one_of_expr = self._boolean_expression(literals, OWL.oneOf, owl_types={RDFS.Literal})
-            owl_exprs.append(one_of_expr)
-            owl_types.add(RDFS.Literal)
+            one_of_expr = self._boolean_expression(literals, OWL.oneOf, node=BNode(), owl_types={RDFS.Literal})
+            if one_of_expr:
+                owl_exprs.append(one_of_expr)
+                owl_types.add(RDFS.Literal)
         for constraint_prop, constraint_val in constraints.items():
             if is_literal is not None and not is_literal:
                 # In LinkML, it is permissible to have a literal constraints on slots that refer to
@@ -832,7 +1115,30 @@ class OwlSchemaGenerator(Generator):
                 owl_exprs.append(dr)
         return owl_exprs, owl_types
 
-    def add_slot(self, slot: SlotDefinition, attribute=False) -> None:
+    def _structured_pattern_as_xsd(
+        self,
+        element: SlotDefinition | AnonymousSlotExpression | TypeDefinition | AnonymousTypeExpression,
+    ) -> str | None:
+        """Resolve a structured pattern and translate it to XML Schema regex semantics."""
+        pattern = element.pattern
+        structured_pattern = element.structured_pattern
+        # OWL also processes anonymous expressions, which cannot be induced.
+        # Named definitions that reach this point without a pattern are raw
+        # schema elements, so resolve them locally without mutating the schema.
+        if pattern is None and isinstance(element, SlotDefinition | TypeDefinition):
+            pattern = self.schemaview.resolve_pattern(element)
+        if pattern is None or structured_pattern is None:
+            return pattern
+        inner = pattern
+        if inner.startswith("^(?:") and inner.endswith(")$"):
+            inner = inner[4:-2]
+        if inner.startswith("^") and inner.endswith("$"):
+            inner = inner[1:-1]
+        if structured_pattern.partial_match:
+            return f".*({inner}).*"
+        return inner
+
+    def add_slot(self, slot: SlotDefinition, attribute: bool = False) -> None:
         # determine if this is a slot that has been induced by slot_usage; if so
         # the meaning of the slot is context-specific and should not be used for
         # global properties
@@ -841,7 +1147,9 @@ class OwlSchemaGenerator(Generator):
 
         # Slots may be modeled as Object or Datatype Properties
         # if type_objects is True, then ALL slots are ObjectProperties
-        self.graph.add((slot_uri, RDF.type, self.slot_owl_type(slot)))
+        role = self.slot_owl_type(slot)
+        if slot_uri not in self._BUILTIN_ANNOTATION_PROPERTIES:
+            self.graph.add((slot_uri, RDF.type, role))
         if self.metaclasses:
             # add metaclass which this property instantiates -- induces punning
             self.graph.add(
@@ -867,6 +1175,10 @@ class OwlSchemaGenerator(Generator):
 
         if attribute:
             return
+        if role == OWL.AnnotationProperty:
+            if slot_uri not in self._BUILTIN_ANNOTATION_PROPERTIES:
+                self._add_annotation_property_axioms(slot, slot_uri)
+            return
 
         range_expr = self.transform_class_slot_expression(None, slot)
         if range_expr:
@@ -886,10 +1198,54 @@ class OwlSchemaGenerator(Generator):
             if getattr(slot, metaslot, False):
                 self.graph.add((slot_uri, RDF.type, uri))
 
-        if slot.is_a:
-            self.graph.add((slot_uri, RDFS.subPropertyOf, self._prop_uri(slot.is_a)))
-        for mixin in slot.mixins:
-            self.graph.add((slot_uri, RDFS.subPropertyOf, self._prop_uri(mixin)))
+        self._add_super_properties(slot, slot_uri)
+
+    def _add_super_properties(self, slot: SlotDefinition, slot_uri: URIRef) -> None:
+        """Emit the ``is_a`` parent and the mixins of *slot* as its super-properties.
+
+        A sub-property axiom relates two annotation properties (OWL 2 §10.2.1) or two
+        properties of a logical role (§9.2.1, §9.3.1), so a super-property must have
+        the role *slot* has: a slot whose ``is_a`` or mixin is an annotation property
+        while it is none, or the reverse, is an error.
+
+        :raises ValueError: if *slot* and a super-property differ in the annotation role
+        """
+        is_annotation = self.is_annotation_property(slot)
+        for parent_name in ([slot.is_a] if slot.is_a else []) + list(slot.mixins):
+            parent = self.schemaview.get_slot(parent_name, attributes=True)
+            if parent is not None and self.is_annotation_property(parent) != is_annotation:
+                kinds = (
+                    ("an annotation property", "not one") if is_annotation else ("not an annotation property", "one")
+                )
+                raise ValueError(
+                    f"Slot {slot.name!r} is {kinds[0]} but its super-property {parent_name!r} is {kinds[1]}; "
+                    "a sub-property axiom needs both to have the same role (OWL 2 §10.2.1)"
+                )
+            self.graph.add((slot_uri, RDFS.subPropertyOf, self._prop_uri(parent_name)))
+
+    def _add_annotation_property_axioms(self, slot: SlotDefinition, slot_uri: URIRef) -> None:
+        """Emit the axioms OWL 2 allows for an annotation property (§10.2).
+
+        These are sub-properties and a domain and a range given by a named IRI; a
+        range that is a type gives its datatype, a node type gives no range. Inverses
+        and property characteristics are object property axioms (§9.2), so a slot that
+        declares them with the annotation role is an error.
+        """
+        for metaslot in ("inverse", "symmetric", "asymmetric", "transitive", "reflexive", "irreflexive"):
+            if getattr(slot, metaslot):
+                raise ValueError(f"Annotation property {slot.name!r} cannot declare {metaslot}")
+        sv = self.schemaview
+        if slot.domain:
+            self.graph.add((slot_uri, RDFS.domain, self._class_uri(slot.domain)))
+        if slot.range in sv.all_types():
+            term = type_term(sv, slot.range)
+            if not term.kind.is_node:
+                self.graph.add((slot_uri, RDFS.range, URIRef(term.datatype)))
+        elif slot.range in sv.all_classes():
+            self.graph.add((slot_uri, RDFS.range, self._class_uri(slot.range)))
+        elif slot.range in sv.all_enums():
+            self.graph.add((slot_uri, RDFS.range, self._enum_uri(slot.range)))
+        self._add_super_properties(slot, slot_uri)
 
     def add_type(self, typ: TypeDefinition) -> None:
         type_uri = self._type_uri(typ.name)
@@ -941,7 +1297,7 @@ class OwlSchemaGenerator(Generator):
     def _get_metatype(
         self, element: Definition | PermissibleValue, default_value: str | URIRef | None = None
     ) -> URIRef | None:
-        impls = []
+        impls: list[str] = []
         if isinstance(element, Definition):
             impls.extend(element.implements)
         if isinstance(element, PermissibleValue):
@@ -987,6 +1343,7 @@ class OwlSchemaGenerator(Generator):
                 self.graph.add((enum_uri, RDFS.subClassOf, self._enum_uri(parent_name)))
         if not has_parent and self.add_root_classes:
             self.graph.add((enum_uri, RDFS.subClassOf, URIRef(EnumDefinition.class_class_uri)))
+            self._declare_grouping_class(URIRef(EnumDefinition.class_class_uri), EnumDefinition.class_name)
         if self.metaclasses:
             g.add(
                 (
@@ -995,8 +1352,8 @@ class OwlSchemaGenerator(Generator):
                     URIRef(EnumDefinition.class_class_uri),
                 )
             )
-        pv_uris = []
-        owl_types = []
+        pv_uris: list[OWL_VALUE] = []
+        owl_types: list[URIRef | None] = []
         enum_owl_type = self._get_metatype(e, self.default_permissible_value_type)
 
         for pv in e.permissible_values.values():
@@ -1019,7 +1376,7 @@ class OwlSchemaGenerator(Generator):
             if not isinstance(pv_node, Literal):
                 self.add_metadata(pv, pv_node)
                 g.add((pv_node, RDF.type, pv_owl_type))
-                g.add((pv_node, RDFS.label, Literal(pv.text)))
+                g.add((pv_node, RDFS.label, self._literal(pv.text, pv)))
                 # TODO: make this configurable
                 # self._add_element_properties(pv_uri, pv)
                 if self.metaclasses:
@@ -1037,6 +1394,7 @@ class OwlSchemaGenerator(Generator):
                     self.graph.add((enum_uri, RDFS.subClassOf, parent))
                 if not has_parent and self.add_root_classes:
                     self.graph.add((pv_node, RDFS.subClassOf, URIRef(PermissibleValue.class_class_uri)))
+                    self._declare_grouping_class(URIRef(PermissibleValue.class_class_uri), PermissibleValue.class_name)
         if all([pv is not None for pv in pv_uris]):
             # every single PV in the enum is not-null
             all_is_class = all([owl_type == OWL.Class for owl_type in owl_types])
@@ -1058,7 +1416,12 @@ class OwlSchemaGenerator(Generator):
                     # self._object_one_of(pv_uris, node=enum_uri)
                     sub_pred = RDF.type
                 if combo_pred:
-                    self._boolean_expression(pv_uris, combo_pred, enum_uri, owl_types=set(owl_types))
+                    self._boolean_expression(
+                        pv_uris,
+                        combo_pred,
+                        enum_uri,
+                        owl_types={owl_type for owl_type in owl_types if owl_type is not None},
+                    )
             for pv_node in pv_uris:
                 # this would normally be entailed, but we assert here so it is visible
                 # without reasoning
@@ -1123,17 +1486,17 @@ class OwlSchemaGenerator(Generator):
         Collection(self.graph, listnode, [self._class_uri(c.name) for c in children])
         self.graph.add((node, OWL.members, listnode))
 
-    def _add_rule(self, subject: URIRef | BNode, rule: ClassRule, cls: ClassDefinition):
+    def _add_rule(self, subject: URIRef | BNode, rule: ClassRule, cls: ClassDefinition) -> None:
         if not self.use_swrl:
             return
         logger.warning("SWRL support is experimental and incomplete")
-        head = []
-        body = []
+        head: list[BNode] = []
+        body: list[BNode] = []
         for pre in rule.preconditions:
             head.extend(self._add_rule_condition(subject, pre, cls))
         for post in rule.postconditions:
             body.extend(self._add_rule_condition(subject, post, cls))
-        self._swrl_rule(subject, body, head)
+        self._swrl_rule(body, head)
 
     def _add_rule_condition(
         self,
@@ -1141,12 +1504,14 @@ class OwlSchemaGenerator(Generator):
         condition: AnonymousClassExpression,
         cls: ClassDefinition,
     ) -> list[BNode]:
+        del subject, cls
         for slot_name, expr in condition.slot_conditions.items():
             var = self._swrl_var(slot_name)
             if expr.maximum_value is not None:
                 self.graph.add((var, SWRLB.lessThanOrEqual, Literal(expr.maximum_value)))
+        return []
 
-    def has_profile(self, profile: MetadataProfile, default=False) -> bool:
+    def has_profile(self, profile: MetadataProfile, default: bool = False) -> bool:
         """
         Determine if a metadata profile is active.
 
@@ -1158,7 +1523,7 @@ class OwlSchemaGenerator(Generator):
             return True
         return profile in self.metadata_profiles or profile == self.metadata_profile
 
-    def _get_owltypes(self, current: set[OWL_TYPE], exprs: list[BNode | URIRef]) -> set[OWL_TYPE]:
+    def _get_owltypes(self, current: set[OWL_TYPE], exprs: Sequence[OWL_VALUE]) -> set[OWL_TYPE]:
         """
         Gets the OWL types of specified expressions plus current owl types.
 
@@ -1168,6 +1533,8 @@ class OwlSchemaGenerator(Generator):
         """
         owltypes = set()
         for x in exprs:
+            if isinstance(x, Literal):
+                continue
             x_owltypes = self.node_owltypes.get(x, None)
             if x_owltypes:
                 owltypes.update(x_owltypes)
@@ -1189,29 +1556,31 @@ class OwlSchemaGenerator(Generator):
             if isinstance(obj, BNode):
                 triples.extend(graph.triples((obj, None, None)))
 
-    def _some_values_from(self, property: URIRef, filler: URIRef | BNode) -> BNode:
-        if not property:
+    def _some_values_from(self, property_uri: URIRef, filler: OWL_EXPRESSION) -> BNode:
+        if not property_uri:
             raise ValueError(f"Property is required, filler: {filler}")
         if not filler:
-            raise ValueError(f"Filler is required, property: {property}")
+            raise ValueError(f"Filler is required, property: {property_uri}")
         node = BNode()
         self.graph.add((node, RDF.type, OWL.Restriction))
-        self.graph.add((node, OWL.onProperty, property))
+        self.graph.add((node, OWL.onProperty, property_uri))
         self.graph.add((node, OWL.someValuesFrom, filler))
         return node
 
-    def _has_value(self, property: URIRef, filler: URIRef | BNode | Literal) -> BNode:
+    def _has_value(self, property_uri: URIRef, filler: OWL_VALUE) -> BNode:
         node = BNode()
         self.graph.add((node, RDF.type, OWL.Restriction))
-        self.graph.add((node, OWL.onProperty, property))
+        self.graph.add((node, OWL.onProperty, property_uri))
         self.graph.add((node, OWL.hasValue, filler))
         return node
 
-    def _add_cardinality_restriction(self, property: URIRef, cardinality_property: URIRef, cardinality: int) -> BNode:
+    def _add_cardinality_restriction(
+        self, property_uri: URIRef, cardinality_property: URIRef, cardinality: int
+    ) -> BNode:
         node = BNode()
         self.graph.add((node, RDF.type, OWL.Restriction))
         self.graph.add((node, cardinality_property, Literal(cardinality)))
-        self.graph.add((node, OWL.onProperty, property))
+        self.graph.add((node, OWL.onProperty, property_uri))
         return node
 
     @staticmethod
@@ -1225,7 +1594,7 @@ class OwlSchemaGenerator(Generator):
         self.graph.add((node, SWRL.argument1, self._swrl_var(var)))
         return node
 
-    def _swrl_abox_atom(self, pred_ref: BNode | URIRef, arg1: str, arg2: str) -> BNode:
+    def _swrl_abox_atom(self, pred_ref: OWL_EXPRESSION, arg1: str, arg2: str) -> BNode:
         node = BNode()
         self.graph.add((node, RDF.type, SWRL.IndividualPropertyAtom))
         self.graph.add((node, SWRL.classPredicate, pred_ref))
@@ -1233,11 +1602,15 @@ class OwlSchemaGenerator(Generator):
         self.graph.add((node, SWRL.argument2, self._swrl_var(arg2)))
         return node
 
-    def _swrl_rule(self, body, head) -> BNode:
+    def _swrl_rule(self, body: Sequence[BNode], head: Sequence[BNode]) -> BNode:
         node = BNode()
+        body_list = BNode()
+        head_list = BNode()
+        Collection(self.graph, body_list, body)
+        Collection(self.graph, head_list, head)
         self.graph.add((node, RDF.type, SWRL.Imp))
-        self.graph.add((node, SWRL.body, body))
-        self.graph.add((node, SWRL.head, head))
+        self.graph.add((node, SWRL.body, body_list))
+        self.graph.add((node, SWRL.head, head_list))
         return node
 
     @staticmethod
@@ -1245,44 +1618,53 @@ class OwlSchemaGenerator(Generator):
         return URIRef("https://w3id.org/linkml/" + name)
 
     def _complement_of_union_of(
-        self, exprs: list[BNode | URIRef], owl_types: set[OWL_TYPE] = None, **kwargs
-    ) -> BNode | URIRef | None:
-        if not exprs:
-            raise ValueError("Must pass at least one")
+        self,
+        exprs: Sequence[OWL_EXPRESSION | None],
+        owl_types: set[OWL_TYPE] | None = None,
+        **kwargs: Any,
+    ) -> OWL_EXPRESSION | None:
+        expr_list: list[OWL_EXPRESSION] = self._present(exprs)
+        if not expr_list:
+            logger.warning("All operands in complement expression resolved to None; skipping")
+            return None
         neg_expr = BNode()
         if not owl_types:
-            owl_types = self._get_owltypes(set(), exprs)
+            owl_types = self._get_owltypes(set(), expr_list)
         complement_predicate = OWL.complementOf
         if len(owl_types) == 1:
             if RDFS.Literal in owl_types:
                 self.graph.add((neg_expr, RDF.type, RDFS.Datatype))
                 complement_predicate = OWL.datatypeComplementOf
-        self.graph.add((neg_expr, complement_predicate, self._union_of(exprs)), **kwargs)
+        union_expr = self._union_of(expr_list)
+        if union_expr is None:
+            return None
+        self.graph.add((neg_expr, complement_predicate, union_expr), **kwargs)
 
         return neg_expr
 
-    def _intersection_of(self, exprs: list[BNode | URIRef], **kwargs) -> BNode | URIRef | None:
+    def _intersection_of(self, exprs: Sequence[OWL_VALUE | None], **kwargs: Any) -> OWL_VALUE | None:
         return self._boolean_expression(exprs, OWL.intersectionOf, **kwargs)
 
-    def _union_of(self, exprs: list[BNode | URIRef], **kwargs) -> BNode | URIRef | None:
+    def _union_of(self, exprs: Sequence[OWL_VALUE | None], **kwargs: Any) -> OWL_VALUE | None:
         return self._boolean_expression(exprs, OWL.unionOf, **kwargs)
 
-    def _object_one_of(self, exprs: list[BNode | URIRef], **kwargs) -> BNode | URIRef | None:
+    def _object_one_of(self, exprs: Sequence[OWL_VALUE | None], **kwargs: Any) -> OWL_VALUE | None:
         return self._boolean_expression(exprs, OWL.oneOf, **kwargs)
 
-    def _exactly_one_of(self, exprs: list[BNode | URIRef]) -> BNode | URIRef | None:
-        if not exprs:
+    def _exactly_one_of(self, exprs: Sequence[OWL_EXPRESSION | None]) -> OWL_EXPRESSION | None:
+        expr_list: list[OWL_EXPRESSION] = self._present(exprs)
+        if not expr_list:
             raise ValueError("Must pass at least one")
-        if len(exprs) == 1:
-            return exprs[0]
-        sub_exprs = []
-        for i, x in enumerate(exprs):
-            rest = exprs[0:i] + exprs[i + 1 :]
+        if len(expr_list) == 1:
+            return expr_list[0]
+        sub_exprs: list[OWL_VALUE] = []
+        for i, x in enumerate(expr_list):
+            rest = expr_list[0:i] + expr_list[i + 1 :]
             neg_expr = self._complement_of_union_of(rest)
             sub_exprs.append(self._intersection_of([x, neg_expr]))
         return self._union_of(sub_exprs)
 
-    def _datatype_restriction(self, datatype: URIRef, facets: list[BNode | URIRef]) -> BNode:
+    def _datatype_restriction(self, datatype: URIRef, facets: Sequence[OWL_EXPRESSION]) -> BNode:
         node = BNode()
         graph = self.graph
         graph.add((node, RDF.type, RDFS.Datatype))
@@ -1292,7 +1674,7 @@ class OwlSchemaGenerator(Generator):
         graph.add((node, OWL.withRestrictions, listnode))
         return node
 
-    def _facet(self, typ: URIRef, val: Literal | Any):
+    def _facet(self, typ: URIRef, val: Literal | Any) -> BNode:
         if not isinstance(val, Literal):
             val = Literal(val)
         node = BNode()
@@ -1301,38 +1683,41 @@ class OwlSchemaGenerator(Generator):
 
     def _boolean_expression(
         self,
-        exprs: list[BNode | URIRef | Literal],
+        exprs: Sequence[OWL_VALUE | None],
         predicate: URIRef,
         node: URIRef | None = None,
-        owl_types: set[OWL_TYPE] = None,
-    ) -> BNode | URIRef | None:
+        owl_types: set[OWL_TYPE] | None = None,
+    ) -> OWL_VALUE | None:
         graph = self.graph
-        if [x for x in exprs if x is None]:
+        expr_list: list[OWL_VALUE] = self._present(exprs)
+        if len(expr_list) != len(exprs):
             logger.warning(f"Null expr in: {exprs} for {predicate} {node}")
-            exprs = [x for x in exprs if x is not None]
-        if len(exprs) == 0:
+        if len(expr_list) == 0:
             return None
-        elif len(exprs) == 1:
-            return exprs[0]
-        else:
-            if node is None:
-                node = BNode()
-            listnode = BNode()
-            Collection(graph, listnode, exprs)
-            graph.add((node, predicate, listnode))
-            if owl_types is None:
-                owl_types = set()
-            owl_types = owl_types.union(self._get_owltypes(set(), exprs))
-            if len(owl_types) == 1:
-                if RDFS.Literal in owl_types:
-                    graph.add((node, RDF.type, RDFS.Datatype))
-            return node
+        if len(expr_list) == 1 and predicate != OWL.oneOf:
+            # owl:oneOf always requires a list structure (even for one member), so
+            # we do not stop it here.
+            return expr_list[0]
+        if node is None:
+            node = BNode()
+        listnode = BNode()
+        Collection(graph, listnode, expr_list)
+        graph.add((node, predicate, listnode))
+        if owl_types is None:
+            owl_types = set()
+        owl_types = owl_types.union(self._get_owltypes(set(), expr_list))
+        if len(owl_types) == 1 and RDFS.Literal in owl_types:
+            graph.add((node, RDF.type, RDFS.Datatype))
+        return node
 
-    def _range_is_datatype(self, slot: SlotDefinition) -> bool:
-        if self.type_objects:
-            return False
-        else:
-            return slot.range in self.schema.types
+    def _type_values_are_nodes(self, type_name: str) -> bool:
+        """Whether values of the type *type_name* are IRIs or blank nodes rather than literals.
+
+        This follows :func:`~linkml_runtime.utils.rdf_terms.type_term`. With
+        :attr:`type_objects`, every typed value is an individual of the type's class
+        instead, so no type is treated differently.
+        """
+        return not self.type_objects and type_term(self.schemaview, type_name).kind.is_node
 
     def _range_uri(self, slot: SlotDefinition) -> URIRef:
         if slot.range in self.schema.types:
@@ -1340,7 +1725,7 @@ class OwlSchemaGenerator(Generator):
             if self.type_objects:
                 return self._type_uri(typ.name)
             else:
-                return self.namespaces.uri_for(typ.uri)
+                return URIRef(self.schemaview.get_uri(typ, expand=True))
         elif slot.range in self.schema.enums:
             # TODO: enums fill this in
             return self._enum_uri(EnumDefinitionName(slot.range))
@@ -1348,8 +1733,45 @@ class OwlSchemaGenerator(Generator):
             return self._class_uri(ClassDefinitionName(slot.range))
 
     @staticmethod
-    def _mixin_grouping_class_uri():
+    def _mixin_grouping_class_uri() -> URIRef:
         return URIRef(ClassDefinition.class_class_uri + "#Mixin")
+
+    def _declare_grouping_class(
+        self,
+        uri: URIRef,
+        metamodel_class_name: str | None = None,
+        label: str | None = None,
+        description: str | None = None,
+    ) -> None:
+        """Declare a metamodel grouping class referenced by ``add_root_classes`` as an ``owl:Class``.
+
+        When ``add_root_classes`` is set, schema elements are made ``rdfs:subClassOf`` metamodel
+        classes such as ``linkml:EnumDefinition``. Those parent classes were referenced but never
+        declared, so RDF-only consumers (for example OLS) treat the parent as a dangling reference
+        and drop the grouping from the class hierarchy. This emits a minimal ``owl:Class``
+        declaration with an ``rdfs:label`` and ``skos:definition`` sourced from the metamodel,
+        making the grouping renderable without a reasoning step. Idempotent.
+
+        :param uri: URI of the grouping class to declare
+        :param metamodel_class_name: name of the metamodel class to source label/definition from
+        :param label: explicit label, used when the URI has no corresponding metamodel class
+        :param description: explicit definition, used as a fallback
+        """
+        if (uri, RDF.type, OWL.Class) in self.graph:
+            return
+        self.graph.add((uri, RDF.type, OWL.Class))
+        if metamodel_class_name is not None:
+            meta_class = self.metamodel_schemaview.get_class(metamodel_class_name)
+            if meta_class is not None:
+                # Prefer a metamodel title; otherwise use the UpperCamelCase form of the
+                # metamodel name (matching the class IRI local name and the LinkML model
+                # docs, e.g. "EnumDefinition"), not the raw snake_case name.
+                label = meta_class.title or camelcase(meta_class.name) or label
+                description = meta_class.description or description
+        if label is not None:
+            self.graph.add((uri, RDFS.label, Literal(label)))
+        if description is not None:
+            self.graph.add((uri, SKOS.definition, Literal(description)))
 
     def _class_uri(self, cn: str | ClassDefinitionName) -> URIRef:
         c = self.schemaview.get_class(cn)
@@ -1385,18 +1807,10 @@ class OwlSchemaGenerator(Generator):
             default_prefix = self.schemaview.schema.default_prefix or ""
             return URIRef(self.schemaview.expand_curie(f"{default_prefix}:{scn}"))
 
-    def _type_uri(self, tn: TypeDefinitionName, native: bool = None) -> URIRef:
+    def _type_uri(self, tn: TypeDefinitionName, native: bool | None = None) -> URIRef:
         if native is None:
             # never use native unless type shadowing with objects is enabled
             native = self.type_objects
-        if native:
-            # UGLY HACK: Currently schemaview does not camelcase types
-            e = self.schemaview.get_element(tn, imports=True)
-            if e.from_schema is not None:
-                schema = next(sc for sc in self.schemaview.schema_map.values() if sc.id == e.from_schema)
-                pfx = schema.default_prefix
-                if pfx == "linkml":
-                    return URIRef(self.schemaview.expand_curie(f"{pfx}:{camelcase(tn)}"))
         t = self.schemaview.get_type(tn)
         expanded = self.schemaview.get_uri(t, expand=True, native=native)
         if expanded.startswith("xsd:"):
@@ -1405,7 +1819,7 @@ class OwlSchemaGenerator(Generator):
         return URIRef(expanded)
 
     def _permissible_value_uri(
-        self, pv: str | PermissibleValue, enum_uri: str, enum_def: EnumDefinition = None
+        self, pv: str | PermissibleValue, enum_uri: str, enum_def: EnumDefinition | None = None
     ) -> URIRef:
         if isinstance(pv, str):
             pv_name = pv
@@ -1425,20 +1839,21 @@ class OwlSchemaGenerator(Generator):
 
     def slot_owl_type(self, slot: SlotDefinition) -> URIRef:
         sv = self.schemaview
-        if slot.implements:
-            for t in ["owl:AnnotationProperty", "owl:ObjectProperty", "owl:DatatypeProperty"]:
-                if t in slot.implements:
-                    return OWL[t.replace("owl:", "")]
+        role = self._declared_property_role(slot)
+        if role is not None:
+            return role
+        if self._prop_uri(slot) in self._BUILTIN_ANNOTATION_PROPERTIES:
+            return OWL.AnnotationProperty
         if slot.range is None:
-            range = self.schemaview.schema.default_range
+            slot_range = self.schemaview.schema.default_range
         else:
-            range = slot.range
+            slot_range = slot.range
         if self.type_objects:
             return OWL.ObjectProperty
         is_literal_vals = self.slot_is_literal_map[slot.name]
         if len(is_literal_vals) > 1:
             logger.warning(f"Ambiguous type for: {slot.name}")
-        if range is None:
+        if slot_range is None:
             if not is_literal_vals:
                 logger.warning(f"Guessing type for {slot.name}")
                 return OWL.ObjectProperty
@@ -1446,11 +1861,13 @@ class OwlSchemaGenerator(Generator):
                 return OWL.DatatypeProperty
             else:
                 return OWL.ObjectProperty
-        elif range in sv.all_classes():
+        elif slot_range in sv.all_classes():
             return OWL.ObjectProperty
-        elif range in sv.all_enums():
+        elif slot_range in sv.all_enums():
             return OWL.ObjectProperty
-        elif range in sv.all_types():
+        elif slot_range in sv.all_types():
+            if self._type_values_are_nodes(slot_range):
+                return OWL.ObjectProperty
             return OWL.DatatypeProperty
         else:
             raise Exception(f"Unknown range: {slot.range}")
@@ -1570,11 +1987,39 @@ class OwlSchemaGenerator(Generator):
     show_default=True,
     help=(
         "If true, suppress rdfs:subClassOf owl:unionOf(subclasses) covering axioms for abstract classes. "
-        "By default such axioms are emitted for every abstract class that has direct is_a children."
+        "By default such axioms are emitted for every abstract class that has direct is_a children. "
+        "Note: an info message is logged for abstract classes with zero children (no axiom); "
+        "a warning is emitted for one child (equivalence)."
+    ),
+)
+@click.option(
+    "--xsd-anyuri-as-iri/--no-xsd-anyuri-as-iri",
+    default=None,
+    help="Deprecated and without effect: slots whose values are IRIs, such as uri and uriorcurie, are always "
+    "object properties.",
+)
+@click.option(
+    "--default-language",
+    default=None,
+    show_default=True,
+    help=(
+        "Default BCP 47 language tag for human-readable string literals "
+        "(e.g. en, de, zh-Hans).  When set, rdfs:label, rdfs:comment, "
+        "skos:definition and other text annotations are emitted with the "
+        "specified language tag.  Element-level in_language overrides this."
+    ),
+)
+@click.option(
+    "--diff-stable/--no-diff-stable",
+    default=False,
+    show_default=True,
+    help=(
+        "Reduce blank-node label churn across edits. See "
+        "https://linkml.io/linkml/howtos/collaborative-development.html#rdf-in-version-control"
     ),
 )
 @click.version_option(__version__, "-V", "--version")
-def cli(yamlfile, metadata_profile: str, **kwargs):
+def cli(yamlfile: str, metadata_profile: str, **kwargs: Any) -> None:
     """Generate an OWL representation of a LinkML model
 
     Generate OWL using default parameters:

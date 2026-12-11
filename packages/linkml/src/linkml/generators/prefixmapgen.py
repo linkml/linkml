@@ -7,16 +7,13 @@ import os
 from dataclasses import dataclass, field
 
 import click
-from rdflib import XSD, Namespace
+from rdflib import Namespace
 
 from linkml._version import __version__
 from linkml.utils.generator import Generator, shared_arguments
 from linkml_runtime.linkml_model.meta import ClassDefinition, SlotDefinition
-from linkml_runtime.linkml_model.types import SHEX
 from linkml_runtime.utils.formatutils import camelcase
 from linkml_runtime.utils.jsonasobj2 import JsonObj, as_json
-
-URI_RANGES = (XSD.anyURI, SHEX.nonliteral, SHEX.bnode, SHEX.iri)
 
 
 @dataclass

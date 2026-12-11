@@ -4,6 +4,7 @@ Tests generation of markdown and similar documents
 
 import logging
 import os
+import re
 from collections import Counter
 from collections.abc import Generator
 from copy import copy
@@ -80,6 +81,22 @@ def test_docgen_includes(kitchen_sink_path, input_path, tmp_path):
     assert_mdfile_contains(tmp_path / "index.md", "C1", after="## Classes")
 
 
+def test_docgen_dynamic_enum_include_minus(input_path, tmp_path):
+    """Regression for linkml/linkml#3242: a dynamic enum whose ``include`` and
+    ``minus`` are lists of ``AnonymousEnumExpression`` objects must render
+    without raising ``TypeError: unhashable type: 'AnonymousEnumExpression'``.
+    """
+    schema = str(input_path("linkml_issue_3242.yaml"))
+    gen = DocGenerator(schema, mergeimports=True, no_types_dir=True)
+    gen.serialize(directory=str(tmp_path))
+    assert_mdfile_contains(
+        tmp_path / "LeukocyteLoincCodes.md",
+        "## Enumeration Operations",
+        after="Enum: LeukocyteLoincCodes",
+        followed_by=["**Includes:**", "**Excludes:**"],
+    )
+
+
 def test_docgen(kitchen_sink_path, input_path, tmp_path):
     """Tests basic document generator functionality"""
     example_dir = str(input_path("examples"))
@@ -106,9 +123,9 @@ def test_docgen(kitchen_sink_path, input_path, tmp_path):
         after="Enum: KitchenStatus",
     )
     assert_mdfile_contains(
-        tmp_path / "SubsetA.md",
-        "URI: [SubsetA](SubsetA.md)",
-        after=" Subset: SubsetA ",
+        tmp_path / "subset_A.md",
+        "URI: [subset_A](subset_A.md)",
+        after=" Subset: subset_A ",
     )
     assert_mdfile_contains(tmp_path / "Organization.md", "slot_uri: skos:altLabel", after="Induced")
     # test truncating newlines
@@ -186,6 +203,34 @@ def test_docgen(kitchen_sink_path, input_path, tmp_path):
         "http://www.w3.org/2004/02/skos/core#altLabel",
         after="aliases",
     )
+
+    # test unit rendering on a slot (regression for https://github.com/linkml/linkml/issues/3314).
+    # A `unit` metamodel slot is a UnitOfMeasure object, not a URI, and must render as a
+    # property/value table of its populated fields.
+    assert_mdfile_contains(tmp_path / "age_in_years.md", "**Unit:**")
+    assert_mdfile_contains(
+        tmp_path / "age_in_years.md",
+        "| Property | Value |",
+        after="**Unit:**",
+        followed_by=[
+            "| --- | --- |",
+            "| symbol | yr |",
+            "| ucum_code | a |",
+            "| has_quantity_kind | [qudt:Time](http://qudt.org/vocab/quantitykind/Time) |",
+        ],
+    )
+
+    # test unit rendering on a type (same regression, different template)
+    assert_mdfile_contains(tmp_path / "AgeInYearsType.md", "**Unit:**")
+    assert_mdfile_contains(
+        tmp_path / "AgeInYearsType.md",
+        "| Property | Value |",
+        after="**Unit:**",
+        followed_by=["| --- | --- |", "| symbol | yr |", "| ucum_code | a |"],
+    )
+
+    # slots without a unit must not emit a unit table
+    assert_mdfile_does_not_contain(tmp_path / "aliases.md", "**Unit:**")
     # test index docs
     assert_mdfile_contains(
         tmp_path / "index.md",
@@ -220,19 +265,19 @@ def test_docgen(kitchen_sink_path, input_path, tmp_path):
     )
 
     # test subset docs
-    assert_mdfile_contains(tmp_path / "SubsetA.md", "test subset A", after="SubsetA")
+    assert_mdfile_contains(tmp_path / "subset_A.md", "test subset A", after="subset_A")
 
     assert_mdfile_contains(
-        tmp_path / "SubsetA.md",
-        "SubsetA",
+        tmp_path / "subset_A.md",
+        "subset_A",
         followed_by=["## Identifier and Mapping Information", "### Schema Source"],
     )
 
-    assert_mdfile_contains(tmp_path / "SubsetB.md", "## Slots in subset", after="### Schema Source")
+    assert_mdfile_contains(tmp_path / "subset_B.md", "## Slots in subset", after="### Schema Source")
 
-    assert_mdfile_does_not_contain(tmp_path / "SubsetB.md", "## Classes in subset")
+    assert_mdfile_does_not_contain(tmp_path / "subset_B.md", "## Classes in subset")
 
-    assert_mdfile_does_not_contain(tmp_path / "SubsetB.md", "## Enumerations in subset")
+    assert_mdfile_does_not_contain(tmp_path / "subset_B.md", "## Enumerations in subset")
 
     # test internal links
     assert_mdfile_contains(tmp_path / "ceo.md", "| Range | [Person](Person.md) |", after="Properties")
@@ -504,7 +549,11 @@ def test_docgen_multiline_everything_index_page(
 
     for element_type in ["Class", "Enum", "Type", "Subset"]:
         for desc_type in UC_NAMES:
-            component = f"{element_type}{UC_NAMES[desc_type]}"
+            # Subsets preserve original snake_case names; other element types use PascalCase
+            if element_type == "Subset":
+                component = f"subset_{desc_type}"
+            else:
+                component = f"{element_type}{UC_NAMES[desc_type]}"
             if desc_type in {MULTI_LINE, MULTI_LINE_WS}:
                 # expected output if truncate_descriptions is true
                 long_desc = DESCRIPTIONS_MD[desc_type]
@@ -700,6 +749,10 @@ def test_docgen_no_mergeimports(kitchen_sink_path, tmp_path):
         after="## Applicable Classes",
         followed_by=["## Properties", "### Type and Range"],
     )
+
+    # an imported type keeps its absolute URI in Mermaid links (#4290)
+    assert_mdfile_contains(tmp_path / "Person.md", 'click String href "http://www.w3.org/2001/XMLSchema#string"')
+    assert_mdfile_does_not_contain(tmp_path / "Person.md", 'href "../http')
 
 
 def test_docgen_rank_ordering(kitchen_sink_path, tmp_path):
@@ -1299,7 +1352,7 @@ def test_common_metadata_properties(input_path, tmp_path):
 
     # Test in_subset
     assert_mdfile_contains(class_file, "## In Subsets", after="## Keywords")
-    assert_mdfile_contains(class_file, "[SubsetA](SubsetA.md)", after="## In Subsets")
+    assert_mdfile_contains(class_file, "[subset_a](subset_a.md)", after="## In Subsets")
 
     # Test notes
     assert_mdfile_contains(class_file, "## Notes", after="## In Subsets")
@@ -1596,6 +1649,10 @@ def test_core_element_properties(input_path, tmp_path):
     # Test inherited slot
     base_property_file = tmp_path / "base_property.md"
     assert_mdfile_contains(base_property_file, "| Inherited | Yes |", after="Slot Characteristics")
+    # Issue #3569: empty Cardinality table swallowed the next heading. The "Cardinality and
+    # Requirements" section must be omitted entirely when the slot has no cardinality data,
+    # otherwise an empty Markdown table consumes the following ### heading as a table row.
+    assert_mdfile_does_not_contain(base_property_file, "### Cardinality and Requirements")
 
     # Test designates_type slot
     type_designator_file = tmp_path / "type_designator.md"
@@ -1631,3 +1688,226 @@ def test_core_element_properties(input_path, tmp_path):
     formatted_string_file = tmp_path / "FormattedString.md"
     assert_mdfile_contains(formatted_string_file, "| Base | `str` |", after="Type Properties")
     assert_mdfile_contains(formatted_string_file, "| Representation | `str` |", after="Base")
+
+
+def test_subset_name_does_not_collide_with_class_name(tmp_path):
+    """Regression test: a snake_case subset whose PascalCase equivalent matches a class name
+    must not clobber the class documentation file.
+
+    Given a schema with:
+      - a subset named ``ai_operation_profile``
+      - a class named ``AiOperationProfile``
+
+    The generator must produce two distinct files:
+      - ``AiOperationProfile.md`` documenting the class
+      - ``ai_operation_profile.md`` documenting the subset
+    """
+    schema_yaml = """\
+id: https://example.org/test
+name: test
+default_prefix: test
+prefixes:
+  test: https://example.org/test/
+  linkml: https://w3id.org/linkml/
+imports: [linkml:types]
+
+subsets:
+  ai_operation_profile:
+    description: A profile subset.
+
+classes:
+  AiOperationProfile:
+    mixin: true
+    in_subset: [ai_operation_profile]
+"""
+    gen = DocGenerator(schema_yaml, mergeimports=False, no_types_dir=True)
+    gen.serialize(directory=str(tmp_path))
+
+    class_file = tmp_path / "AiOperationProfile.md"
+    subset_file = tmp_path / "ai_operation_profile.md"
+
+    assert class_file.exists(), "Class documentation file must exist"
+    assert subset_file.exists(), "Subset documentation file must exist"
+
+    assert_mdfile_contains(class_file, "# Class: AiOperationProfile")
+    assert_mdfile_contains(subset_file, "# Subset: ai_operation_profile")
+
+    # Each file must describe only its own element type
+    assert_mdfile_does_not_contain(class_file, "# Subset:")
+    assert_mdfile_does_not_contain(subset_file, "# Class:")
+
+
+TABLE_SEPARATOR = re.compile(r"^\|(\s*:?-{3,}:?\s*\|)+\s*$")
+LIST_ITEM = re.compile(r"^\s*([-*]|\d+\.) ")
+
+
+def markdown_structure_problems(text: str) -> list[str]:
+    """Return the block-structure problems found in a generated Markdown page.
+
+    Markdown parsers only start a new heading, table, list or HTML block when it is separated
+    from the preceding block by a blank line, so a missing blank line silently merges a block
+    into its neighbor. The checks skip YAML front matter and fenced code blocks.
+
+    :param text: content of a generated Markdown page
+    :return: one ``"line N: problem"`` message per problem found
+    """
+    lines = text.splitlines()
+    problems = []
+    start = 0
+    if lines and lines[0] == "---":
+        if "---" in lines[1:]:
+            start = lines.index("---", 1) + 1
+        else:
+            problems.append("line 1: front matter is not terminated by a '---' line")
+    in_fence = False
+    content: list[tuple[int, str]] = []
+    for number, line in enumerate(lines[start:], start=start + 1):
+        if line.startswith("```"):
+            in_fence = not in_fence
+            content.append((number, "```"))
+        elif not in_fence:
+            content.append((number, line))
+
+    def blank(i: int) -> bool:
+        return i < 0 or i >= len(content) or content[i][1].strip() == ""
+
+    def is_row(i: int) -> bool:
+        return not blank(i) and content[i][1].startswith("|")
+
+    def is_list_item(i: int) -> bool:
+        return not blank(i) and LIST_ITEM.match(content[i][1]) is not None
+
+    def in_list(i: int) -> bool:
+        """Line ``i`` is a list item or a continuation line of one."""
+        while not blank(i):
+            if is_list_item(i):
+                return True
+            i -= 1
+        return False
+
+    for i, (number, line) in enumerate(content):
+        if line.startswith("#"):
+            if not blank(i - 1):
+                problems.append(f"line {number}: no blank line before heading {line!r}")
+            if not blank(i + 1):
+                problems.append(f"line {number}: no blank line after heading {line!r}")
+        elif is_row(i):
+            if not is_row(i - 1):
+                if not blank(i - 1):
+                    problems.append(f"line {number}: no blank line before table {line!r}")
+                if not (is_row(i + 1) and TABLE_SEPARATOR.match(content[i + 1][1])):
+                    problems.append(f"line {number}: table row without a header separator {line!r}")
+            if not is_row(i + 1) and not blank(i + 1):
+                problems.append(f"line {number}: no blank line after table {line!r}")
+        elif is_list_item(i):
+            if not in_list(i - 1) and not blank(i - 1):
+                problems.append(f"line {number}: no blank line before list {line!r}")
+        elif line == "<details>" and not blank(i - 1):
+            problems.append(f"line {number}: no blank line before <details>")
+        elif line.startswith("<summary>") and not blank(i + 1):
+            problems.append(f"line {number}: no blank line after {line!r}")
+        elif line == "</details>" and not blank(i + 1):
+            problems.append(f"line {number}: no blank line after </details>")
+    return problems
+
+
+@pytest.mark.parametrize(
+    "markdown,expected",
+    [
+        ("# Title\n\n| a |\n| --- |\n| 1 |\n\n## Next\n", []),
+        (
+            "| a |\n| --- |\n| 1 |\n### Next\n",
+            ["line 3: no blank line after table '| 1 |'", "line 4: no blank line before heading '### Next'"],
+        ),
+        ("text\n| a |\n| --- |\n", ["line 2: no blank line before table '| a |'"]),
+        ("| a |\n| --- |\n\n| 1 |\n", ["line 4: table row without a header separator '| 1 |'"]),
+        ("| a |\n| --- |\ntext\n", ["line 2: no blank line after table '| --- |'"]),
+        ("## Heading\ntext\n", ["line 1: no blank line after heading '## Heading'"]),
+        ("Intro:\n- item\n", ["line 2: no blank line before list '- item'"]),
+        ("- item\n    - nested\n- item\n", []),
+        ("- item that\ncontinues\n- item\n", []),
+        (
+            "| a |\n| --- |\n<details>\n",
+            ["line 2: no blank line after table '| --- |'", "line 3: no blank line before <details>"],
+        ),
+        ("text\n<details>\n", ["line 2: no blank line before <details>"]),
+        ("<summary>S</summary>\n**x**\n", ["line 1: no blank line after '<summary>S</summary>'"]),
+        ("</details>\ntext\n", ["line 1: no blank line after </details>"]),
+        ("---\nsearch: 1\n---\n\n# T\n", []),
+        ("---\nsearch: 1\n---# T\n", ["line 1: front matter is not terminated by a '---' line"]),
+        ("a\n\n\nb\n", []),
+        ("text\n```yaml\n- a\n# b\n```\n", []),
+    ],
+)
+def test_markdown_structure_problems(markdown: str, expected: list[str]) -> None:
+    """The Markdown structure checker reports exactly the expected problems."""
+    assert markdown_structure_problems(markdown) == expected
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        "kitchen_sink.yaml",
+        "core_element_properties_coverage.yaml",
+        "metadata_properties_coverage.yaml",
+        "linkml_issue_1731.yaml",
+        "linkml_issue_3242.yaml",
+        "docgen_markdown_structure.yaml",
+    ],
+)
+def test_docgen_markdown_structure(schema: str, input_path, tmp_path) -> None:
+    """Every generated page separates its headings, tables, lists and HTML blocks with blank lines.
+
+    Regression test for issue #4182, where a heading that directly followed a table was parsed as a table row.
+    """
+    gen = DocGenerator(str(input_path(schema)), mergeimports=True)
+    gen.serialize(directory=str(tmp_path))
+    problems = [
+        f"{md_file.relative_to(tmp_path)} {problem}"
+        for md_file in sorted(tmp_path.rglob("*.md"))
+        for problem in markdown_structure_problems(md_file.read_text())
+    ]
+    assert problems == []
+
+
+def test_docgen_example_description(tmp_path):
+    """Regression for linkml/linkml#2714 -- gen-doc must render the ``description`` of
+    metamodel ``examples`` entries, not just their ``value``.
+
+    The Examples table previously had a single ``Value`` column and silently dropped
+    each example's ``description``.
+    """
+    schema_yaml = """\
+id: https://example.org/test
+name: test
+default_prefix: test
+prefixes:
+  test: https://example.org/test/
+  linkml: https://w3id.org/linkml/
+imports: [linkml:types]
+default_range: string
+
+classes:
+  Instrument:
+    description: a manufactured device
+    examples:
+      - value: centrifuge
+        description: a device that spins samples
+      - value: microtome
+"""
+    gen = DocGenerator(schema_yaml, mergeimports=False, no_types_dir=True)
+    gen.serialize(directory=str(tmp_path))
+
+    instrument_file = tmp_path / "Instrument.md"
+    # The example value and its description are both rendered, in the same table row.
+    assert_mdfile_contains(
+        instrument_file,
+        "| centrifuge | a device that spins samples |",
+        after="## Examples",
+    )
+    # An example without a description still renders without leaking ``None``.
+    assert_mdfile_contains(
+        instrument_file,
+        "| microtome |  |",
+        after="## Examples",
+    )

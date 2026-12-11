@@ -327,6 +327,19 @@ Generates Python namespace definition modules for use with the LinkML runtime.
 | Sierra Taylor Moxon | @sierra-moxon | 1 |
 | Jonny Saunders | @sneakers-the-rat | 1 |
 
+### Ossie Generator (`gen-ossie`)
+
+Generates an Apache Ossie ontology from the schema.
+
+This generator is a wrapper around [ohi LinkML](https://linkml.ohi.dev/).
+
+**Issues and PRs**: [NeverBlink-OSS/ohi](https://github.com/NeverBlink-OSS/ohi)
+
+| Contributor | GitHub | Lines |
+|-------------| --- | --- |
+| Piotr Sowiński | @Ostrzyciel | — |
+| Kacper Grzymkowski | @niegrzybkowski | — |
+
 ### OWL Generator (`gen-owl`)
 
 Generates an OWL ontology representation of a LinkML schema.
@@ -681,6 +694,14 @@ Experimental generator for TerminusDB graph database schemas.
 | Sierra Taylor Moxon | @sierra-moxon | 2 |
 | Corey Cox | @amc-corey-cox | 1 |
 | ialarmedalien | @ialarmedalien | 1 |
+
+### TypeDB Generator (`gen-typedb`)
+
+Converts a LinkML schema to a TypeQL 3.x `define` block for loading into a TypeDB graph database.
+
+| Contributor | GitHub | Lines |
+| --- | --- | --- |
+| Gully Burns | @gullyburns | — |
 
 ### TypeScript Generator (`gen-typescript`)
 

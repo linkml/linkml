@@ -7,6 +7,7 @@ Gathers all the other linkml click entrypoints and puts them under ``linkml`` :)
 import click
 
 from linkml._version import __version__
+from linkml.cli.config import config
 from linkml.converter.cli import cli as linkml_convert
 from linkml.generators.csvgen import cli as gen_csv
 from linkml.generators.dbmlgen import cli as gen_dbml
@@ -23,6 +24,8 @@ from linkml.generators.jsonldgen import cli as gen_jsonld
 from linkml.generators.jsonschemagen import cli as gen_json_schema
 from linkml.generators.linkmlgen import cli as gen_linkml
 from linkml.generators.namespacegen import cli as gen_namespaces
+from linkml.generators.openapigen import cli as gen_openapi
+from linkml.generators.ossiegen import cli as gen_ossie
 from linkml.generators.owlgen import cli as gen_owl
 from linkml.generators.panderagen import cli as gen_pandera
 from linkml.generators.plantumlgen import cli as gen_plantuml
@@ -57,7 +60,7 @@ from linkml.workspaces.example_runner import cli as linkml_run_examples
 # --------------------------------------------------
 
 
-@click.group()
+@click.group(context_settings={"help_option_names": ["-h", "--help"]})
 @click.version_option(__version__, "-V", "--version")
 def linkml():
     """
@@ -92,6 +95,7 @@ linkml.add_command(linkml_sqldb, name="sqldb")
 linkml.add_command(linkml_schema_fixer, name="fix")
 linkml.add_command(linkml_run_examples, name="examples")
 linkml.add_command(linkml_validate, name="validate")
+linkml.add_command(config, name="config")
 
 # Generators
 generate.add_command(gen_jsonld_context, name="jsonld-context")
@@ -106,6 +110,8 @@ generate.add_command(gen_jsonld, name="jsonld")
 generate.add_command(gen_json_schema, name="json-schema")
 generate.add_command(gen_doc, name="doc")
 generate.add_command(gen_namespaces, name="namespaces")
+generate.add_command(gen_openapi, name="openapi")
+generate.add_command(gen_ossie, name="ossie")
 generate.add_command(gen_owl, name="owl")
 generate.add_command(gen_plantuml, name="plantuml")
 generate.add_command(gen_proto, name="proto")

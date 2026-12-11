@@ -59,7 +59,7 @@ from rdflib import (
 from linkml_runtime.linkml_model.types import Double, Float, String
 from linkml_runtime.utils.metamodelcore import ElementIdentifier
 
-metamodel_version = "1.7.0"
+metamodel_version = "1.12.0"
 version = None
 
 # Namespaces
@@ -124,7 +124,7 @@ class Biosample(YAMLRoot):
         if self.name is not None and not isinstance(self.name, str):
             self.name = str(self.name)
 
-        self._normalize_inlined_as_list(slot_name="annotations", slot_type=Annotation, key_name="has raw value", keyed=False)
+        self._normalize_inlined_as_list(slot_name="annotations", slot_type=Annotation, key_name="has_raw_value", keyed=False)
 
         if not isinstance(self.alternate_identifiers, list):
             self.alternate_identifiers = [self.alternate_identifiers] if self.alternate_identifiers is not None else []

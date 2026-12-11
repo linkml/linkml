@@ -9,6 +9,55 @@ search:
     {%- set title = gen.name(element) -%}
 {%- endif -%}
 
+{# Render an EnumExpression / AnonymousEnumExpression as a Markdown sub-list.
+   Walks the selector slots defined on `enum_expression` in the LinkML metamodel
+   (reachable_from, concepts, code_set, matches, pv_formula, inherits) and
+   formats each as a top-level bullet with any modifier fields nested below. #}
+{% macro render_enum_expression(expr) -%}
+{%- if expr.reachable_from %}
+- **Reachable from**{% if expr.reachable_from.source_ontology %} {{ gen.uri_link(expr.reachable_from.source_ontology) }}{% endif %}
+{%- if expr.reachable_from.source_nodes %}
+    - Source nodes: {{ expr.reachable_from.source_nodes | join(', ') }}
+{%- endif %}
+{%- if expr.reachable_from.relationship_types %}
+    - Via relationships: {{ expr.reachable_from.relationship_types | join(', ') }}
+{%- endif %}
+{%- if expr.reachable_from.is_direct %}
+    - Direct descendants only
+{%- endif %}
+{%- if expr.reachable_from.include_self %}
+    - Includes the source node itself
+{%- endif %}
+{%- if expr.reachable_from.traverse_up %}
+    - Traverses upward (ancestors)
+{%- endif %}
+{%- endif %}
+{%- if expr.concepts %}
+- **Concepts:** {{ expr.concepts | join(', ') }}
+{%- endif %}
+{%- if expr.code_set %}
+- **Code set:** {{ gen.uri_link(expr.code_set) }}
+{%- if expr.code_set_tag %}
+    - Tag: {{ expr.code_set_tag }}
+{%- endif %}
+{%- if expr.code_set_version %}
+    - Version: {{ expr.code_set_version }}
+{%- endif %}
+{%- endif %}
+{%- if expr.matches %}
+- **Matches identifier pattern** `{{ expr.matches.identifier_pattern }}`
+{%- if expr.matches.source_ontology %}
+    - Source ontology: {{ gen.uri_link(expr.matches.source_ontology) }}
+{%- endif %}
+{%- endif %}
+{%- if expr.pv_formula %}
+- **Permissible value formula:** {{ expr.pv_formula }}
+{%- endif %}
+{%- if expr.inherits %}
+- **Inherits from:** {{ gen.links(expr.inherits) | join(', ') }}
+{%- endif %}
+{% endmacro %}
+
 # Enum: {{ title }} {% if element.deprecated %} <span style="color: red;"><strong> (DEPRECATED) </strong></span> {% endif %}
 
 {% if element.description %}
@@ -27,16 +76,16 @@ URI: {{ gen.uri_link(element) }}
 **Enum URI:** {{ gen.uri_link(element.enum_uri) }}
 {% endif %}
 
-{%- set has_enum_source = element.code_set or element.pv_formula or element.reachable_from
+{% set has_enum_source = element.code_set or element.pv_formula or element.reachable_from
     or element.matches or element.concepts %}
 
-{%- if has_enum_source %}
+{% if has_enum_source %}
 ## Enumeration Source
 
-{%- if element.code_set %}
+{% if element.code_set %}
 **Code Set:** {{ gen.uri_link(element.code_set) }}
 
-{%- if element.code_set_tag %}
+{% if element.code_set_tag %}
 - **Tag:** {{ element.code_set_tag }}
 {%- endif %}
 {%- if element.code_set_version %}
@@ -44,14 +93,14 @@ URI: {{ gen.uri_link(element) }}
 {%- endif %}
 {%- endif %}
 
-{%- if element.pv_formula %}
+{% if element.pv_formula %}
 **Permissible Value Formula:** {{ element.pv_formula }}
 {%- endif %}
 
-{%- if element.reachable_from %}
+{% if element.reachable_from %}
 **Reachable From:**
 
-{%- if element.reachable_from.source_ontology %}
+{% if element.reachable_from.source_ontology %}
 - **Source:** {{ gen.link(element.reachable_from.source_ontology) }}
 {%- endif %}
 {%- if element.reachable_from.source_nodes %}
@@ -62,13 +111,13 @@ URI: {{ gen.uri_link(element) }}
 {%- endif %}
 {%- endif %}
 
-{%- if element.matches %}
+{% if element.matches %}
 **Matches:**
 
 - **Expression:** `{{ element.matches.string_expression }}`
 {%- endif %}
 
-{%- if element.concepts %}
+{% if element.concepts %}
 **Concepts:** {{ gen.uri_links(element.concepts) | join(', ') }}
 {%- endif %}
 
@@ -83,7 +132,7 @@ URI: {{ gen.uri_link(element) }}
 {%- endfor -%}
 ## Permissible Values
 
-{%- if has_pv_extras.found %}
+{% if has_pv_extras.found %}
 | Value | Meaning | Description | Additional Info |
 | --- | --- | --- | --- |
 {% for pv in element.permissible_values.values() -%}
@@ -105,21 +154,27 @@ URI: {{ gen.uri_link(element) }}
 _This is a dynamic enum_
 {% endif %}
 
-{%- set has_enum_ops = element.inherits or element.include or element.minus %}
+{% set has_enum_ops = element.inherits or element.include or element.minus %}
 
-{%- if has_enum_ops %}
+{% if has_enum_ops %}
 ## Enumeration Operations
 
-{%- if element.inherits %}
+{% if element.inherits %}
 **Inherits From:** {{ gen.links(element.inherits) | join(', ') }}
 {%- endif %}
 
-{%- if element.include %}
-**Includes:** {{ gen.links(element.include) | join(', ') }}
+{% if element.include %}
+**Includes:**
+{% for expr in element.include -%}
+{{ render_enum_expression(expr) }}
+{%- endfor %}
 {%- endif %}
 
-{%- if element.minus %}
-**Excludes:** {{ gen.links(element.minus) | join(', ') }}
+{% if element.minus %}
+**Excludes:**
+{% for expr in element.minus -%}
+{{ render_enum_expression(expr) }}
+{%- endfor %}
 {%- endif %}
 
 {% endif %}

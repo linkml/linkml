@@ -25,6 +25,8 @@ standards for structuring data such as JSON-Schema, Protocol Buffers
    json-schema
    protobuf
    graphql
+   openapi
+   ossie
 
 
 Linked Data Standards
@@ -78,13 +80,14 @@ languages such as Python, Javascript, or Java.
    python
    pydantic
    java
+   golang
    typescript
    rust
 
 Database
 --------
 
-Generators specific to database frameworks. Currently only SQL databases.
+Generators specific to database frameworks, including SQL and graph databases.
 
 .. toctree::
    :maxdepth: 1
@@ -93,6 +96,8 @@ Generators specific to database frameworks. Currently only SQL databases.
    sqltable
    sqlalchemy
    sqlvalidation
+   bigquery
+   typedb
 
 Others
 ------

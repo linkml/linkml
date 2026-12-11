@@ -194,7 +194,17 @@ class DocGenerator(Generator):
             self.example_runner = ExampleRunner(input_directory=Path(self.example_directory))
         super().__post_init__()
         self.logger = logging.getLogger(__name__)
-        self.schemaview = SchemaView(self.schema, merge_imports=self.mergeimports)
+        # Forward importmap/base_dir; the call to ``super().__post_init__``
+        # above built a ``self.schemaview`` with these honoured, and this
+        # overwrite must not drop them or URI-style imports resolved via
+        # ``--importmap`` will fall through to HTTP when ``mergeimports``
+        # triggers ``imports_closure()``.
+        self.schemaview = SchemaView(
+            self.schema,
+            merge_imports=self.mergeimports,
+            base_dir=self.base_dir,
+            importmap=self.importmap,
+        )
 
         # Override schemaview's get_mappings to use preserved URIs when needed
         if self.preserve_names:
@@ -403,6 +413,8 @@ class DocGenerator(Generator):
                 if curie:
                     return curie.split(":")[1]
             return camelcase(element.name)
+        elif type(element).class_name == "subset_definition":
+            return underscore(element.name)
         else:
             return camelcase(element.name)
 
@@ -456,6 +468,8 @@ class DocGenerator(Generator):
             return md_link
         link = md_link.rsplit("(")[-1][:-1]
         link = link.removesuffix(".md")
+        if link.startswith(("http://", "https://")):
+            return link
         return f"../{link}/"
 
     def link(self, e: Definition | DefinitionName, index_link: bool = False) -> str:
@@ -1095,6 +1109,17 @@ class DocGenerator(Generator):
             env.filters["enshorten"] = enshorten
         else:
             env.filters["enshorten"] = text_to_web
+        env.filters["mermaid_class_name"] = mermaid_class_name
+
+
+def mermaid_class_name(name: str) -> str:
+    """Backtick-escape a class name that Mermaid would not read as one plain identifier.
+
+    Registered as the ``mermaid_class_name`` Jinja filter for class diagram templates.
+    """
+    if name.replace("_", "").isalnum() and not name[:1].isdigit():
+        return name
+    return f"`{name}`"
 
 
 @shared_arguments(DocGenerator)
