@@ -16,6 +16,7 @@ Abstracts are listed in the same order as the [schedule](symposium-2026-schedule
 - **Presenter:** Aditi Gopalan
 - **Affiliation:** Sage Bionetworks
 - **Project:** [github.com/ncihtan/htan2-data-model](https://github.com/ncihtan/htan2-data-model)
+- **Slides:** <https://doi.org/10.5281/zenodo.24794743>
 
 The Human Tumor Atlas Network (HTAN) is a National Cancer Institute-funded program developing multimodal atlases of human cancers. For HTAN Phase 2, we rebuilt the data model in LinkML, creating twelve modules that cover clinical, biospecimen, sequencing, single-cell, imaging, spatial omics, and mass spectrometry imaging data. These modules are organized as an inheritance chain, starting from a shared core file class and extending to specific assay classes. This talk will focus on the schema tooling. We convert each LinkML class into a flat Draft-07 JSON Schema, which Synapse uses for project metadata validation. Large vocabularies, such as ICD-O-3, are generated from upstream ontology releases at build time rather than maintained manually. Each build generates reports on added and obsolete terms. Schema pull requests undergo multi-agent LLM review to check inheritance and test coverage against repository rules. We will share our successes, challenges, and key lessons learned.
 
@@ -47,6 +48,7 @@ This session discusses representing ontologies and detailed relationship statist
 - **Presenter:** Philip Strömert
 - **Affiliation:** TIB & NFDI4Chem
 - **Project:** [nfdi-de.github.io/dcat-ap-plus/latest](https://nfdi-de.github.io/dcat-ap-plus/latest/)
+- **Slides:** <https://doi.org/10.5281/zenodo.24787580>
 
 DCAT-AP+ is a LinkML-based extension of the DCAT Application Profile 3.0 that adds a provenance layer for describing how a dataset was generated and what it is about, using the Starting Point Terms of PROV-O, the QUDT ontology, and Dublin Core Terms.
 
@@ -57,6 +59,7 @@ DCAT-AP+ is domain-agnostic. It provides a generic set of classes and properties
 - **Presenter:** Damien Goutte-Gattat
 - **Affiliation:** German BioImaging e.V.
 - **Project:** [github.com/gouttegd/linkml-guidelines](https://github.com/gouttegd/linkml-guidelines)
+- **Slides:** <https://doi.org/10.5281/zenodo.24777026>
 
 Several projects in the bioimaging community have adopted or are on the verge of adopting LinkML as the schema definition language of choice to formally describe imaging (meta)data. For example, the QUAREP-LiMi Consortium is migrating its model for image acquisition metadata from XML Schema to LinkML; the Imaging-PHD project will use LinkML to define its Persistent Hardware Descriptors; and LinkML is under consideration to define at least parts of the Next Generation File Format (OME-NGFF, aka “OME-Zarr”).
 
@@ -67,6 +70,7 @@ This broadening adoption creates a need to ensure that independently developed L
 - **Presenter:** Diana McSpadden
 - **Affiliation:** Thomas Jefferson National Accelerator Facility
 - **Project:** [doi.org/10.18141/3376151](https://doi.org/10.18141/3376151)
+- **Slides:** <https://doi.org/10.5281/zenodo.24787830>
 
 As AI, scientific machine learning, and agentic workflows become central to Department of Energy (DOE) science, machine-actionable metadata must cover not only datasets but also models, agents, software, and computing resources. This talk presents a shared LinkML-based framework and extensible “xCards” for describing these resources. Each card pairs validated structured data with human-readable context, enabling automated processing and understanding. FAIR-aligned features include discovery, access, interoperability, reuse, governance, and AI use. Controlled vocabularies, persistent identifiers, and typed relationships connect artifacts into a navigable scientific resource network. Relationships such as is derived from, is trained on, processes, and runs on support provenance, workflow composition, and grounded agent reasoning. Governance, sensitivity, licensing, and access details enable responsible reuse by humans and machines. The presentation covers the schema, standards alignment, validation tools, and integration with emerging xCard registries and discovery services.
 
@@ -124,6 +128,7 @@ To address this need, we developed the Schema for Outcomes, Measurements & Assay
 - **Presenter:** Damion Dooley
 - **Affiliation:** Simon Fraser University
 - **Project:** [github.com/ClimateSmartAgCollab/term-harvester](https://github.com/ClimateSmartAgCollab/term-harvester/)
+- **Slides:** <https://doi.org/10.5281/zenodo.24803705>
 
 Data specifications need to draw upon established or defacto-standards for measurement and metadata variable content, including picklists. Many diverse sources of controlled vocabulary may be referenced, ranging from ontologies to SKOS vocabularies like AGROVOC, terminology portals like BioPortal or EMBL-EBI Ontology Lookup Service, and even web pages like STATSCAN or pdf documents from USDA. Organizing and keeping up-to-date controlled vocabulary from all these sources is quite a challenge. The term_harvester.py script and its growing library of document or API fetch-and-parse scripts enable retrieval of known-good vocabulary according to a configuration file for use by a particular project or more broadly, by an agency.
 
@@ -166,6 +171,7 @@ Tesserops is a purpose-built operations platform for sponsored research collabor
 - **Presenter:** Alex Walker
 - **Affiliation:** TypeDB
 - **Project:** [github.com/typedb/typedb](https://github.com/typedb/typedb)
+- **Slides:** <https://doi.org/10.5281/zenodo.25076448>
 
 LinkML and TypeDB were built independently but ended up making many of the same design choices. LinkML's classes, slots and hierarchies align closely with the inheritable entities, attributes, and multi-role relations of TypeDB.
 
@@ -201,6 +207,7 @@ Evidence synthesis, from systematic reviews to meta-analyses, depends on data ex
 - **Presenter:** Marcin Joachimiak
 - **Affiliation:** Lawrence Berkeley National Laboratory
 - **Project:** [github.com/bridge2ai/data-sheets-schema](https://github.com/bridge2ai/data-sheets-schema)
+- **Slides:** <https://doi.org/10.5281/zenodo.24844977>
 
 Scientific dataset documentation is scattered across publications, protocols, and repositories, making context difficult to recover and reuse. We present a workflow that combines a modular LinkML schema, semantic mappings, and schema-guided agentic AI extraction to generate machine-actionable Datasheets for Datasets (D4D). The workflow integrates document preprocessing, structured generation, deterministic validation, rendering, and rubric-based evaluation. We apply it to four NIH Bridge2AI resources (AI-READI, CHORUS, CM4AI, and VOICE), assessing full and D4D-Core records in 32 evaluations across four rubrics. Mean scores ranged from 91.0–97.3% for field presence and compliance and 79.0–94.3% for semantic quality. The open schema and toolchain provide researchers, curators, and repositories with reusable resources to create, review, and exchange dataset documentation. Future D4D work will expand metadata integration, collaborative curation, and evaluation across scientific domains.
 
@@ -209,6 +216,7 @@ Scientific dataset documentation is scattered across publications, protocols, an
 - **Presenter:** Noel McLoughlin
 - **Affiliation:** Open Engineering / TD Bank
 - **Project:** [github.com/noelmcloughlin/knowledge-trust-ladder](https://github.com/noelmcloughlin/knowledge-trust-ladder)
+- **Slides:** <https://doi.org/10.5281/zenodo.24953232>
 
 Knowledge Trust Ladder keeps a repository's scattered knowledge as a collection: catalogued, authenticated and explained, with the trust in every claim left visible
 
@@ -253,6 +261,7 @@ In BICAN, metadata models are built together with the scientists who produce the
 - **Presenter:** Damion Dooley
 - **Affiliation:** Simon Fraser University
 - **Project:** [github.com/cidgoh/DataHarmonizer](https://github.com/cidgoh/DataHarmonizer/)
+- **Slides:** <https://doi.org/10.5281/zenodo.24803659>
 
 Data Harmonizer is a standardized browser-based tabular data editor and validator that can be run offline and which directly implements LinkML data specifications. This open source project, created by the Centre for Infectious Disease Genomics and One Health (CIDGOH) at Simon Fraser University, has also taken in contributions from the LinkML development team and others. The previous 1.0 version application's theory and design paper, which introduces DataHarmonizer's initial epidemiology data sharing standardization mission, is available at <https://doi.org/10.1099/mgen.0.000908>, and a <https://www.youtube.com/watch?v=rdN2_Vhwb8E> video illustrate various features such as versioning and ontology-mapped picklists that resolve traditional spreadsheet limitations.
 
@@ -295,6 +304,7 @@ LinkML-Map lets you describe, in a YAML specification, how data in one LinkML sc
 - **Presenter:** Yaroslav Halchenko
 - **Affiliation:** Center for Open Neuroscience
 - **Project:** [github.com/dandi/dandi-schema](https://github.com/dandi/dandi-schema/)
+- **Slides:** <https://doi.org/10.5281/zenodo.24789456>
 
 DANDI is the NIH BRAIN Initiative archive for neurophysiology data: over 1,200 datasets (over 2.5 PB) in NWB, Zarr, BIDS, etc. Its metadata schema, dandi-schema, describes datasets and their assets, and has been maintained as Pydantic models with custom Python validators. JSON Schema and a JSON-LD context are generated from those models. These validate submissions in the Python/command-line client and the archive backend, and drive the web metadata editor and dataset landing pages. Constraints written as Python code never reach JSON Schema, and every component is pinned to one schema version, so we maintain upgrade and downgrade migrations.
 
