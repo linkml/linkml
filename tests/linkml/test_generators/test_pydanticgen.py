@@ -163,8 +163,10 @@ classes:
     assert type(thing.code) is str
     assert type(thing.closed_code) is str
     assert thing.code == "IE"
-    with pytest.raises(ValidationError):
+    assert mod.Thing(code="1").code == "1"
+    with pytest.raises(ValidationError) as excinfo:
         mod.Thing(code=1)
+    assert [(e["loc"], e["type"]) for e in excinfo.value.errors()] == [(("code",), "string_type")]
     code = mod.Thing.model_json_schema()["properties"]["code"]
     assert {"type": "string"} in code["anyOf"]
 
