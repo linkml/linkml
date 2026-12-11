@@ -417,7 +417,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">defaultdict</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Iterable</span><span class="p">,</span> <span class="n">Sequence</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Iterable</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">,</span> <span class="n">Sequence</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">copy</span><span class="w"> </span><span class="kn">import</span> <span class="n">copy</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">field</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">enum</span><span class="w"> </span><span class="kn">import</span> <span class="n">Enum</span><span class="p">,</span> <span class="n">unique</span>
@@ -659,6 +659,25 @@
 <span class="sd">    language-tagged.  Conforms to :rfc:`5646` (BCP 47).</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
+    <span class="n">exclude_metaslots</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Names of metamodel slots whose values are left out of the element metadata.</span>
+
+<span class="sd">    For example ``[&quot;from_schema&quot;]`` leaves out ``skos:inScheme`` on every class and</span>
+<span class="sd">    property. This applies to the metadata of classes, slots, enums, permissible</span>
+<span class="sd">    values and the ontology header; ``annotations`` are not affected. A single string</span>
+<span class="sd">    is one name. Only metaslots the generator writes can be named, see</span>
+<span class="sd">    :meth:`excludable_metaslots`. By default nothing is excluded.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="c1"># The metamodel classes of the elements that ``add_metadata`` writes metadata for.</span>
+    <span class="n">_METADATA_CLASSES</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]]</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="s2">&quot;schema_definition&quot;</span><span class="p">,</span>
+        <span class="s2">&quot;class_definition&quot;</span><span class="p">,</span>
+        <span class="s2">&quot;slot_definition&quot;</span><span class="p">,</span>
+        <span class="s2">&quot;enum_definition&quot;</span><span class="p">,</span>
+        <span class="s2">&quot;permissible_value&quot;</span><span class="p">,</span>
+    <span class="p">)</span>
+
     <span class="c1"># Metaslot ranges that represent human-readable text (eligible for language tags).</span>
     <span class="c1"># Everything else (uri, uriorcurie, datetime, boolean, integer, classes, enums, …)</span>
     <span class="c1"># is technical and must never be language-tagged.</span>
@@ -756,7 +775,84 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_language_resolver</span> <span class="o">=</span> <span class="n">LanguageTagResolver</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">default_language</span><span class="p">)</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">xsd_anyuri_as_iri</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">deprecation_warning</span><span class="p">(</span><span class="n">XSD_ANYURI_AS_IRI_OPTION</span><span class="p">,</span> <span class="n">stack_level</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">exclude_metaslots</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_metaslot_names</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">exclude_metaslots</span><span class="p">)</span>
+        <span class="n">error</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_exclude_metaslots_error</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">exclude_metaslots</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">metamodel_schemaview</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">error</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">error</span><span class="p">)</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">__post_init__</span><span class="p">()</span>
+
+    <span class="nd">@staticmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_writes_metaslot</span><span class="p">(</span><span class="n">msv</span><span class="p">:</span> <span class="n">SchemaView</span><span class="p">,</span> <span class="n">metaslot</span><span class="p">:</span> <span class="n">SlotDefinition</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Whether ``add_metadata`` writes the values of *metaslot*, an induced metamodel slot.</span>
+
+<span class="sd">        It writes the metaslots mapped outside the ``linkml:`` namespace whose range is</span>
+<span class="sd">        not a metamodel class.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">curie</span> <span class="o">=</span> <span class="n">msv</span><span class="o">.</span><span class="n">get_uri</span><span class="p">(</span><span class="n">metaslot</span><span class="p">,</span> <span class="n">native</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">expand</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+        <span class="k">return</span> <span class="ow">not</span> <span class="n">curie</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">&quot;linkml:&quot;</span><span class="p">)</span> <span class="ow">and</span> <span class="n">metaslot</span><span class="o">.</span><span class="n">range</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">msv</span><span class="o">.</span><span class="n">all_classes</span><span class="p">()</span>
+
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">excludable_metaslots</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">msv</span><span class="p">:</span> <span class="n">SchemaView</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The names of the metaslots that ``exclude_metaslots`` can name.</span>
+
+<span class="sd">        These are the metaslots ``add_metadata`` writes for at least one kind of element,</span>
+<span class="sd">        named as in a schema, e.g. ``exact_mappings`` for the metaslot ``exact mappings``.</span>
+
+<span class="sd">        &gt;&gt;&gt; from linkml_runtime.utils.introspection import package_schemaview</span>
+<span class="sd">        &gt;&gt;&gt; names = OwlSchemaGenerator.excludable_metaslots(package_schemaview(&quot;linkml_runtime.linkml_model.meta&quot;))</span>
+<span class="sd">        &gt;&gt;&gt; {&quot;from_schema&quot;, &quot;title&quot;, &quot;description&quot;, &quot;exact_mappings&quot;} &lt;= names</span>
+<span class="sd">        True</span>
+<span class="sd">        &gt;&gt;&gt; &quot;is_a&quot; in names</span>
+<span class="sd">        False</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="nb">frozenset</span><span class="p">(</span>
+            <span class="n">underscore</span><span class="p">(</span><span class="n">slot_name</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">class_name</span> <span class="ow">in</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_METADATA_CLASSES</span>
+            <span class="k">for</span> <span class="n">slot_name</span> <span class="ow">in</span> <span class="n">msv</span><span class="o">.</span><span class="n">class_slots</span><span class="p">(</span><span class="n">class_name</span><span class="p">)</span>
+            <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_writes_metaslot</span><span class="p">(</span><span class="n">msv</span><span class="p">,</span> <span class="n">msv</span><span class="o">.</span><span class="n">induced_slot</span><span class="p">(</span><span class="n">slot_name</span><span class="p">,</span> <span class="n">class_name</span><span class="p">))</span>
+        <span class="p">)</span>
+
+    <span class="nd">@staticmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_metaslot_names</span><span class="p">(</span><span class="n">names</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;*names* as a set of schema names; a single string is one name, not a sequence of characters.</span>
+
+<span class="sd">        A metaslot name with spaces is accepted in its schema form.</span>
+
+<span class="sd">        &gt;&gt;&gt; sorted(OwlSchemaGenerator._metaslot_names(&quot;from_schema&quot;))</span>
+<span class="sd">        [&#39;from_schema&#39;]</span>
+<span class="sd">        &gt;&gt;&gt; sorted(OwlSchemaGenerator._metaslot_names([&quot;exact mappings&quot;, &quot;title&quot;]))</span>
+<span class="sd">        [&#39;exact_mappings&#39;, &#39;title&#39;]</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">names</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+            <span class="n">names</span> <span class="o">=</span> <span class="p">[</span><span class="n">names</span><span class="p">]</span>
+        <span class="k">return</span> <span class="nb">frozenset</span><span class="p">(</span><span class="n">underscore</span><span class="p">(</span><span class="n">name</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span> <span class="ow">or</span> <span class="p">())</span>
+
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_exclude_metaslots_error</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">names</span><span class="p">:</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">msv</span><span class="p">:</span> <span class="n">SchemaView</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The message for the *names* that cannot be excluded, or ``None`` if all can.&quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">names</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="n">excludable</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">excludable_metaslots</span><span class="p">(</span><span class="n">msv</span><span class="p">)</span>
+        <span class="n">invalid</span> <span class="o">=</span> <span class="n">names</span> <span class="o">-</span> <span class="n">excludable</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">invalid</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="k">return</span> <span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;gen-owl does not write these metamodel slots, cannot exclude: </span><span class="si">{</span><span class="s1">&#39;, &#39;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">invalid</span><span class="p">))</span><span class="si">}</span><span class="s2">. &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;Metamodel slots that can be excluded: </span><span class="si">{</span><span class="s1">&#39;, &#39;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">excludable</span><span class="p">))</span><span class="si">}</span><span class="s2">&quot;</span>
+        <span class="p">)</span>
+
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">validate_generator_args</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">args</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Reject an ``exclude_metaslots`` name that gen-owl never writes.</span>
+
+<span class="sd">        :raises click.UsageError: if a name cannot be excluded.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">error</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_exclude_metaslots_error</span><span class="p">(</span>
+            <span class="bp">cls</span><span class="o">.</span><span class="n">_metaslot_names</span><span class="p">(</span><span class="n">args</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;exclude_metaslots&quot;</span><span class="p">)),</span>
+            <span class="n">package_schemaview</span><span class="p">(</span><span class="s2">&quot;linkml_runtime.linkml_model.meta&quot;</span><span class="p">),</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">error</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">click</span><span class="o">.</span><span class="n">UsageError</span><span class="p">(</span><span class="n">error</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_resolve_language</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">element</span><span class="p">:</span> <span class="s2">&quot;Definition | PermissibleValue | None&quot;</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Return the BCP 47 language tag for *element*, or ``None``.</span>
@@ -870,14 +966,13 @@
 
         <span class="c1"># iterate through all the assigned metamodel slots</span>
         <span class="k">for</span> <span class="n">metaslot_name</span><span class="p">,</span> <span class="n">metaslot_value</span> <span class="ow">in</span> <span class="nb">vars</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="n">metaslot_value</span><span class="p">:</span>
-                <span class="c1"># ignore if unset or an empty list</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">metaslot_value</span> <span class="ow">or</span> <span class="n">metaslot_name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">exclude_metaslots</span><span class="p">:</span>
+                <span class="c1"># ignore if unset, an empty list or excluded</span>
                 <span class="k">continue</span>
             <span class="n">metaslot_name</span> <span class="o">=</span> <span class="n">sn_mappings</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">metaslot_name</span><span class="p">)</span><span class="o">.</span><span class="n">name</span>
             <span class="n">metaslot</span> <span class="o">=</span> <span class="n">msv</span><span class="o">.</span><span class="n">induced_slot</span><span class="p">(</span><span class="n">metaslot_name</span><span class="p">,</span> <span class="n">e</span><span class="o">.</span><span class="n">class_name</span><span class="p">)</span>
-            <span class="n">metaslot_curie</span> <span class="o">=</span> <span class="n">msv</span><span class="o">.</span><span class="n">get_uri</span><span class="p">(</span><span class="n">metaslot</span><span class="p">,</span> <span class="n">native</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">expand</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">metaslot_curie</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">&quot;linkml:&quot;</span><span class="p">):</span>
-                <span class="c1"># only mapped properties</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_writes_metaslot</span><span class="p">(</span><span class="n">msv</span><span class="p">,</span> <span class="n">metaslot</span><span class="p">):</span>
+                <span class="c1"># only mapped properties; class-ranged values are not written</span>
                 <span class="k">continue</span>
             <span class="n">metaslot_uri</span> <span class="o">=</span> <span class="n">URIRef</span><span class="p">(</span><span class="n">msv</span><span class="o">.</span><span class="n">get_uri</span><span class="p">(</span><span class="n">metaslot</span><span class="p">,</span> <span class="n">native</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">expand</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
             <span class="k">if</span> <span class="n">metaslot_name</span> <span class="o">==</span> <span class="s2">&quot;description&quot;</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">has_profile</span><span class="p">(</span><span class="n">MetadataProfile</span><span class="o">.</span><span class="n">rdfs</span><span class="p">):</span>
@@ -890,15 +985,9 @@
                     <span class="n">obj</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_metaslot_term</span><span class="p">(</span><span class="n">metaslot_range</span><span class="p">,</span> <span class="n">v</span><span class="p">,</span> <span class="n">lang</span><span class="p">,</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">metaslot_name</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="n">uri</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
                 <span class="k">elif</span> <span class="n">metaslot_range</span> <span class="ow">in</span> <span class="n">msv</span><span class="o">.</span><span class="n">all_subsets</span><span class="p">():</span>
                     <span class="n">obj</span> <span class="o">=</span> <span class="n">Literal</span><span class="p">(</span><span class="n">v</span><span class="p">)</span>  <span class="c1"># TODO</span>
-                <span class="k">elif</span> <span class="n">metaslot_range</span> <span class="ow">in</span> <span class="n">msv</span><span class="o">.</span><span class="n">all_classes</span><span class="p">():</span>
-                    <span class="k">continue</span>
-                    <span class="c1"># if isinstance(v, str):</span>
-                    <span class="c1">#    obj = URIRef(msv.expand_curie(v))</span>
-                    <span class="c1"># else:</span>
-                    <span class="c1">#    logger.debug(f&quot;Skipping {uri} {metaslot_uri} =&gt; {v}&quot;)</span>
                 <span class="k">else</span><span class="p">:</span>
-                    <span class="c1"># Catch-all for ranges that are not types, subsets, or</span>
-                    <span class="c1"># classes -- in practice these are enum-ranged metaslots</span>
+                    <span class="c1"># Catch-all for ranges that are not types or subsets</span>
+                    <span class="c1"># (class ranges are skipped above) -- in practice these are enum-ranged metaslots</span>
                     <span class="c1"># such as ``pv_formula`` (range ``pv_formula_options``) on</span>
                     <span class="c1"># a PermissibleValue or ``obligation_level`` (range</span>
                     <span class="c1"># ``obligation_level_enum``) on a SlotDefinition. Their</span>
@@ -2430,6 +2519,15 @@
     <span class="p">),</span>
 <span class="p">)</span>
 <span class="nd">@click</span><span class="o">.</span><span class="n">option</span><span class="p">(</span>
+    <span class="s2">&quot;--exclude-metaslot&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;exclude_metaslots&quot;</span><span class="p">,</span>
+    <span class="n">multiple</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">help</span><span class="o">=</span><span class="p">(</span>
+        <span class="s2">&quot;Name of a metamodel slot whose values are left out of the element metadata, &quot;</span>
+        <span class="s2">&quot;e.g. from_schema to leave out skos:inScheme. Can be repeated.&quot;</span>
+    <span class="p">),</span>
+<span class="p">)</span>
+<span class="nd">@click</span><span class="o">.</span><span class="n">option</span><span class="p">(</span>
     <span class="s2">&quot;--diff-stable/--no-diff-stable&quot;</span><span class="p">,</span>
     <span class="n">default</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
     <span class="n">show_default</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
@@ -2457,6 +2555,7 @@
         <span class="n">metadata_profiles</span> <span class="o">=</span> <span class="p">[</span><span class="n">MetadataProfile</span><span class="p">(</span><span class="n">metadata_profile</span><span class="p">)]</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="n">metadata_profiles</span> <span class="o">=</span> <span class="p">[</span><span class="n">MetadataProfile</span><span class="o">.</span><span class="n">linkml</span><span class="p">]</span>
+    <span class="n">OwlSchemaGenerator</span><span class="o">.</span><span class="n">validate_generator_args</span><span class="p">(</span><span class="n">kwargs</span><span class="p">)</span>
     <span class="n">gen</span> <span class="o">=</span> <span class="n">OwlSchemaGenerator</span><span class="p">(</span><span class="n">yamlfile</span><span class="p">,</span> <span class="n">metadata_profiles</span><span class="o">=</span><span class="n">metadata_profiles</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
     <span class="nb">print</span><span class="p">(</span><span class="n">gen</span><span class="o">.</span><span class="n">serialize</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">))</span>
 
