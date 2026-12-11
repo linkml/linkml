@@ -6,7 +6,7 @@ from typing import Any, ClassVar, Optional, Union
 import hbreader
 import pytest
 import yaml
-from jsonasobj2 import JsonObj
+from linkml_runtime.utils.jsonasobj2 import JsonObj
 
 from linkml_runtime.linkml_model import Annotation, SchemaDefinition
 from linkml_runtime.utils.metamodelcore import empty_dict, empty_list

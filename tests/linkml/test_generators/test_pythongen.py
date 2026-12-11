@@ -5,13 +5,13 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 import yaml
-from jsonasobj2 import as_json
 
 from linkml.generators.pythongen import PythonGenerator
 from linkml_runtime.dumpers import yaml_dumper
 from linkml_runtime.linkml_model.meta import ClassDefinition, SlotDefinition
 from linkml_runtime.loaders import json_loader
 from linkml_runtime.utils.compile_python import compile_python
+from linkml_runtime.utils.jsonasobj2 import as_json
 
 pytestmark = pytest.mark.pythongen
 
