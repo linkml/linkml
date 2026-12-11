@@ -115,6 +115,13 @@ jobs:
         if: github.event_name == 'pull_request'
         uses: actions/dependency-review-action@v5.0.1
 
+      # A dated entry in `exclude-newer-package` lets one package through the
+      # cooldown early. Once the cooldown has passed that date the entry only
+      # holds the package back, so the next dependency change is told to drop it.
+      - name: Check for expired cooldown exemptions
+        if: steps.deps.outputs.changed == 'true'
+        run: python3 .github/scripts/check_cooldown_exemptions.py
+
       # Advisories against what main already has are Dependabot's to fix (alert,
       # then a grouped security PR), so ones newer than the grace period are
       # ignored here rather than racing it. One still unfixed after that means
