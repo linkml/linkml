@@ -24,6 +24,7 @@ The Human Tumor Atlas Network (HTAN) is a National Cancer Institute-funded progr
 - **Presenter:** Kacper Grzymkowski
 - **Affiliation:** NeverBlink
 - **Project:** [github.com/NeverBlink-OSS/ohi](https://github.com/NeverBlink-OSS/ohi)
+- **Slides:** <https://doi.org/10.5281/zenodo.24820875>
 
 While more ontology languages have appeared recently, most existing ontologies are still only available in OWL. Conversions to LinkML have so far been mostly done by hand or on a case-by-case basis. Our earlier work on SAREF-LinkML showed that ontologies can be converted with good results, but left open the question whether the approach can be scaled.
 
@@ -92,6 +93,7 @@ The National Institutes of Health (NIH) Strategic Plan for Data Science promotes
 - **Presenter:** Bruce W. Herr II
 - **Affiliation:** Indiana University
 - **Project:** [humanatlas.io](https://humanatlas.io)
+- **Slides:** <https://doi.org/10.5281/zenodo.24793891>
 
 The Human Reference Atlas (HRA) for the healthy, adult body is being developed by a team of international, interdisciplinary experts across 25+ consortia. It provides standard terminologies and data structures for describing specimens, biological structures, and spatial positions of experimental datasets and ontology-linked reference anatomical structures (ASs), cell types (CTs), and biomarkers (Bs). The presentation explains how the HRA Knowledge Graph is constructed including its extensible architecture, LinkML usage, automated normalization, enrichment, and publishing pipeline, Linked Open Data deployment, and access through SPARQL, REST APIs, and interactive applications.
 
@@ -143,8 +145,9 @@ The application allows users to selectively render classes in a left-to-right ow
 - **Presenter:** Charles Tapley Hoyt
 - **Affiliation:** RWTH Aachen University
 - **Project:** [github.com/biopragmatics/bioregistry](https://github.com/biopragmatics/bioregistry/)
+- **Slides:** <https://doi.org/10.5281/zenodo.24753476>
 
-LinkML schemas have a first-class notion of a prefix map, which connects CURIE prefixes to URI prefix expansions. The Bioregistry (and its domain-agnostic counterpart, the Semantic Farm) provides an actionable standard for CURIE prefixes and URI prefixes. This presentation introduces a new workflow for validating the prefix map in a given LinkML schema and suggesting improvements to bolster the schema's semantic interoperability. It's available through the Bioregistry Python package and CLI (bioregistry validate linkml).
+LinkML schemas have a first-class notion of a prefix map, which connects CURIE prefixes to URI prefix expansions. The Bioregistry (and its domain-agnostic counterpart, the Semantic Farm) provides an actionable standard for CURIE prefixes and URI prefixes. This presentation introduces a new workflow for validating the prefix map in a given LinkML schema and suggesting improvements to bolster the schema's semantic interoperability. It's available through the Bioregistry Python package and CLI (`bioregistry validate linkml`).
 
 For further reading, see <https://cthoyt.com/2026/01/06/bioregistry-linkml-validation.html>
 
@@ -173,6 +176,7 @@ We present the end-to-end toolchain connecting the two ecosystems: compiling Lin
 - **Presenter:** Piotr Sowiński
 - **Affiliation:** NeverBlink
 - **Project:** [linkml.ohi.dev](https://linkml.ohi.dev/)
+- **Slides:** <https://doi.org/10.5281/zenodo.24821217>
 
 Apache Ossie (incubating), formerly OSI, is a new open initiative, creating specifications for exchanging semantic metadata between analytical and AI systems. Ossie is supported by many leading companies in data, AI, and finance. Ossie’s ontology layer describes business concepts, with mappings to BI metrics. LinkML, as a general-purpose modelling language addresses an overlapping problem. As both communities grow, it is worth asking how closely the two languages align and how to make them interoperable.
 
@@ -210,9 +214,10 @@ Knowledge Trust Ladder keeps a repository's scattered knowledge as a collection:
 
 ### ORINOCO and ORINOCO-Lite: one LinkML-modelled knowledge base behind a research group’s website, slides, etc
 
-- **Presenter:** Yaroslav Halchenko
+- **Presenter:** John Lee
 - **Affiliation:** Center for Open Neuroscience
 - **Project:** [github.com/ORINOCO-Lite](https://github.com/ORINOCO-Lite)
+- **Slides:** <https://doi.org/10.5281/zenodo.24787903>
 
 Research groups keep the same facts about people, projects, publications and funding in many places: the website, reports, CVs, slides. ORINOCO, developed by Michael Hanke’s Psychoinformatics group (Forschungszentrum Jülich), turns these facts into structured, linked records. They follow LinkML schemas from concepts.datalad.org, are edited through forms that the shacl-vue editor generates from the model, and are stored and served by dedicated services.
 
@@ -225,6 +230,7 @@ We will introduce the schemas, compare the two deployments, and show what one se
 - **Presenter:** Alireza Furutanpey
 - **Affiliation:** NeverBlink
 - **Project:** [ohi.dev](https://ohi.dev)
+- **Slides:** <https://doi.org/10.5281/zenodo.24820569>
 
 Ontologies are meant to be reused, but in practice reuse is difficult. They are published across many institutional websites, their locations change and websites go down, versions are unclear, and they are available in only one or two formats. As a result, both people and AI agents often create new terms instead of reusing established ones.
 
@@ -257,6 +263,7 @@ DataHarmonizer's 2.0 vision will be demonstrated - the smooth incorporation of m
 - **Presenter:** James Overton
 - **Affiliation:** Knocean Inc.
 - **Project:** [github.com/rltbl/relatable](https://github.com/rltbl/relatable)
+- **Slides:** <https://doi.org/10.5281/zenodo.24789106>
 
 Relatable is a new tool for connecting your data. Backed by a SQL database, it handles large collections of messy data while you clean them and connect them to terminologies and ontologies. We will demonstrate how you can use your LinkML schema with a Relatable project to load, validate, edit, and share your data.
 
@@ -265,6 +272,7 @@ Relatable is a new tool for connecting your data. Backed by a SQL database, it h
 - **Presenter:** Piotr Sowiński
 - **Affiliation:** NeverBlink
 - **Project:** [linkml.ohi.dev](https://linkml.ohi.dev/)
+- **Slides:** <https://doi.org/10.5281/zenodo.24821037>
 
 Data models often need to be reused across many platforms, processed quickly, and turned reliably into code. LinkML is a mature language for semantic modelling, but its first implementation is written in Python. This makes it hard to use in the JVM or web browsers, and too slow for interactive apps or huge schemas.
 
