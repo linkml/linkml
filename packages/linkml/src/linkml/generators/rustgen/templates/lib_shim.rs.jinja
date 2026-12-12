@@ -18,7 +18,7 @@ where
 {
     let file = std::fs::File::open(path)?;
     let reader = std::io::BufReader::new(file);
-    let parsed = serde_yml::from_reader(reader)?;
+    let parsed = yaml_serde::from_reader(reader)?;
     Ok(parsed)
 }
 
