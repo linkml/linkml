@@ -24,6 +24,7 @@ The Human Tumor Atlas Network (HTAN) is a National Cancer Institute-funded progr
 - **Presenter:** Kacper Grzymkowski
 - **Affiliation:** NeverBlink
 - **Project:** [github.com/NeverBlink-OSS/ohi](https://github.com/NeverBlink-OSS/ohi)
+- **Slides:** <https://doi.org/10.5281/zenodo.24820875>
 
 While more ontology languages have appeared recently, most existing ontologies are still only available in OWL. Conversions to LinkML have so far been mostly done by hand or on a case-by-case basis. Our earlier work on SAREF-LinkML showed that ontologies can be converted with good results, but left open the question whether the approach can be scaled.
 
@@ -61,6 +62,14 @@ Several projects in the bioimaging community have adopted or are on the verge of
 
 This broadening adoption creates a need to ensure that independently developed LinkML schemas are interoperable. To that effect, we are establishing a set of guidelines and recommendations for schema authors, that we propose as a complement to LinkML’s own documentation. The guidelines aim to promote schemas that are easily reusable, composable, and extensible while preserving backward, and ideally forward, compatibility.
 
+### A Shared LinkML Metadata Schema for FAIR, Machine-Actionable Scientific Data, Models, Agents, and Resources
+
+- **Presenter:** Diana McSpadden
+- **Affiliation:** Thomas Jefferson National Accelerator Facility
+- **Project:** [doi.org/10.18141/3376151](https://doi.org/10.18141/3376151)
+
+As AI, scientific machine learning, and agentic workflows become central to Department of Energy (DOE) science, machine-actionable metadata must cover not only datasets but also models, agents, software, and computing resources. This talk presents a shared LinkML-based framework and extensible “xCards” for describing these resources. Each card pairs validated structured data with human-readable context, enabling automated processing and understanding. FAIR-aligned features include discovery, access, interoperability, reuse, governance, and AI use. Controlled vocabularies, persistent identifiers, and typed relationships connect artifacts into a navigable scientific resource network. Relationships such as is derived from, is trained on, processes, and runs on support provenance, workflow composition, and grounded agent reasoning. Governance, sensitivity, licensing, and access details enable responsible reuse by humans and machines. The presentation covers the schema, standards alignment, validation tools, and integration with emerging xCard registries and discovery services.
+
 ## Session 2: Public-sector, library, geo & cross-domain schemas
 
 ### Making the “Common” in CDEs More Common Using LinkML and Microschemas
@@ -84,6 +93,7 @@ The National Institutes of Health (NIH) Strategic Plan for Data Science promotes
 - **Presenter:** Bruce W. Herr II
 - **Affiliation:** Indiana University
 - **Project:** [humanatlas.io](https://humanatlas.io)
+- **Slides:** <https://doi.org/10.5281/zenodo.24793891>
 
 The Human Reference Atlas (HRA) for the healthy, adult body is being developed by a team of international, interdisciplinary experts across 25+ consortia. It provides standard terminologies and data structures for describing specimens, biological structures, and spatial positions of experimental datasets and ontology-linked reference anatomical structures (ASs), cell types (CTs), and biomarkers (Bs). The presentation explains how the HRA Knowledge Graph is constructed including its extensible architecture, LinkML usage, automated normalization, enrichment, and publishing pipeline, Linked Open Data deployment, and access through SPARQL, REST APIs, and interactive applications.
 
@@ -135,8 +145,9 @@ The application allows users to selectively render classes in a left-to-right ow
 - **Presenter:** Charles Tapley Hoyt
 - **Affiliation:** RWTH Aachen University
 - **Project:** [github.com/biopragmatics/bioregistry](https://github.com/biopragmatics/bioregistry/)
+- **Slides:** <https://doi.org/10.5281/zenodo.24753476>
 
-LinkML schemas have a first-class notion of a prefix map, which connects CURIE prefixes to URI prefix expansions. The Bioregistry (and its domain-agnostic counterpart, the Semantic Farm) provides an actionable standard for CURIE prefixes and URI prefixes. This presentation introduces a new workflow for validating the prefix map in a given LinkML schema and suggesting improvements to bolster the schema's semantic interoperability. It's available through the Bioregistry Python package and CLI (bioregistry validate linkml).
+LinkML schemas have a first-class notion of a prefix map, which connects CURIE prefixes to URI prefix expansions. The Bioregistry (and its domain-agnostic counterpart, the Semantic Farm) provides an actionable standard for CURIE prefixes and URI prefixes. This presentation introduces a new workflow for validating the prefix map in a given LinkML schema and suggesting improvements to bolster the schema's semantic interoperability. It's available through the Bioregistry Python package and CLI (`bioregistry validate linkml`).
 
 For further reading, see <https://cthoyt.com/2026/01/06/bioregistry-linkml-validation.html>
 
@@ -165,6 +176,7 @@ We present the end-to-end toolchain connecting the two ecosystems: compiling Lin
 - **Presenter:** Piotr Sowiński
 - **Affiliation:** NeverBlink
 - **Project:** [linkml.ohi.dev](https://linkml.ohi.dev/)
+- **Slides:** <https://doi.org/10.5281/zenodo.24821217>
 
 Apache Ossie (incubating), formerly OSI, is a new open initiative, creating specifications for exchanging semantic metadata between analytical and AI systems. Ossie is supported by many leading companies in data, AI, and finance. Ossie’s ontology layer describes business concepts, with mappings to BI metrics. LinkML, as a general-purpose modelling language addresses an overlapping problem. As both communities grow, it is worth asking how closely the two languages align and how to make them interoperable.
 
@@ -174,7 +186,7 @@ To put this into practice, we built converters in both directions, in ohi LinkML
 
 We will close with a discussion of where the two communities could align, including metamodel features, handling non-standard extensions, and common tooling.
 
-## Session 4: LinkML × AI / agentic
+## Session 4: LinkML × AI / agentic and curation workflows
 
 ### litschema: Turn a folder of PDFs into a dataset you can defend
 
@@ -200,21 +212,25 @@ Scientific dataset documentation is scattered across publications, protocols, an
 
 Knowledge Trust Ladder keeps a repository's scattered knowledge as a collection: catalogued, authenticated and explained, with the trust in every claim left visible
 
-### Fixing category errors in single cell annotation
+### ORINOCO and ORINOCO-Lite: one LinkML-modelled knowledge base behind a research group’s website, slides, etc
 
-- **Presenter:** Sid Cox
-- **Affiliation:** Broad Institute
-- **Project:** [broadinstitute.github.io/warp/docs/Pipelines/scANVI_Pipeline/README](https://broadinstitute.github.io/warp/docs/Pipelines/scANVI_Pipeline/README)
+- **Presenter:** John Lee
+- **Affiliation:** Center for Open Neuroscience
+- **Project:** [github.com/ORINOCO-Lite](https://github.com/ORINOCO-Lite)
+- **Slides:** <https://doi.org/10.5281/zenodo.24787903>
 
-Modern single-cell reference atlases combine high-throughput transcriptomic measurements with multi-level biological taxonomies and curated ontologies. In the Allen Institute and BICAN Whole Mouse Brain consensus atlas (AIT33), 7.64 million cells across 372 donors are organised into five nested levels of detail: 9 neighbourhoods at the top, 43 classes, 414 subclasses, 1,386 supertypes, and 6,721 clusters at the leaf level, cross-referenced to the Cell Ontology (CL) and the Uberon anatomy ontology. In production pipelines such as Broad DSP's WARP scANVI workflow, semi-supervised deep generative models take raw transcript counts across 21,205 genes and assign cell-type labels at each level of this taxonomy.
+Research groups keep the same facts about people, projects, publications and funding in many places: the website, reports, CVs, slides. ORINOCO, developed by Michael Hanke’s Psychoinformatics group (Forschungszentrum Jülich), turns these facts into structured, linked records. They follow LinkML schemas from concepts.datalad.org, are edited through forms that the shacl-vue editor generates from the model, and are stored and served by dedicated services.
 
-When cell-type predictions are exported into downstream tables, knowledge graphs, or ontology files, data pipelines routinely commit a category error: they collapse three fundamentally different kinds of statement into a single representation.
+ORINOCO-Lite, developed and used at the Center for Open Neuroscience, brings the same model and editor to GitHub, so a group need not deploy any services. Records live in a repository in YAML files, edits made with agentic AI (or via shacl-vue) as pull requests, and CI validates and builds the outputs. A template lets a new group start its own site.
+
+We will introduce the schemas, compare the two deployments, and show what one set of records yields: the group website at centerforopenneuroscience.org, a graph explorer, and materializations such as an acknowledgement slide.
 
 ### ohi.dev: An ontology and LinkML schema package manager, for humans and agents
 
 - **Presenter:** Alireza Furutanpey
 - **Affiliation:** NeverBlink
 - **Project:** [ohi.dev](https://ohi.dev)
+- **Slides:** <https://doi.org/10.5281/zenodo.24820569>
 
 Ontologies are meant to be reused, but in practice reuse is difficult. They are published across many institutional websites, their locations change and websites go down, versions are unclear, and they are available in only one or two formats. As a result, both people and AI agents often create new terms instead of reusing established ones.
 
@@ -222,13 +238,13 @@ ohi.dev addresses this by treating ontologies as versioned packages. It provides
 
 In this talk we explain the problem ohi.dev solves and show the main ways to use it, from single searches on the command line to managing the ontologies of a whole project. We then demonstrate how AI agents can use ohi.dev as a tool, through sample workflows, and what are the benefits of this approach.
 
-### A Shared LinkML Metadata Schema for FAIR, Machine-Actionable Scientific Data, Models, Agents, and Resources
+### From the Lab to the Knowledge Graph: Building BICAN Metadata Models with LinkML
 
-- **Presenter:** Diana McSpadden
-- **Affiliation:** Thomas Jefferson National Accelerator Facility
-- **Project:** [doi.org/10.18141/3376151](https://doi.org/10.18141/3376151)
+- **Presenter:** Dorota Jarecka
+- **Affiliation:** Massachusetts Institute of Technology
+- **Project:** [brain-bican.github.io/models](https://brain-bican.github.io/models/)
 
-As AI, scientific machine learning, and agentic workflows become central to Department of Energy (DOE) science, machine-actionable metadata must cover not only datasets but also models, agents, software, and computing resources. This talk presents a shared LinkML-based framework and extensible “xCards” for describing these resources. Each card pairs validated structured data with human-readable context, enabling automated processing and understanding. FAIR-aligned features include discovery, access, interoperability, reuse, governance, and AI use. Controlled vocabularies, persistent identifiers, and typed relationships connect artifacts into a navigable scientific resource network. Relationships such as is derived from, is trained on, processes, and runs on support provenance, workflow composition, and grounded agent reasoning. Governance, sensitivity, licensing, and access details enable responsible reuse by humans and machines. The presentation covers the schema, standards alignment, validation tools, and integration with emerging xCard registries and discovery services.
+In BICAN, metadata models are built together with the scientists who produce the data. We start by collecting the fields a lab records, with their definitions, units and example values, in simple tables. These tables are submitted as pull requests to the BICAN Metadata and Ontology Working Group repository, where they are reviewed, aligned with existing fields and ontologies, and versioned. The same CSV tables are the source of the LinkML model: schemasheets turns them into a LinkML schema, and automated workflows generate the other formats (JSON Schema, Python classes, diagrams and documentation). Finally, bkbit, our Python toolkit, reads the data files, creates objects validated against the model, links them through provenance, and writes JSON-LD or Turtle that can be ingested  into the BICAN knowledge graph.
 
 ## Session 5: Tools, generators & workflows II
 
@@ -247,6 +263,7 @@ DataHarmonizer's 2.0 vision will be demonstrated - the smooth incorporation of m
 - **Presenter:** James Overton
 - **Affiliation:** Knocean Inc.
 - **Project:** [github.com/rltbl/relatable](https://github.com/rltbl/relatable)
+- **Slides:** <https://doi.org/10.5281/zenodo.24789106>
 
 Relatable is a new tool for connecting your data. Backed by a SQL database, it handles large collections of messy data while you clean them and connect them to terminologies and ontologies. We will demonstrate how you can use your LinkML schema with a Relatable project to load, validate, edit, and share your data.
 
@@ -255,6 +272,7 @@ Relatable is a new tool for connecting your data. Backed by a SQL database, it h
 - **Presenter:** Piotr Sowiński
 - **Affiliation:** NeverBlink
 - **Project:** [linkml.ohi.dev](https://linkml.ohi.dev/)
+- **Slides:** <https://doi.org/10.5281/zenodo.24821037>
 
 Data models often need to be reused across many platforms, processed quickly, and turned reliably into code. LinkML is a mature language for semantic modelling, but its first implementation is written in Python. This makes it hard to use in the JVM or web browsers, and too slow for interactive apps or huge schemas.
 

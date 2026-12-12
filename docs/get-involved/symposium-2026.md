@@ -5,6 +5,13 @@
 ## About the Symposium
 Over two days, presenters from across the LinkML community will share their work on schemas, domain modelling, tools, generators, workflows, and AI. All presenters share our open science philosophy, and every talk links to an openly accessible project. You can find each project link on the abstracts page.
 
+## Summary
+The first Virtual LinkML Symposium took place online on December 2 and 3, 2026. A keynote by Chris Mungall and 28 talks in five sessions drew between 54 and 79 participants from research consortia, national laboratories, public-sector programmes, heritage and library projects, and industry.
+
+Five themes ran through the programme: schemas built in layers, with shared base profiles and domain extensions; moving existing models such as OWL ontologies, Pydantic classes and SHACL shapes into LinkML; LinkML schemas as guardrails for AI agents that extract data, with receipts and human review; tooling beyond the Python implementation, including Scala, Rust, TypeDB and Apache Ossie; and making schemas readable for people, with schema explorers, simplified diagrams and spreadsheet-based tools.
+
+The closing session set three priorities for 2027: a formal specification of LinkML, generators that fit real use cases, and a governance process for the metamodel. The first request-for-comments meeting on the specification is on January 28, 2027. Session recordings are on the [LinkML YouTube channel](https://www.youtube.com/@LinkML-org), slides are in the [LinkML Zenodo community](https://zenodo.org/communities/linkml/), and the full programme is on the [abstract page](symposium-2026-abstracts.md). The full workshop report is available on [Zenodo](https://doi.org/10.5281/zenodo.24874697).
+
 ## Logistics
 ### When
 December 2 and 3, 2026 from 15:00 – 19:00 UTC (16:00–20:00 CET Berlin/Paris, 07:00–11:00 PST US West)
@@ -16,7 +23,7 @@ Zoom. The Zoom link for the Symposium will be shared after you register.
 The symposium will be posted on the [LinkML YouTube channel](https://www.youtube.com/@LinkML-org), so you can watch any talks you miss.
 
 ## Register for the Symposium
-**While participation is free, registration via [this form](https://forms.gle/V6CxJkqx3FdqPjqn8) is required to join.** <br> Once you submit the registration form, you will receive an .ics calendar link via email to block the time on your calendar.
+Registration closed at 23:00 on December 1, 2026.
 
 ## Schedule and Abstracts
 Here is a quick look at both days. All times are in UTC, and the schedule is currently under review and subject to change. Select a session to see its talks on the schedule page. You can read the abstract for every presentation on the [abstracts page](symposium-2026-abstracts.md).
@@ -35,7 +42,7 @@ Here is a quick look at both days. All times are in UTC, and the schedule is cur
 - 15:00–15:10: [Welcome](symposium-2026-schedule.md#welcome)
 - 15:10–16:20: [Session 3: Tools, generators & workflows I](symposium-2026-schedule.md#session-3-tools-generators--workflows-i)
 - 16:20–16:30: Break
-- 16:30–17:40: [Session 4: LinkML × AI / agentic](symposium-2026-schedule.md#session-4-linkml--ai--agentic)
+- 16:30–17:40: [Session 4: LinkML × AI / agentic and curation workflows](symposium-2026-schedule.md#session-4-linkml--ai--agentic-and-curation-workflows)
 - 17:40–17:50: Break
 - 17:50–18:50: [Session 5: Tools, generators & workflows II](symposium-2026-schedule.md#session-5-tools-generators--workflows-ii)
 - 18:50–19:00: [Wrap Up](symposium-2026-schedule.md#wrap-up-1)
