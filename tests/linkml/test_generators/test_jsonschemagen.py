@@ -2081,56 +2081,106 @@ classes:
     assert generated["$defs"]["MyClass"]["properties"]["value"]["type"] == ["string", "null"]
 
 
+# The reproducer from https://github.com/linkml/linkml/issues/4362, with two more slots:
+# one that combines equals_string with equals_string_in, and one that is required.
 EQUALS_CONSTRAINTS_SCHEMA = """
-id: https://example.org/equals
-name: equals
+id: test
+name: test
 prefixes:
   linkml: https://w3id.org/linkml/
-  ex: https://example.org/equals/
 imports:
   - linkml:types
-default_prefix: ex
 default_range: string
+
+slots:
+  pitches_a:
+    equals_string_in:
+      - fastball
+      - curveball
+      - slider
+  pitches_b:
+    any_of:
+      - equals_string: fastball
+      - equals_string: curveball
+      - equals_string: slider
+  pitches_c:
+    equals_string: fastball
+  pitches_d:
+    range: Pitch
+  speed:
+    range: integer
+    equals_number: 90
+  pitches_e:
+    equals_string: fastball
+    equals_string_in:
+      - fastball
+      - curveball
+  first_pitch:
+    required: true
+    equals_string: fastball
+
+enums:
+  Pitch:
+    permissible_values:
+      fastball:
+      curveball:
+      slider:
+
 classes:
-  Thing:
-    attributes:
-      code:
-        equals_string: x
-      count:
-        range: integer
-        equals_number: 3
-      color:
-        equals_string_in: [red, blue]
-      narrowed:
-        equals_string: red
-        equals_string_in: [red, blue]
-      required_code:
-        required: true
-        equals_string: x
+  Test:
+    slots:
+      - pitches_a
+      - pitches_b
+      - pitches_c
+      - pitches_d
+      - speed
+      - pitches_e
+      - first_pitch
 """
+
+NULL_PITCHES = {
+    "pitches_a": None,
+    "pitches_b": None,
+    "pitches_c": None,
+    "pitches_d": None,
+    "speed": None,
+    "pitches_e": None,
+}
 
 
 @pytest.mark.parametrize(
     ("instance", "valid"),
     [
-        ({"required_code": "x", "code": None, "count": None, "color": None, "narrowed": None}, True),
-        ({"required_code": "x", "code": "x", "count": 3, "color": "blue", "narrowed": "red"}, True),
-        ({"required_code": "x", "code": "y"}, False),
-        ({"required_code": "x", "count": 4}, False),
-        ({"required_code": "x", "color": "green"}, False),
-        ({"required_code": "x", "narrowed": "blue"}, False),
-        ({"required_code": None}, False),
+        ({"first_pitch": "fastball", **NULL_PITCHES}, True),
+        (
+            {
+                "first_pitch": "fastball",
+                "pitches_a": "slider",
+                "pitches_b": "curveball",
+                "pitches_c": "fastball",
+                "pitches_d": "slider",
+                "speed": 90,
+                "pitches_e": "fastball",
+            },
+            True,
+        ),
+        ({"first_pitch": "fastball", "pitches_a": "knuckleball"}, False),
+        ({"first_pitch": "fastball", "pitches_c": "curveball"}, False),
+        ({"first_pitch": "fastball", "speed": 91}, False),
+        ({"first_pitch": "fastball", "pitches_e": "curveball"}, False),
+        ({"first_pitch": None}, False),
     ],
 )
 def test_optional_equals_constraints_accept_null(tmp_path, instance, valid):
     """An optional slot with equals_string, equals_number or equals_string_in accepts null.
 
     Regression test for https://github.com/linkml/linkml/issues/4362: the generator added
-    ``null`` to the slot's ``type`` but not to its ``const`` or ``enum``, so null failed.
+    ``null`` to the slot's ``type`` but not to its ``const`` or ``enum``, so null failed,
+    while an enum range (pitches_d) or an any_of (pitches_b) already accepted it.
     """
-    schema_file = tmp_path / "equals.yaml"
+    schema_file = tmp_path / "myschema.yaml"
     schema_file.write_text(EQUALS_CONSTRAINTS_SCHEMA)
-    generated = json.loads(JsonSchemaGenerator(str(schema_file), top_class="Thing").serialize())
+    generated = json.loads(JsonSchemaGenerator(str(schema_file), top_class="Test").serialize())
     validator = jsonschema.Draft7Validator(generated)
 
     assert validator.is_valid(instance) is valid
@@ -2138,11 +2188,11 @@ def test_optional_equals_constraints_accept_null(tmp_path, instance, valid):
 
 def test_optional_equals_constraints_without_include_null(tmp_path):
     """With include_null off, an optional slot with equals_string still rejects null."""
-    schema_file = tmp_path / "equals.yaml"
+    schema_file = tmp_path / "myschema.yaml"
     schema_file.write_text(EQUALS_CONSTRAINTS_SCHEMA)
-    generated = json.loads(JsonSchemaGenerator(str(schema_file), top_class="Thing", include_null=False).serialize())
-    properties = generated["$defs"]["Thing"]["properties"]
+    generated = json.loads(JsonSchemaGenerator(str(schema_file), top_class="Test", include_null=False).serialize())
+    properties = generated["$defs"]["Test"]["properties"]
 
-    assert properties["code"]["const"] == "x"
-    assert properties["color"]["enum"] == ["red", "blue"]
-    assert not jsonschema.Draft7Validator(generated).is_valid({"required_code": "x", "code": None})
+    assert properties["pitches_c"]["const"] == "fastball"
+    assert properties["pitches_a"]["enum"] == ["fastball", "curveball", "slider"]
+    assert not jsonschema.Draft7Validator(generated).is_valid({"first_pitch": "fastball", "pitches_c": None})
