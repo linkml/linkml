@@ -2079,3 +2079,70 @@ classes:
     generated = json.loads(JsonSchemaGenerator(str(schema_file)).serialize())
 
     assert generated["$defs"]["MyClass"]["properties"]["value"]["type"] == ["string", "null"]
+
+
+EQUALS_CONSTRAINTS_SCHEMA = """
+id: https://example.org/equals
+name: equals
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/equals/
+imports:
+  - linkml:types
+default_prefix: ex
+default_range: string
+classes:
+  Thing:
+    attributes:
+      code:
+        equals_string: x
+      count:
+        range: integer
+        equals_number: 3
+      color:
+        equals_string_in: [red, blue]
+      narrowed:
+        equals_string: red
+        equals_string_in: [red, blue]
+      required_code:
+        required: true
+        equals_string: x
+"""
+
+
+@pytest.mark.parametrize(
+    ("instance", "valid"),
+    [
+        ({"required_code": "x", "code": None, "count": None, "color": None, "narrowed": None}, True),
+        ({"required_code": "x", "code": "x", "count": 3, "color": "blue", "narrowed": "red"}, True),
+        ({"required_code": "x", "code": "y"}, False),
+        ({"required_code": "x", "count": 4}, False),
+        ({"required_code": "x", "color": "green"}, False),
+        ({"required_code": "x", "narrowed": "blue"}, False),
+        ({"required_code": None}, False),
+    ],
+)
+def test_optional_equals_constraints_accept_null(tmp_path, instance, valid):
+    """An optional slot with equals_string, equals_number or equals_string_in accepts null.
+
+    Regression test for https://github.com/linkml/linkml/issues/4362: the generator added
+    ``null`` to the slot's ``type`` but not to its ``const`` or ``enum``, so null failed.
+    """
+    schema_file = tmp_path / "equals.yaml"
+    schema_file.write_text(EQUALS_CONSTRAINTS_SCHEMA)
+    generated = json.loads(JsonSchemaGenerator(str(schema_file), top_class="Thing").serialize())
+    validator = jsonschema.Draft7Validator(generated)
+
+    assert validator.is_valid(instance) is valid
+
+
+def test_optional_equals_constraints_without_include_null(tmp_path):
+    """With include_null off, an optional slot with equals_string still rejects null."""
+    schema_file = tmp_path / "equals.yaml"
+    schema_file.write_text(EQUALS_CONSTRAINTS_SCHEMA)
+    generated = json.loads(JsonSchemaGenerator(str(schema_file), top_class="Thing", include_null=False).serialize())
+    properties = generated["$defs"]["Thing"]["properties"]
+
+    assert properties["code"]["const"] == "x"
+    assert properties["color"]["enum"] == ["red", "blue"]
+    assert not jsonschema.Draft7Validator(generated).is_valid({"required_code": "x", "code": None})
