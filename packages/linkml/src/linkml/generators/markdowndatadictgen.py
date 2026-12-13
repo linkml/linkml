@@ -179,9 +179,23 @@ class DiagramRenderer:
         self._diagram_counter = 0
 
     def format_svg(self, svg_content: str) -> str:
-        """Pretty-format SVG content with proper indentation."""
+        """Pretty-format SVG content with proper indentation.
+
+        The content of ``<foreignObject>`` elements is HTML whose whitespace can matter
+        (Mermaid sets ``white-space: break-spaces`` on wrapped labels), so it is written unchanged.
+        """
         try:
             dom = minidom.parseString(svg_content)
+
+            # Swap each foreignObject's children for a placeholder, so toprettyxml cannot indent them.
+            verbatim: dict[str, str] = {}
+            for i, foreign_object in enumerate(dom.getElementsByTagNameNS("*", "foreignObject")):
+                token = f"@@FOREIGN_OBJECT_{i}@@"
+                verbatim[token] = "".join(child.toxml() for child in foreign_object.childNodes)
+                while foreign_object.firstChild:
+                    foreign_object.removeChild(foreign_object.firstChild)
+                foreign_object.appendChild(dom.createTextNode(token))
+
             pretty_xml = dom.toprettyxml(indent="  ", encoding=None)
 
             # Remove the XML declaration line if present
@@ -199,7 +213,10 @@ class DiagramRenderer:
                 cleaned_lines.append(line)
                 prev_blank = is_blank
 
-            return "\n".join(cleaned_lines).strip() + "\n"
+            formatted = "\n".join(cleaned_lines).strip() + "\n"
+            for token, content in verbatim.items():
+                formatted = formatted.replace(token, content)
+            return formatted
 
         except Exception as e:
             logging.debug(f"Failed to pretty-format SVG: {e}")
