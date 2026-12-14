@@ -510,3 +510,79 @@ classes:
     person_uri = subjects[0]
     assert (person_uri, EX.name, Literal("Alice")) in g
     assert (person_uri, EX.age, Literal(30)) in g
+
+
+def test_rdflib_any_range_iri_reference_roundtrip():
+    """Verify RDFLibLoader preserves IRI values on ``range: Any`` slots (issue #4373)."""
+    from linkml.generators.pythongen import PythonGenerator
+
+    schema_yaml = """
+id: https://example.org/any
+name: anyschema
+prefixes:
+  ex: https://example.org/any/
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+default_range: string
+imports:
+  - linkml:types
+slots:
+  id:
+    identifier: true
+  things:
+    range: Thing
+    multivalued: true
+    inlined_as_list: true
+  related:
+    range: Any
+    multivalued: true
+classes:
+  Any:
+    class_uri: linkml:Any
+  Root:
+    tree_root: true
+    slots:
+      - things
+  Thing:
+    slots:
+      - id
+      - related
+"""
+    ns: dict = {}
+    exec(PythonGenerator(schema_yaml).serialize(), ns)
+    root_cls = ns["Root"]
+
+    yaml_data = """
+things:
+  - id: ex:a
+    related:
+      - ex:b
+      - ex:external_ref
+      - https://other.example.org/resource
+  - id: ex:b
+"""
+    sv = SchemaView(schema_yaml)
+    orig = yaml_loader.loads(yaml_data, target_class=root_cls)
+    ttl = rdflib_dumper.dumps(orig, schemaview=sv)
+    loaded = rdflib_loader.loads(ttl, target_class=root_cls, schemaview=sv)
+
+    assert len(loaded.things) == 2
+    thing_a = next(t for t in loaded.things if t.id == "ex:a")
+    assert set(thing_a.related) == {
+        "ex:b",
+        "ex:external_ref",
+        "https://other.example.org/resource",
+    }
+
+    # Mixed literal + IRI values directly in Turtle
+    ttl_mixed = """
+@prefix ex: <https://example.org/any/> .
+ex:a a ex:Thing ;
+    ex:related ex:b , "plain literal" .
+ex:b a ex:Thing .
+_:root a ex:Root ;
+    ex:things ex:a , ex:b .
+"""
+    loaded_mixed = rdflib_loader.loads(ttl_mixed, target_class=root_cls, schemaview=sv)
+    thing_a_mixed = next(t for t in loaded_mixed.things if t.id == "ex:a")
+    assert set(thing_a_mixed.related) == {"ex:b", "plain literal"}

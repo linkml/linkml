@@ -139,6 +139,7 @@ class RDFLibLoader(Loader):
                     slot = schemaview.induced_slot(uri_to_slot[p].name, subject_class)
                     range_applicable_elements = schemaview.slot_applicable_range_elements(slot)
                     is_inlined = schemaview.is_inlined(slot)
+                    is_any_range = self._is_any_range(slot, schemaview)
                     slot_name = underscore(slot.name)
                     # An ordered multivalued slot is serialized as an rdf:List (see issue #3531);
                     # the object of the triple is the list head, which we traverse in order.
@@ -171,7 +172,11 @@ class RDFLibLoader(Loader):
                                 subject,
                             )
                             dict_obj[slot_name].append(v)
-                            if member not in processed and slot.range in schemaview.all_classes():
+                            if (
+                                member not in processed
+                                and slot.range in schemaview.all_classes()
+                                and not (is_any_range and not isinstance(member, BNode))
+                            ):
                                 node_tuples_to_visit.append((member, ClassDefinitionName(slot.range)))
                         continue
                     v = self._object_to_value(
@@ -186,7 +191,7 @@ class RDFLibLoader(Loader):
                     if o not in processed:
                         # if o instantiates a class, add to list of nodes to be visited.
                         # force type based on range constraint
-                        if slot.range in schemaview.all_classes():
+                        if slot.range in schemaview.all_classes() and not (is_any_range and not isinstance(o, BNode)):
                             node_tuples_to_visit.append((o, ClassDefinitionName(slot.range)))
         if unmapped_predicates:
             logger.info(f"Unmapped predicated: {unmapped_predicates}")
@@ -278,7 +283,10 @@ class RDFLibLoader(Loader):
             if ClassDefinition.class_name in range_applicable_elements:
                 if slot.range in schemaview.all_classes():
                     id_slot = schemaview.get_identifier_slot(slot.range)
-                    v = self._uri_to_id(o, id_slot, schemaview)
+                    if id_slot is not None:
+                        v = self._uri_to_id(o, id_slot, schemaview)
+                    else:
+                        v = namespaces.curie_for(o)
                 else:
                     v = namespaces.curie_for(o)
                 if v is None:
@@ -309,7 +317,7 @@ class RDFLibLoader(Loader):
                     logger.debug(f"Casting {o} to string")
                 else:
                     raise ValueError(f"Expected literal value ({range_applicable_elements}) for {slot_name}={o}")
-            if is_inlined:
+            if is_inlined and not (self._is_any_range(slot, schemaview) and not isinstance(o, BNode)):
                 # the object of the triple may not yet be processed;
                 # we store a pointer to o, and then replace this later
                 v = Pointer(o)
@@ -329,6 +337,14 @@ class RDFLibLoader(Loader):
             if id_slot is not None:
                 raise Exception(f"Unexpected blank node {node}, type {cn} expects {id_slot.name} identifier")
             return {}
+
+    @staticmethod
+    def _is_any_range(slot: SlotDefinition, schemaview: SchemaView) -> bool:
+        """Return True when the slot's range class has ``class_uri`` ``linkml:Any``."""
+        if slot.range in schemaview.all_classes():
+            range_class = schemaview.get_class(slot.range)
+            return range_class is not None and range_class.class_uri == "linkml:Any"
+        return False
 
     @staticmethod
     def _range_term_kind(slot: SlotDefinition, schemaview: SchemaView) -> TermKind | None:
