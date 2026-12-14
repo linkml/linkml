@@ -5,6 +5,7 @@ from textwrap import dedent
 from unittest.mock import MagicMock, patch
 
 import pytest
+from click.testing import CliRunner
 
 from linkml.generators import markdowndatadictgen as mdd_module
 from linkml.generators.markdowndatadictgen import DiagramRenderer, MarkdownDataDictGen, MarkdownTable, SvgCache
@@ -215,6 +216,44 @@ def test_single_erd_option(input_path):
     assert "## ERD Diagram" in output, "Should have single ERD Diagram section"
     assert "## ERD Diagrams" not in output, "Should not have multiple ERD Diagrams section"
     assert "### Component" not in output, "Should not have component subsections"
+
+
+@pytest.mark.parametrize("separate_erd_components", [True, False])
+@pytest.mark.parametrize(
+    ("erd_exclude_slots", "absent", "present"),
+    [
+        ((), [], ["string id", "string city", "string street"]),
+        (("id",), ["string id"], ["string city", "string street"]),
+        (("id", "city"), ["string id", "string city"], ["string street"]),
+    ],
+)
+def test_erd_exclude_slots_option(input_path, separate_erd_components, erd_exclude_slots, absent, present):
+    """Test that erd_exclude_slots leaves the named slots out of the ERD entities."""
+    schema = str(input_path("connected_components_test.yaml"))
+    gen = MarkdownDataDictGen(
+        schema, separate_erd_components=separate_erd_components, erd_exclude_slots=erd_exclude_slots
+    )
+
+    output = gen.serialize()
+
+    for attribute in absent:
+        assert attribute not in output, f"'{attribute}' should be left out of the ERD entities"
+    for attribute in present:
+        assert attribute in output, f"'{attribute}' should stay in the ERD entities"
+    assert 'Person ||--|o Address : "address"' in output, "Relationships should not be affected"
+    assert "| **[id](#id)** |" in output, "Excluded slots should stay in the class attribute tables"
+
+
+def test_erd_exclude_slots_cli(input_path):
+    """Test that --erd-exclude-slots can be repeated on the command line."""
+    schema = str(input_path("connected_components_test.yaml"))
+
+    result = CliRunner().invoke(mdd_module.cli, [schema, "--erd-exclude-slots", "id", "--erd-exclude-slots", "city"])
+
+    assert result.exit_code == 0, result.output
+    assert "string id" not in result.output
+    assert "string city" not in result.output
+    assert "string street" in result.output
 
 
 def test_class_descendants_have_relationships(input_path):
