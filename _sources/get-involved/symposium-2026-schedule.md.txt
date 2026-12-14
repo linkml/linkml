@@ -15,12 +15,12 @@ In Sessions 1 and 2, each presentation is 12 minutes, followed by 3 minutes for 
 Total Session 1 time: 15:55 to 17:25 (90 min)
 | Time (UTC) | Presentation Title | Presenter | Affiliation |
 | -- | -- | -- | -- |
-| 15:55–16:10 | Running LinkML in Production at the Human Tumor Atlas Network | Aditi Gopalan | Sage Bionetworks |
+| 15:55–16:10 | [Running LinkML in Production at the Human Tumor Atlas Network](https://doi.org/10.5281/zenodo.24794743) | Aditi Gopalan | Sage Bionetworks |
 | 16:10–16:25 | [LinkML everything: How are we turning hundreds of ontologies to LinkML](https://doi.org/10.5281/zenodo.24820875) | Kacper Grzymkowski | NeverBlink |
 | 16:25–16:40 | Aligning OKN Graphs with LinkML Representations | Mahir Morshed | Renaissance Computing Institute |
-| 16:40–16:55 | DCAT-AP+ & ChemDCAT-AP: Building domain-specific subprofiles of DCAT-AP with LinkML | Philip Strömert | TIB & NFDI4Chem |
-| 16:55–17:10 | Common practices for interoperable LinkML schemas in the bioimaging community | Damien Goutte-Gattat | German BioImaging e.V. |
-| 17:10–17:25 | A Shared LinkML Metadata Schema for FAIR, Machine-Actionable Scientific Data, Models, Agents, and Resources | Diana McSpadden | Thomas Jefferson National Accelerator Facility |
+| 16:40–16:55 | [DCAT-AP+ & ChemDCAT-AP: Building domain-specific subprofiles of DCAT-AP with LinkML](https://doi.org/10.5281/zenodo.24787580) | Philip Strömert | TIB & NFDI4Chem |
+| 16:55–17:10 | [Common practices for interoperable LinkML schemas in the bioimaging community](https://doi.org/10.5281/zenodo.24777026) | Damien Goutte-Gattat | German BioImaging e.V. |
+| 17:10–17:25 | [A Shared LinkML Metadata Schema for FAIR, Machine-Actionable Scientific Data, Models, Agents, and Resources](https://doi.org/10.5281/zenodo.24787830) | Diana McSpadden | Thomas Jefferson National Accelerator Facility |
 | 17:25–17:35 | Break (10 minutes) | | |
 
 ### Session 2: Public-sector, library, geo & cross-domain schemas
@@ -51,7 +51,7 @@ In Sessions 3 to 5, each presentation is 10 minutes. Each session ends with a sh
 Total Session 3 time: 15:10 to 16:20 (70 min)
 | Time (UTC) | Presentation Title | Presenter | Affiliation |
 | -- | -- | -- | -- |
-| 15:10–15:20 | Term Harvester | Damion Dooley | Simon Fraser University |
+| 15:10–15:20 | [Term Harvester](https://doi.org/10.5281/zenodo.24803705) | Damion Dooley | Simon Fraser University |
 | 15:20–15:30 | LinkML Explorer: A highly interactive visualization tool for understanding schemas | Sigfried Gold | |
 | 15:30–15:40 | [Standardizing Prefixes, CURIEs, and URIs in LinkML Schemas with the Bioregistry/Semantic Farm](https://doi.org/10.5281/zenodo.24753476) | Charles Tapley Hoyt | RWTH Aachen University |
 | 15:40–15:50 | Tesserops: computable collaboration infrastructure | Julie McMurry | University of North Carolina Chapel Hill |
@@ -65,8 +65,8 @@ Total Session 4 time: 16:30 to 17:40 (70 min)
 | Time (UTC) | Presentation Title | Presenter | Affiliation |
 | -- | -- | -- | -- |
 | 16:30–16:40 | litschema: Turn a folder of PDFs into a dataset you can defend | Cory Levinson | UC Davis |
-| 16:40–16:50 | Machine-Actionable Datasheets for Datasets: Schema-Guided Agentic Extraction from Project Documentation | Marcin Joachimiak | Lawrence Berkeley National Laboratory |
-| 16:50–17:00 | Knowledge Trust Ladder | Noel McLoughlin | Open Engineering / TD Bank |
+| 16:40–16:50 | [Machine-Actionable Datasheets for Datasets: Schema-Guided Agentic Extraction from Project Documentation](https://doi.org/10.5281/zenodo.24844977) | Marcin Joachimiak | Lawrence Berkeley National Laboratory |
+| 16:50–17:00 | [Knowledge Trust Ladder](https://doi.org/10.5281/zenodo.24953232) | Noel McLoughlin | Open Engineering / TD Bank |
 | 17:00–17:10 | [ORINOCO and ORINOCO-Lite: one LinkML-modelled knowledge base behind a research group’s website, slides, etc](https://doi.org/10.5281/zenodo.24787903) | John Lee | Center for Open Neuroscience |
 | 17:10–17:20 | [ohi.dev: An ontology and LinkML schema package manager, for humans and agents](https://doi.org/10.5281/zenodo.24820569) | Alireza Furutanpey | NeverBlink |
 | 17:20–17:30 | From the Lab to the Knowledge Graph: Building BICAN Metadata Models with LinkML | Dorota Jarecka | Massachusetts Institute of Technology |
@@ -77,11 +77,11 @@ Total Session 4 time: 16:30 to 17:40 (70 min)
 Total Session 5 time: 17:50 to 18:50 (60 min)
 | Time (UTC) | Presentation Title | Presenter | Affiliation |
 | -- | -- | -- | -- |
-| 17:50–18:00 | DataHarmonizer 2.0 | Damion Dooley | Simon Fraser University |
+| 17:50–18:00 | [DataHarmonizer 2.0](https://doi.org/10.5281/zenodo.24803659) | Damion Dooley | Simon Fraser University |
 | 18:00–18:10 | [LinkML is Relatable](https://doi.org/10.5281/zenodo.24789106) | James Overton | Knocean Inc. |
 | 18:10–18:20 | [ohi LinkML: a modern tool stack for LinkML](https://doi.org/10.5281/zenodo.24821037) | Piotr Sowiński | NeverBlink |
 | 18:20–18:30 | From Spec to Study: LinkML-Map in Production with dm-bip | Corey Cox | University of North Carolina Chapel Hill |
-| 18:30–18:40 | From Pydantic to LinkML without changing the schema: migrating the DANDI archive metadata models | Yaroslav Halchenko | Center for Open Neuroscience |
+| 18:30–18:40 | [From Pydantic to LinkML without changing the schema: migrating the DANDI archive metadata models](https://doi.org/10.5281/zenodo.24789456) | Yaroslav Halchenko | Center for Open Neuroscience |
 | 18:40–18:50 | Session Q&A | | |
 
 ### Wrap Up
