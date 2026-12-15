@@ -2972,3 +2972,612 @@ def test_any_of_with_pattern_pyshacl_end_to_end(input_path):
     for value in ('"x1"', '"za"'):
         ok, _ = conforms(f"{prefixes}\nex:t2 a ex:SlotPatternWithAnyOf ; ex:tag {value} .")
         assert not ok, f"tag {value} violates the slot pattern or matches no branch and must be rejected"
+
+
+# ---------------------------------------------------------------------------
+# Abstract class enforcement (sh:or / sh:class / sh:not [])
+# ---------------------------------------------------------------------------
+
+_ABSTRACT_EX = rdflib.Namespace("http://example.org/abs/")
+
+
+def _build_abstract_hierarchy_schema() -> SchemaBuilder:
+    """Build a schema covering 0-, 1-, 2+-child, nested abstract, and concrete-above-abstract classes."""
+    sb = SchemaBuilder(id="http://example.org/abs", name="abs")
+    sb.add_prefix("ex", str(_ABSTRACT_EX))
+    sb.schema.default_prefix = "ex"
+    sb.add_class("Tag", abstract=True)
+    sb.add_class("AdminTag", is_a="Tag", abstract=True)
+    sb.add_class("Owner", is_a="AdminTag")
+    sb.add_class("Desc", is_a="AdminTag")
+    sb.add_class("Behaviour", is_a="Tag")
+    sb.add_class("Motion", is_a="Behaviour")
+    sb.add_class("MotionNonVehicle", is_a="Motion", abstract=True)
+    sb.add_class("Walking", is_a="MotionNonVehicle")
+    sb.add_class("Standing", is_a="MotionNonVehicle")
+    sb.add_class("SingleParent", abstract=True)
+    sb.add_class("OnlyChild", is_a="SingleParent")
+    sb.add_class("Orphan", abstract=True)
+    sb.add_class("DeadParent", abstract=True)
+    sb.add_class("DeadChild", is_a="DeadParent", abstract=True)
+    sb.add_class("HasTrait", mixin=True)
+    sb.add_class("ConcreteWithTrait", mixins=["HasTrait"])
+    sb.add_class("Unrelated")
+    sb.add_class("Container", slots={"has_tag": {"range": "Tag"}})
+    sb.add_defaults()
+    return sb
+
+
+def _shacl_or_classes(g: rdflib.Graph, shape_uri: URIRef) -> list[URIRef]:
+    """Return the ordered list of sh:class URIs from sh:or branches on *shape_uri*."""
+    or_lists = list(g.objects(shape_uri, SH["or"]))
+    assert len(or_lists) == 1, f"Expected 1 sh:or on {shape_uri}, found {len(or_lists)}"
+    result: list[URIRef] = []
+    for branch in Collection(g, or_lists[0]):
+        cls_objs = list(g.objects(branch, SH["class"]))
+        assert len(cls_objs) == 1, f"Expected 1 sh:class on branch {branch}, got {cls_objs}"
+        result.append(cls_objs[0])
+    return result
+
+
+def test_abstract_class_shacl_structure_and_meta_shacl():
+    """Abstract classes emit minimal concrete sh:or / sh:class / sh:not [] and pass meta-SHACL."""
+    import pyshacl
+
+    sb = _build_abstract_hierarchy_schema()
+    g = _parse_shacl(sb.schema)
+
+    # 2+ minimal concrete descendants: Tag recurses through AdminTag -> Desc, Owner and stops at Behaviour.
+    assert _shacl_or_classes(g, _ABSTRACT_EX.Tag) == [
+        _ABSTRACT_EX.Behaviour,
+        _ABSTRACT_EX.Desc,
+        _ABSTRACT_EX.Owner,
+    ]
+    assert _shacl_or_classes(g, _ABSTRACT_EX.AdminTag) == [_ABSTRACT_EX.Desc, _ABSTRACT_EX.Owner]
+    assert _shacl_or_classes(g, _ABSTRACT_EX.MotionNonVehicle) == [_ABSTRACT_EX.Standing, _ABSTRACT_EX.Walking]
+
+    # 1 minimal concrete descendant: bare sh:class (no single-element sh:or wrapper).
+    assert list(g.objects(_ABSTRACT_EX.SingleParent, SH["class"])) == [_ABSTRACT_EX.OnlyChild]
+    assert list(g.objects(_ABSTRACT_EX.SingleParent, SH["or"])) == []
+
+    # 0 concrete descendants (leaf abstract and abstract-only subtree): sh:not [].
+    for shape in (_ABSTRACT_EX.Orphan, _ABSTRACT_EX.DeadParent, _ABSTRACT_EX.DeadChild):
+        not_nodes = list(g.objects(shape, SH["not"]))
+        assert len(not_nodes) == 1, f"Expected sh:not [] on {shape}"
+        assert isinstance(not_nodes[0], rdflib.BNode)
+        assert list(g.predicate_objects(not_nodes[0])) == []
+
+    # Concrete parents and pure mixins never receive abstract constraints.
+    for shape in (_ABSTRACT_EX.Behaviour, _ABSTRACT_EX.Motion, _ABSTRACT_EX.HasTrait, _ABSTRACT_EX.Unrelated):
+        assert list(g.objects(shape, SH["or"])) == []
+        assert list(g.objects(shape, SH["class"])) == []
+        assert list(g.objects(shape, SH["not"])) == []
+
+    # Shapes graph itself must satisfy W3C meta-SHACL.
+    conforms, _, report = pyshacl.validate(rdflib.Graph(), shacl_graph=g, meta_shacl=True)
+    assert conforms, f"Generated abstract shapes failed meta-SHACL:\n{report}"
+
+
+@pytest.mark.parametrize(
+    "types,ont_mode,inference,expected",
+    [
+        # Direct instantiation of abstract classes must fail across standalone, RDFS, and OWL-RL.
+        # Under RDFS/OWL-RL, gen-owl's owl:unionOf blank node must not defeat the constraint.
+        (["Tag"], "none", "none", False),
+        (["Tag"], "owl_default", "none", False),
+        (["Tag"], "owl_default", "rdfs", False),
+        (["Tag"], "owl_default", "owlrl", False),
+        (["AdminTag"], "none", "none", False),
+        (["AdminTag"], "owl_default", "rdfs", False),
+        (["MotionNonVehicle"], "none", "none", False),
+        (["MotionNonVehicle"], "owl_default", "rdfs", False),
+        (["Orphan"], "none", "none", False),
+        (["Orphan"], "owl_default", "rdfs", False),
+        (["DeadParent"], "none", "none", False),
+        (["DeadChild"], "owl_default", "rdfs", False),
+        (["SingleParent"], "none", "none", False),
+        (["SingleParent"], "owl_no_union", "rdfs", False),
+        # Abstract + unrelated concrete class or abstract + abstract must fail.
+        (["Tag", "Unrelated"], "none", "none", False),
+        (["Tag", "Unrelated"], "owl_default", "rdfs", False),
+        (["Tag", "AdminTag"], "none", "none", False),
+        # Concrete classes and subclasses must pass.
+        (["Owner"], "none", "none", True),
+        (["Owner"], "owl_default", "rdfs", True),
+        (["Owner"], "owl_default", "owlrl", True),
+        (["Behaviour"], "owl_default", "rdfs", True),
+        (["Motion"], "owl_default", "rdfs", True),
+        (["Walking"], "owl_default", "rdfs", True),
+        (["OnlyChild"], "owl_default", "rdfs", True),
+        # Dual-typed standalone data skipping intermediate abstract AdminTag must pass.
+        (["Tag", "Owner"], "none", "none", True),
+        (["Tag", "Behaviour"], "none", "none", True),
+    ],
+)
+def test_abstract_class_pyshacl_end_to_end(types, ont_mode, inference, expected):
+    """End-to-end pyshacl validation of abstract and concrete instances across inference modes."""
+    import pyshacl
+
+    from linkml.generators.owlgen import OwlSchemaGenerator
+
+    sb = _build_abstract_hierarchy_schema()
+    # OWL-RL eq-ref materializes owl:sameAs on every node, which triggers sh:closed true
+    # on concrete shapes; use closed=False for owlrl so only abstract enforcement is tested.
+    shacl_g = _parse_shacl(sb.schema, closed=(inference != "owlrl"))
+
+    ont_g = None
+    if ont_mode == "owl_default":
+        ont_g = OwlSchemaGenerator(sb.schema, mergeimports=False, metaclasses=False, type_objects=False).as_graph()
+    elif ont_mode == "owl_no_union":
+        ont_g = OwlSchemaGenerator(
+            sb.schema,
+            mergeimports=False,
+            metaclasses=False,
+            type_objects=False,
+            skip_abstract_class_as_unionof_subclasses=True,
+        ).as_graph()
+
+    data_g = rdflib.Graph()
+    node = URIRef("http://example.org/inst/x")
+    for cls_name in types:
+        data_g.add((node, RDF.type, _ABSTRACT_EX[cls_name]))
+
+    conforms, _, report = pyshacl.validate(
+        data_g,
+        shacl_graph=shacl_g,
+        ont_graph=ont_g,
+        inference=inference,
+    )
+    assert conforms is expected, f"types={types} ont={ont_mode} inf={inference} expected={expected}\n{report}"
+
+
+def test_abstract_class_slot_range_rejects_direct_abstract_instance():
+    """A slot whose range is an abstract class rejects direct abstract instances and accepts concrete ones."""
+    import pyshacl
+
+    from linkml.generators.owlgen import OwlSchemaGenerator
+
+    sb = _build_abstract_hierarchy_schema()
+    shacl_g = _parse_shacl(sb.schema)
+    owl_g = OwlSchemaGenerator(sb.schema, mergeimports=False, metaclasses=False, type_objects=False).as_graph()
+
+    for tag_type, expected in ((_ABSTRACT_EX.Tag, False), (_ABSTRACT_EX.AdminTag, False), (_ABSTRACT_EX.Owner, True)):
+        data_g = rdflib.Graph()
+        container = URIRef("http://example.org/inst/c")
+        tag = URIRef("http://example.org/inst/t")
+        data_g.add((container, RDF.type, _ABSTRACT_EX.Container))
+        data_g.add((container, _ABSTRACT_EX.has_tag, tag))
+        data_g.add((tag, RDF.type, tag_type))
+        conforms, _, report = pyshacl.validate(
+            data_g, shacl_graph=shacl_g, ont_graph=rdflib.Graph() + owl_g, inference="rdfs"
+        )
+        assert conforms is expected, f"has_tag {tag_type} expected={expected}\n{report}"
+
+
+def test_no_enforce_abstract_suppresses_constraints_and_allows_external_subclasses(caplog):
+    """enforce_abstract=False omits abstract constraints, suppresses info logs, and permits external subclasses."""
+    import logging
+
+    import pyshacl
+    from rdflib.namespace import OWL
+
+    from linkml.generators.owlgen import OwlSchemaGenerator
+
+    sb = SchemaBuilder(id="http://example.org/extbase", name="extbase")
+    sb.add_prefix("ex", "http://example.org/extbase/")
+    sb.schema.default_prefix = "ex"
+    sb.add_class("AdminTag", abstract=True)
+    sb.add_defaults()
+
+    with caplog.at_level(logging.INFO, logger="linkml.generators.shaclgen"):
+        shacl_g = _parse_shacl(sb.schema, enforce_abstract=False)
+
+    ex = rdflib.Namespace("http://example.org/extbase/")
+    assert list(shacl_g.objects(ex.AdminTag, SH["not"])) == []
+    assert list(shacl_g.objects(ex.AdminTag, SH["or"])) == []
+    assert list(shacl_g.objects(ex.AdminTag, SH["class"])) == []
+    assert not any("has no concrete descendants" in msg for msg in caplog.messages)
+
+    owl_g = OwlSchemaGenerator(sb.schema, mergeimports=False, metaclasses=False, type_objects=False).as_graph()
+    ext = rdflib.Namespace("http://external.example.org/")
+    owl_g.add((ext.CustomAdminTag, RDF.type, OWL.Class))
+    owl_g.add((ext.CustomAdminTag, RDFS.subClassOf, ex.AdminTag))
+
+    data_g = rdflib.Graph()
+    data_g.add((URIRef("http://example.org/inst/1"), RDF.type, ext.CustomAdminTag))
+    conforms, _, report = pyshacl.validate(data_g, shacl_graph=shacl_g, ont_graph=owl_g, inference="rdfs")
+    assert conforms, f"External subclass should validate under enforce_abstract=False:\n{report}"
+
+
+def test_abstract_class_without_concrete_descendants_logs_info(caplog):
+    """An abstract class with no concrete descendants logs an info message mentioning --no-enforce-abstract."""
+    import logging
+
+    sb = SchemaBuilder(id="http://example.org/leaf", name="leaf")
+    sb.add_class("Orphan", abstract=True)
+    sb.add_defaults()
+
+    with caplog.at_level(logging.INFO, logger="linkml.generators.shaclgen"):
+        _parse_shacl(sb.schema)
+
+    assert any("Orphan" in msg and "--no-enforce-abstract" in msg for msg in caplog.messages)
+
+
+def test_abstract_mixin_includes_concrete_mixin_users():
+    """A class marked both abstract: true and mixin: true (like meta.yaml's expression) accepts concrete mixin users."""
+    import pyshacl
+
+    from linkml.generators.owlgen import OwlSchemaGenerator
+
+    sb = SchemaBuilder(id="http://example.org/absmix", name="absmix")
+    sb.add_prefix("ex", "http://example.org/absmix/")
+    sb.schema.default_prefix = "ex"
+    sb.add_class("Expression", abstract=True, mixin=True)
+    sb.add_class("SlotExpression", is_a="Expression", mixin=True)
+    sb.add_class("SlotDefinition", mixins=["SlotExpression"])
+    sb.add_class("EnumExpression", is_a="Expression")
+    sb.add_defaults()
+
+    ex = rdflib.Namespace("http://example.org/absmix/")
+    shacl_g = _parse_shacl(sb.schema)
+    assert _shacl_or_classes(shacl_g, ex.Expression) == [ex.EnumExpression, ex.SlotDefinition]
+
+    owl_g = OwlSchemaGenerator(sb.schema, mergeimports=False, metaclasses=False, type_objects=False).as_graph()
+    for cls_uri, expected in ((ex.Expression, False), (ex.SlotDefinition, True), (ex.EnumExpression, True)):
+        data_g = rdflib.Graph()
+        data_g.add((URIRef("http://example.org/inst/1"), RDF.type, cls_uri))
+        conforms, _, report = pyshacl.validate(
+            data_g, shacl_graph=shacl_g, ont_graph=rdflib.Graph() + owl_g, inference="rdfs"
+        )
+        assert conforms is expected, f"{cls_uri} expected={expected}\n{report}"
+
+
+@pytest.mark.parametrize("use_class_uri_names", [True, False])
+def test_abstract_sharing_class_uri_with_concrete_is_skipped_with_warning(use_class_uri_names, caplog):
+    """When an abstract class shares class_uri with a concrete class, skip enforcement so concrete data passes."""
+    import logging
+
+    import pyshacl
+
+    sb = SchemaBuilder(id="http://example.org/shared", name="shared")
+    sb.add_prefix("ex", "http://example.org/shared/")
+    sb.add_prefix("prov", "http://www.w3.org/ns/prov#")
+    sb.schema.default_prefix = "ex"
+    sb.add_class("AbstractEntity", abstract=True, class_uri="prov:Entity")
+    sb.add_class("ConcreteEntity", is_a="AbstractEntity", class_uri="prov:Entity")
+    sb.add_defaults()
+
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.shaclgen"):
+        # Under use_class_uri_names=True, merging an abstract and concrete class emits both
+        # sh:closed false and sh:closed true (pre-existing #3011 behaviour); disable closed
+        # in merged mode so pyshacl validates the merged shape cleanly.
+        shacl_g = _parse_shacl(
+            sb.schema,
+            use_class_uri_names=use_class_uri_names,
+            closed=not use_class_uri_names,
+        )
+
+    assert any("shares class_uri" in msg for msg in caplog.messages)
+    for shape in shacl_g.subjects(RDF.type, SH.NodeShape):
+        assert list(shacl_g.objects(shape, SH["or"])) == []
+        assert list(shacl_g.objects(shape, SH["class"])) == []
+        assert list(shacl_g.objects(shape, SH["not"])) == []
+
+    data_g = rdflib.Graph()
+    data_g.add((URIRef("http://example.org/inst/e1"), RDF.type, URIRef("http://www.w3.org/ns/prov#Entity")))
+    conforms, _, report = pyshacl.validate(data_g, shacl_graph=shacl_g)
+    assert conforms, f"Concrete instance sharing class_uri with abstract parent must conform:\n{report}"
+
+
+def test_abstract_shared_child_class_uris_and_merged_abstract_shapes():
+    """Duplicate concrete child class_uris deduplicate; merged abstract shapes union their descendants."""
+    import pyshacl
+
+    sb = SchemaBuilder(id="http://example.org/mergeabs", name="mergeabs")
+    sb.add_prefix("ex", "http://example.org/mergeabs/")
+    sb.schema.default_prefix = "ex"
+    # Two concrete children mapped to the same class_uri -> single sh:class, not duplicate sh:or.
+    sb.add_class("Parent", abstract=True)
+    sb.add_class("ChildA", is_a="Parent", class_uri="ex:SharedChild")
+    sb.add_class("ChildB", is_a="Parent", class_uri="ex:SharedChild")
+    # Two abstract classes mapped to the same class_uri -> merged shape unions C1 and C2.
+    sb.add_class("AbsOne", abstract=True, class_uri="ex:SharedAbs")
+    sb.add_class("AbsTwo", abstract=True, class_uri="ex:SharedAbs")
+    sb.add_class("C1", is_a="AbsOne")
+    sb.add_class("C2", is_a="AbsTwo")
+    sb.add_defaults()
+
+    ex = rdflib.Namespace("http://example.org/mergeabs/")
+    shacl_g = _parse_shacl(sb.schema, use_class_uri_names=True)
+
+    assert list(shacl_g.objects(ex.Parent, SH["class"])) == [ex.SharedChild]
+    assert list(shacl_g.objects(ex.Parent, SH["or"])) == []
+    assert _shacl_or_classes(shacl_g, ex.SharedAbs) == [ex.C1, ex.C2]
+
+    for types, expected in (([ex.SharedAbs], False), ([ex.SharedAbs, ex.C1], True), ([ex.SharedAbs, ex.C2], True)):
+        data_g = rdflib.Graph()
+        for t in types:
+            data_g.add((URIRef("http://example.org/inst/1"), RDF.type, t))
+        conforms, _, report = pyshacl.validate(data_g, shacl_graph=shacl_g)
+        assert conforms is expected, f"types={types} expected={expected}\n{report}"
+
+
+@pytest.mark.parametrize("suffix", [None, "Shape"])
+def test_abstract_class_with_native_names_and_suffix(suffix):
+    """Under --use-native-names, abstract constraints still use sh:class <class_uri> (never sh:node)."""
+    import pyshacl
+
+    sb = SchemaBuilder(id="http://example.org/nat", name="nat")
+    sb.add_prefix("ex", "http://example.org/nat/")
+    sb.schema.default_prefix = "ex"
+    sb.add_class("Animal", abstract=True, class_uri="ex:ExternalAnimal")
+    sb.add_class("Dog", is_a="Animal", class_uri="ex:ExternalDog")
+    sb.add_class("Cat", is_a="Animal", class_uri="ex:ExternalCat")
+    sb.add_class("Shelter", slots={"pet": {"range": "Animal"}})
+    sb.add_defaults()
+
+    ex = rdflib.Namespace("http://example.org/nat/")
+    shacl_g = _parse_shacl(sb.schema, use_class_uri_names=False, suffix=suffix)
+
+    animal_shape = URIRef(f"{ex}Animal{suffix or ''}")
+    assert _shacl_or_classes(shacl_g, animal_shape) == [ex.ExternalCat, ex.ExternalDog]
+
+    # Validate via Shelter.pet (which uses sh:node <animal_shape> in native mode).
+    for pet_type, expected in ((ex.ExternalAnimal, False), (ex.ExternalDog, True), (ex.ExternalCat, True)):
+        data_g = rdflib.Graph()
+        shelter = URIRef("http://example.org/inst/s1")
+        pet = URIRef("http://example.org/inst/p1")
+        data_g.add((shelter, RDF.type, ex.Shelter))
+        data_g.add((shelter, ex.pet, pet))
+        data_g.add((pet, RDF.type, pet_type))
+        conforms, _, report = pyshacl.validate(data_g, shacl_graph=shacl_g)
+        assert conforms is expected, f"suffix={suffix} pet={pet_type} expected={expected}\n{report}"
+
+
+def test_abstract_class_with_linkml_any_is_not_constrained():
+    """An abstract class with class_uri linkml:Any (or a linkml:Any concrete/abstract/mixin child) is unconstrained."""
+    import pyshacl
+
+    from linkml.generators.owlgen import OwlSchemaGenerator
+
+    sb = SchemaBuilder(id="http://example.org/anyabs", name="anyabs")
+    sb.add_prefix("ex", "http://example.org/anyabs/")
+    sb.schema.default_prefix = "ex"
+    sb.add_class("AbstractAny", abstract=True, class_uri="linkml:Any")
+    sb.add_class("ParentOfAny", abstract=True)
+    sb.add_class("AnyChild", is_a="ParentOfAny", class_uri="linkml:Any")
+    sb.add_class("ParentOfAbstractAny", abstract=True)
+    sb.add_class("MidAbstractAny", is_a="ParentOfAbstractAny", abstract=True, class_uri="linkml:Any")
+    sb.add_class("ParentOfMixinAny", abstract=True)
+    sb.add_class("MidMixinAny", is_a="ParentOfMixinAny", mixin=True, class_uri="linkml:Any")
+    sb.add_defaults()
+
+    ex = rdflib.Namespace("http://example.org/anyabs/")
+    # Concrete AnyChild and abstract AbstractAny merge onto linkml:Any; disable closed
+    # so pyshacl does not reject the pre-existing duplicate sh:closed true/false (#3011).
+    shacl_g = _parse_shacl(sb.schema, closed=False)
+
+    for shape in (
+        URIRef("https://w3id.org/linkml/Any"),
+        ex.ParentOfAny,
+        ex.ParentOfAbstractAny,
+        ex.ParentOfMixinAny,
+    ):
+        assert list(shacl_g.objects(shape, SH["or"])) == []
+        assert list(shacl_g.objects(shape, SH["class"])) == []
+        assert list(shacl_g.objects(shape, SH["not"])) == []
+
+    owl_g = OwlSchemaGenerator(sb.schema, mergeimports=False, metaclasses=False, type_objects=False).as_graph()
+    data_g = rdflib.Graph()
+    data_g.add((URIRef("http://example.org/inst/1"), RDF.type, URIRef("https://w3id.org/linkml/Any")))
+    conforms, _, report = pyshacl.validate(data_g, shacl_graph=shacl_g, ont_graph=owl_g, inference="rdfs")
+    assert conforms, f"linkml:Any instance via intermediate abstract/mixin child must conform:\n{report}"
+
+
+@pytest.mark.parametrize("use_class_uri_names", [True, False])
+def test_abstract_shared_class_uri_across_abstract_and_mixin_classes(use_class_uri_names):
+    """Shapes sharing sh:targetClass union concrete descendants across all sharing abstract and mixin classes."""
+    import pyshacl
+
+    from linkml.generators.owlgen import OwlSchemaGenerator
+
+    sb = SchemaBuilder(id="http://example.org/sharedall", name="sharedall")
+    sb.add_prefix("ex", "http://example.org/sharedall/")
+    sb.schema.default_prefix = "ex"
+    sb.add_class("AbsOne", abstract=True, class_uri="ex:Shared")
+    sb.add_class("AbsTwo", abstract=True, class_uri="ex:Shared")
+    sb.add_class("PureMixin", mixin=True, class_uri="ex:Shared")
+    sb.add_class("C1", is_a="AbsOne")
+    sb.add_class("C2", is_a="AbsTwo")
+    sb.add_class("C3", mixins=["PureMixin"])
+    sb.add_defaults()
+
+    ex = rdflib.Namespace("http://example.org/sharedall/")
+    shacl_g = _parse_shacl(sb.schema, use_class_uri_names=use_class_uri_names)
+    owl_g = OwlSchemaGenerator(sb.schema, mergeimports=False, metaclasses=False, type_objects=False).as_graph()
+
+    expected_shapes = [ex.Shared] if use_class_uri_names else [ex.AbsOne, ex.AbsTwo]
+    for shape in expected_shapes:
+        assert _shacl_or_classes(shacl_g, shape) == [ex.C1, ex.C2, ex.C3]
+
+    for cls_uri, expected in ((ex.Shared, False), (ex.C1, True), (ex.C2, True), (ex.C3, True)):
+        data_g = rdflib.Graph()
+        data_g.add((URIRef("http://example.org/inst/1"), RDF.type, cls_uri))
+        conforms, _, report = pyshacl.validate(
+            data_g, shacl_graph=shacl_g, ont_graph=rdflib.Graph() + owl_g, inference="rdfs"
+        )
+        assert conforms is expected, f"ucn={use_class_uri_names} cls={cls_uri} expected={expected}\n{report}"
+
+
+def test_abstract_exclude_imports_unions_imported_shared_class_uri_and_expands_prefixes(tmp_path):
+    """Under --exclude-imports, shared abstract class_uri unions imported descendants with fully expanded IRIs."""
+    import pyshacl
+
+    from linkml.generators.owlgen import OwlSchemaGenerator
+
+    (tmp_path / "base.yaml").write_text(
+        """
+id: http://example.org/base
+name: base
+prefixes:
+  base: http://example.org/base/
+  ext: http://example.org/ext/
+  linkml: https://w3id.org/linkml/
+default_prefix: base
+classes:
+  ImportedAbs:
+    abstract: true
+    class_uri: ext:SharedAbs
+  ImportedC1:
+    is_a: ImportedAbs
+  ImportedC2:
+    is_a: ImportedAbs
+""",
+        encoding="utf-8",
+    )
+    main_yaml = tmp_path / "main.yaml"
+    main_yaml.write_text(
+        """
+id: http://example.org/main
+name: main
+prefixes:
+  main: http://example.org/main/
+  ext: http://example.org/ext/
+  linkml: https://w3id.org/linkml/
+default_prefix: main
+imports:
+  - base
+classes:
+  LocalAbs:
+    abstract: true
+    class_uri: ext:SharedAbs
+  LocalC1:
+    is_a: LocalAbs
+  LocalC2:
+    is_a: LocalAbs
+""",
+        encoding="utf-8",
+    )
+
+    shacl_g = rdflib.Graph().parse(
+        data=ShaclGenerator(str(main_yaml), exclude_imports=True).serialize(),
+        format="turtle",
+    )
+    base = rdflib.Namespace("http://example.org/base/")
+    main = rdflib.Namespace("http://example.org/main/")
+    ext = rdflib.Namespace("http://example.org/ext/")
+    assert _shacl_or_classes(shacl_g, ext.SharedAbs) == [base.ImportedC1, base.ImportedC2, main.LocalC1, main.LocalC2]
+
+    owl_g = OwlSchemaGenerator(
+        str(main_yaml), mergeimports=True, metaclasses=False, type_objects=False, use_native_uris=False
+    ).as_graph()
+    for cls_uri, expected in ((ext.SharedAbs, False), (base.ImportedC1, True), (main.LocalC1, True)):
+        data_g = rdflib.Graph()
+        data_g.add((URIRef("http://example.org/inst/1"), RDF.type, cls_uri))
+        conforms, _, report = pyshacl.validate(
+            data_g, shacl_graph=shacl_g, ont_graph=rdflib.Graph() + owl_g, inference="rdfs"
+        )
+        assert conforms is expected, f"{cls_uri} expected={expected}\n{report}"
+
+
+def test_abstract_intermediate_child_sharing_concrete_class_uri():
+    """An intermediate abstract child whose class_uri is shared with a concrete class counts as concrete."""
+    import pyshacl
+
+    from linkml.generators.owlgen import OwlSchemaGenerator
+
+    sb = SchemaBuilder(id="http://example.org/midconc", name="midconc")
+    sb.add_prefix("ex", "http://example.org/midconc/")
+    sb.add_prefix("prov", "http://www.w3.org/ns/prov#")
+    sb.schema.default_prefix = "ex"
+    sb.add_class("GrandParent", abstract=True)
+    sb.add_class("MidAbstract", is_a="GrandParent", abstract=True, class_uri="prov:Entity")
+    sb.add_class("OtherConcrete", is_a="GrandParent")
+    sb.add_class("ConcreteEntity", class_uri="prov:Entity")
+    sb.add_defaults()
+
+    ex = rdflib.Namespace("http://example.org/midconc/")
+    prov = rdflib.Namespace("http://www.w3.org/ns/prov#")
+    shacl_g = _parse_shacl(sb.schema, use_class_uri_names=False)
+    assert _shacl_or_classes(shacl_g, ex.GrandParent) == [ex.OtherConcrete, prov.Entity]
+
+    owl_g = OwlSchemaGenerator(sb.schema, mergeimports=False, metaclasses=False, type_objects=False).as_graph()
+    for cls_uri, expected in ((ex.GrandParent, False), (prov.Entity, True), (ex.OtherConcrete, True)):
+        data_g = rdflib.Graph()
+        data_g.add((URIRef("http://example.org/inst/1"), RDF.type, cls_uri))
+        conforms, _, report = pyshacl.validate(
+            data_g, shacl_graph=shacl_g, ont_graph=rdflib.Graph() + owl_g, inference="rdfs"
+        )
+        assert conforms is expected, f"{cls_uri} expected={expected}\n{report}"
+
+
+@pytest.mark.parametrize(
+    "top_curie,inst_cls,inference",
+    [
+        ("rdfs:Resource", "Person", "rdfs"),
+        ("owl:Thing", "Unrelated", "owlrl"),
+    ],
+)
+def test_abstract_universal_top_class_uri_is_skipped_with_warning(top_curie, inst_cls, inference, caplog):
+    """Abstract classes mapped to rdfs:Resource or owl:Thing are skipped so inference does not break valid data."""
+    import logging
+
+    import pyshacl
+
+    from linkml.generators.owlgen import OwlSchemaGenerator
+
+    sb = SchemaBuilder(id="http://example.org/topcls", name="topcls")
+    sb.add_prefix("ex", "http://example.org/topcls/")
+    sb.add_prefix("rdfs", str(RDFS))
+    sb.add_prefix("owl", "http://www.w3.org/2002/07/owl#")
+    sb.schema.default_prefix = "ex"
+    sb.add_class("Entity", abstract=True, class_uri=top_curie)
+    sb.add_class("Person", is_a="Entity")
+    sb.add_class("Org", is_a="Entity")
+    sb.add_class("Unrelated")
+    sb.add_defaults()
+
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.shaclgen"):
+        shacl_g = _parse_shacl(sb.schema, closed=(inference != "owlrl"))
+
+    assert any("universal top class" in msg for msg in caplog.messages)
+
+    ex = rdflib.Namespace("http://example.org/topcls/")
+    owl_g = OwlSchemaGenerator(sb.schema, mergeimports=False, metaclasses=False, type_objects=False).as_graph()
+    data_g = rdflib.Graph()
+    data_g.add((URIRef("http://example.org/inst/1"), RDF.type, ex[inst_cls]))
+    conforms, _, report = pyshacl.validate(data_g, shacl_graph=shacl_g, ont_graph=owl_g, inference=inference)
+    assert conforms, f"{top_curie} ({inference}) should not reject {inst_cls}:\n{report}"
+
+
+@pytest.mark.parametrize("inference", ["none", "rdfs"])
+def test_abstract_native_names_concrete_grandchild_conforms_with_ont_graph(inference):
+    """Under --use-native-names, concrete grandchildren conform via sh:class when ont_graph supplies rdfs:subClassOf."""
+    import pyshacl
+
+    from linkml.generators.owlgen import OwlSchemaGenerator
+
+    sb = SchemaBuilder(id="http://example.org/natgc", name="natgc")
+    sb.add_prefix("ex", "http://example.org/natgc/")
+    sb.schema.default_prefix = "ex"
+    sb.add_class("Animal", abstract=True, class_uri="ex:ExternalAnimal")
+    sb.add_class("Dog", is_a="Animal", class_uri="ex:ExternalDog")
+    sb.add_class("Poodle", is_a="Dog", class_uri="ex:ExternalPoodle")
+    sb.add_class("Cat", is_a="Animal", class_uri="ex:ExternalCat")
+    sb.add_class("Shelter", slots={"pet": {"range": "Animal"}})
+    sb.add_defaults()
+
+    ex = rdflib.Namespace("http://example.org/natgc/")
+    shacl_g = _parse_shacl(sb.schema, use_class_uri_names=False)
+    owl_g = OwlSchemaGenerator(
+        sb.schema, mergeimports=False, metaclasses=False, type_objects=False, use_native_uris=False
+    ).as_graph()
+
+    data_g = rdflib.Graph()
+    shelter = URIRef("http://example.org/inst/s1")
+    pet = URIRef("http://example.org/inst/p1")
+    data_g.add((shelter, RDF.type, ex.Shelter))
+    data_g.add((shelter, ex.pet, pet))
+    data_g.add((pet, RDF.type, ex.ExternalPoodle))
+    conforms, _, report = pyshacl.validate(data_g, shacl_graph=shacl_g, ont_graph=owl_g, inference=inference)
+    assert conforms, f"Poodle with ont_graph ({inference}) must conform under --use-native-names:\n{report}"
