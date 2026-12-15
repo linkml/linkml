@@ -4,7 +4,7 @@
 Over two days, presenters from across the LinkML community will share their work on schemas, domain modelling, tools, generators, workflows, and AI. All presenters share our open science philosophy, and every talk links to an openly accessible project. You can find each project link on the abstracts page.
 
 ## Summary
-The first Virtual LinkML Symposium took place online on December 2 and 3, 2026. A keynote by Chris Mungall and 28 talks in five sessions drew between 54 and 79 participants from research consortia, national laboratories, public-sector programmes, heritage and library projects, and industry.
+The first Virtual LinkML Symposium took place online on December 2 and 3, 2026. A keynote by Chris Mungall and 28 talks in five sessions drew between over 80 participants from research consortia, national laboratories, public-sector programmes, heritage and library projects, and industry.
 
 Five themes ran through the programme: schemas built in layers, with shared base profiles and domain extensions; moving existing models such as OWL ontologies, Pydantic classes and SHACL shapes into LinkML; LinkML schemas as guardrails for AI agents that extract data, with receipts and human review; tooling beyond the Python implementation, including Scala, Rust, TypeDB and Apache Ossie; and making schemas readable for people, with schema explorers, simplified diagrams and spreadsheet-based tools.
 
