@@ -9,6 +9,22 @@ Abstracts are listed in the same order as the [schedule](symposium-2026-schedule
 :class: this-will-duplicate-information-and-it-is-still-useful-here
 ```
 
+## Keynote
+
+### LinkML: Things new and old
+
+- **Presenter:** Chris Mungall
+- **Affiliation:** Lawrence Berkeley National Laboratory
+- **Slides:** <https://doi.org/10.5281/zenodo.24955425>
+
+Keynote at the 2026 Virtual LinkML Symposium. Data comes in many shapes (tables, relations, columnar files, nested trees, property graphs, RDF triples, arrays, text), is reached in many ways, is derived in many ways and goes wrong in many ways. The talk argues that LinkML is a bridge between old ideas in data modelling and the newer systems that need them.
+
+It walks through the lineage of LinkML's modelling constructs: Porphyry's class hierarchies, 1970s frame systems and F-logic, COBOL-style nested records, URIs as things rather than strings, historical value sets from the 1665 London bills of mortality and the 1893 Bertillon classification, dynamic enums over ontologies, N-dimensional arrays (netCDF to NumPy), labeled property graphs, and relational tables and keys. For each, it shows the same idea expressed as a LinkML schema.
+
+It then covers the newer targets: semantic layers for data lakehouses (Apache Ossie, [linkml.ohi.dev/playground](https://linkml.ohi.dev/playground)) and AI agents, where LinkML schemas and the [linkml-term-validator](https://github.com/linkml/linkml-term-validator) and [linkml-reference-validator](https://github.com/linkml/linkml-reference-validator) plugins act as guardrails by checking an agent's receipts deterministically. The talk closes with the effort to refresh the LinkML specification, including a proposed functional syntax and a Lean grounding ([linkml-specification](https://github.com/linkml/linkml-specification)), and the specification RFC process and governance.
+
+Live version of these slides: <https://claude.ai/artifact/U4kPVE25rTMoXv2qdwhEjr>
+
 ## Session 1: Schemas & domain modelling
 
 ### Running LinkML in Production at the Human Tumor Atlas Network
