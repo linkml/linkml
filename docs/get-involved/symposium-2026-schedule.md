@@ -7,7 +7,7 @@ In Sessions 1 and 2, each presentation is 12 minutes, followed by 3 minutes for 
 ### Welcome & Keynote
 | Time (UTC) | Presentation Title | Presenter | Affiliation |
 | -- | -- | -- | -- |
-| 15:00–15:15 | Welcome & how this works | Nico Matentzoglu | Semanticly |
+| 15:00–15:15 | [Welcome & how this works](https://doi.org/10.5281/zenodo.24797435) | Nico Matentzoglu | Semanticly |
 | 15:15–15:45 | Keynote: [LinkML: Things new and old](https://doi.org/10.5281/zenodo.24955425) | Chris Mungall | Lawrence Berkeley National Laboratory |
 | 15:45-15:55 | Break (10 minutes) | | |
 
@@ -45,7 +45,7 @@ In Sessions 3 to 5, each presentation is 10 minutes. Each session ends with a sh
 ### Welcome
 | Time (UTC) | Presentation Title | Presenter | Affiliation |
 | -- | -- | -- | -- |
-| 15:00–15:10 | Welcome + Day 1 highlights | Nico Matentzoglu | Semanticly |
+| 15:00–15:10 | [Welcome + Day 1 highlights](https://doi.org/10.5281/zenodo.24797435) | Nico Matentzoglu | Semanticly |
 
 ### Session 3: Tools, generators & workflows I
 Total Session 3 time: 15:10 to 16:20 (70 min)
@@ -87,4 +87,4 @@ Total Session 5 time: 17:50 to 18:50 (60 min)
 ### Wrap Up
 | Time (UTC) | Presentation Title | Presenter | Affiliation |
 | -- | -- | -- | -- |
-| 18:50–19:00 | Wrap-up & next steps | Nico Matentzoglu | Semanticly |
+| 18:50–19:00 | [Wrap-up & next steps](https://doi.org/10.5281/zenodo.24797435) | Nico Matentzoglu | Semanticly |
