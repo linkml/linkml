@@ -22,7 +22,7 @@ Keynote at the 2026 Virtual LinkML Symposium. Data comes in many shapes (tables,
 
 It walks through the lineage of LinkML's modelling constructs: Porphyry's class hierarchies, 1970s frame systems and F-logic, COBOL-style nested records, URIs as things rather than strings, historical value sets from the 1665 London bills of mortality and the 1893 Bertillon classification, dynamic enums over ontologies, N-dimensional arrays (netCDF to NumPy), labeled property graphs, and relational tables and keys. For each, it shows the same idea expressed as a LinkML schema.
 
-It then covers the newer targets: semantic layers for data lakehouses (Apache Ossie, [linkml.ohi.dev/playground](https://linkml.ohi.dev/playground)) and AI agents, where LinkML schemas and the [linkml-term-validator](https://github.com/linkml/linkml-term-validator) and [linkml-reference-validator](https://github.com/linkml/linkml-reference-validator) plugins act as guardrails by checking an agent's receipts deterministically. The talk closes with the effort to refresh the LinkML specification, including a proposed functional syntax and a Lean grounding ([linkml-specification](https://github.com/linkml/linkml-specification)), and the specification RFC process and governance.
+It then covers the newer targets: semantic layers for data lakehouses (Apache Ossie, [linkml.ohi.dev/playground](https://linkml.ohi.dev/playground)) and AI agents, where LinkML schemas and the [linkml-term-validator](https://github.com/linkml/linkml-term-validator) and [linkml-reference-validator](https://github.com/linkml/linkml-reference-validator) plugins act as guardrails by checking an agent's receipts deterministically. The talk closes with the effort to refresh the LinkML specification, including a proposed functional syntax and a Lean grounding (linkml-specification), and the specification RFC process and governance.
 
 Live version of these slides: <https://claude.ai/artifact/U4kPVE25rTMoXv2qdwhEjr>
 
@@ -132,7 +132,7 @@ The Human Reference Atlas (HRA) for the healthy, adult body is being developed b
 - **Presenter:** Simon Kemper
 - **Affiliation:** National Archives of the Netherlands, TextPast
 - **Project:** [github.com/netwerk-digitaal-erfgoed/heritage_custodian](https://github.com/netwerk-digitaal-erfgoed/heritage_custodian)
-- **Slides:** <https://www.textpast.com/pres/us-ca-ber-r-lbnl/20261202/ef06494d/>
+- **Slides:** <https://www.textpast.com/pres/us-ca-ber-r-lbnl/20261202/ef06494d/> <!-- codespell:ignore pres -->
 - **Recording:** [Watch on YouTube](https://www.youtube.com/watch?v=FrwulrbOc-w&list=PLXYvo4mBThnM&index=3&t=2488s)
 
 The heritage custodian (bronhouder in Dutch) model was developed by us for the Netwerk Digitaal Erfgoed (NDE) last year to capture the properties of organisations and groups managing collections. The model conveys the work involved in looking after collections, including acquisition, accessioning, preservation, enrichment and access. It also expresses the ever-changing shape of heritage organisations, their teams and their infrastructure. Inspired by the work on enterprise engineering by late Jan Dietz, we are currently exploring the extension of this model into a general data custodian model that can also be applied outside the field of heritage.

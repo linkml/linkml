@@ -18,7 +18,7 @@ December 2 and 3, 2026 from 15:00 – 19:00 UTC (16:00–20:00 CET Berlin/Paris,
 Zoom. The Zoom link for the Symposium will be shared after you register.
 
 ### Presentations
-Presentations are linked from the Abstract page as well as found in our [LinkML Zenodo community](https://zenodo.org/communities/linkml/). 
+Presentations are linked from the Abstract page as well as found in our [LinkML Zenodo community](https://zenodo.org/communities/linkml/).
 
 ### Recordings
 The symposium recordings were posted on the [LinkML YouTube channel](https://www.youtube.com/@LinkML-org), so you can watch anytime.
