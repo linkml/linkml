@@ -16,7 +16,7 @@ flowchart TB
 
     catalog --> positive["Positive schemas"]
     catalog --> negative["Negative schemas"]
-    catalog --> optIn["Opt-in schemas"]
+    catalog --> optInSchemas["Opt-in schemas"]
 
     positive --> positiveInstances["Positive instances"]
     positive --> negativeInstances["Negative instances"]
@@ -26,7 +26,7 @@ flowchart TB
     positive --> artifact
     positive --> semantics
     negative --> semantics
-    optIn -.- other
+    optInSchemas -.- other
 
     data["<b>Data</b><br/>Do tools using the generated artifacts handle instances?<br/>Validate positive and negative,<br/>map positive"]
     artifact["<b>Artifact</b><br/>Are generated artifacts sound?<br/>Code compiles, files load,<br/>OWL is consistent"]
@@ -55,7 +55,7 @@ A manifest lists every schema and instance and links each instance to its schema
 
 - `positive` schemas are valid LinkML. They are automatically used in artifact and data tests.
 - `negative` schemas are not valid LinkML. They are only used in LinkML semantics tests.
-- `opt_in` schemas cover cases specific to only some generators. They are left out of the automatic parametrization. 
+- `opt_in` schemas cover cases specific to only some generators. They are left out of the automatic parametrization.
   Tests may still use them by name.
 
 Instances may be `positive` (conformant) or `negative` (not conformant).
