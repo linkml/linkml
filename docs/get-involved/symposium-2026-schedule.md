@@ -8,8 +8,7 @@ In Sessions 1 and 2, each presentation is 12 minutes, followed by 3 minutes for 
 | Time (UTC) | Presentation Title | Presenter | Affiliation |
 | -- | -- | -- | -- |
 | 15:00–15:15 | [Welcome & how this works](https://doi.org/10.5281/zenodo.24797435) | Nico Matentzoglu | Semanticly |
-| 15:15–15:45 | Keynote: [LinkML: Things new and old](https://doi.org/10.5281/zenodo.24955425) | Chris Mungall | Lawrence Berkeley National Laboratory |
-| 15:45-15:55 | Break (10 minutes) | | |
+| 15:15–15:55 | Keynote: [LinkML: Things new and old](https://doi.org/10.5281/zenodo.24955425) | Chris Mungall | Lawrence Berkeley National Laboratory |
 
 ### Session 1: Schemas & domain modelling
 Total Session 1 time: 15:55 to 17:25 (90 min)
@@ -33,10 +32,6 @@ Total Session 2 time: 17:35 to 18:50 (75 min)
 | 18:20–18:35 | [Heritage/Data Custodian](https://www.textpast.com/pres/us-ca-ber-r-lbnl/20261202/ef06494d/) | Simon Kemper | National Archives of the Netherlands, TextPast |
 | 18:35–18:50 | SOMA: An Open Framework for Linking Outcomes, Measurements, Assays, and Evidence Across Biological Scales | Sierra Moxon | Lawrence Berkeley National Laboratory |
 
-### Wrap Up
-| Time (UTC) | Presentation Title | Presenter | Affiliation |
-| -- | -- | -- | -- |
-| 18:50–19:00 | Wrap-up day 1 & reminders about day 2 | Nico Matentzoglu | Semanticly |
 
 ## Thursday, December 3, 2026
 
