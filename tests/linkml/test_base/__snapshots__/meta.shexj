@@ -1841,38 +1841,42 @@
          }
       },
       {
-         "type": "ShapeOr",
+         "type": "ShapeAnd",
          "id": "https://w3id.org/linkml/ClassLevelRule",
          "shapeExprs": [
+            "https://w3id.org/linkml/ClassRule",
             {
-               "type": "Shape",
-               "closed": false,
-               "expression": {
-                  "type": "EachOf",
-                  "expressions": [
-                     {
-                        "type": "TripleConstraint",
-                        "id": "https://w3id.org/linkml/ClassLevelRule_tes",
-                        "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
-                        "min": 0,
-                        "max": -1
-                     },
-                     {
-                        "type": "TripleConstraint",
-                        "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
-                        "valueExpr": {
-                           "type": "NodeConstraint",
-                           "values": [
-                              "https://w3id.org/linkml/ClassLevelRule"
-                           ]
-                        },
-                        "min": 0
-                     }
-                  ]
-               }
-            },
-            "https://w3id.org/linkml/ClassRule"
+               "type": "Shape"
+            }
          ]
+      },
+      {
+         "type": "Shape",
+         "id": "https://w3id.org/linkml/ClassLevelRule_struct",
+         "closed": false,
+         "expression": {
+            "type": "EachOf",
+            "expressions": [
+               {
+                  "type": "TripleConstraint",
+                  "id": "https://w3id.org/linkml/ClassLevelRule_tes",
+                  "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+                  "min": 0,
+                  "max": -1
+               },
+               {
+                  "type": "TripleConstraint",
+                  "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+                  "valueExpr": {
+                     "type": "NodeConstraint",
+                     "values": [
+                        "https://w3id.org/linkml/ClassLevelRule"
+                     ]
+                  },
+                  "min": 0
+               }
+            ]
+         }
       },
       {
          "type": "Shape",
@@ -3962,8 +3966,12 @@
          "type": "ShapeOr",
          "id": "https://w3id.org/linkml/Expression",
          "shapeExprs": [
+            "https://w3id.org/linkml/AnonymousExpression",
             "https://w3id.org/linkml/EnumExpression",
+            "https://w3id.org/linkml/ExtraSlotsExpression",
+            "https://w3id.org/linkml/PathExpression",
             "https://w3id.org/linkml/SlotExpression",
+            "https://w3id.org/linkml/StructuredAlias",
             "https://w3id.org/linkml/TypeExpression"
          ]
       },

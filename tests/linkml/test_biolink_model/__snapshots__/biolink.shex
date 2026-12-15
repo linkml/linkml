@@ -109,14 +109,16 @@ linkml:Sparqlpath xsd:string
 }
 
 <AdministrativeEntity>  (
-    {
-       (  $<AdministrativeEntity_tes> (  &<NamedThing_tes> ;
-             rdf:type [ <NamedThing> ] ?
-          ) ;
-          rdf:type [ <AdministrativeEntity> ]
-       )
-    } OR @<Agent>
+    @<Agent> AND { }
 )
+
+<AdministrativeEntity_struct> {
+    (  $<AdministrativeEntity_tes> (  &<NamedThing_tes> ;
+          rdf:type [ <NamedThing> ] ?
+       ) ;
+       rdf:type [ <AdministrativeEntity> ]
+    )
+}
 
 <Agent> CLOSED {
     (  $<Agent_tes> (  &<AdministrativeEntity_tes> ;
@@ -179,12 +181,14 @@ linkml:Sparqlpath xsd:string
 }
 
 <Annotation>  (
-    {
-       (  $<Annotation_tes> rdf:type . * ;
-          rdf:type [ <Annotation> ] ?
-       )
-    } OR @<QuantityValue>
+    @<QuantityValue> AND { }
 )
+
+<Annotation_struct> {
+    (  $<Annotation_tes> rdf:type . * ;
+       rdf:type [ <Annotation> ] ?
+    )
+}
 
 <Article>  (
     CLOSED {
@@ -2940,7 +2944,9 @@ linkml:Sparqlpath xsd:string
     } OR @<Human>
 )
 
-<MappingCollection> {
+<MappingCollection> NOT ( { } )
+
+<MappingCollection_struct> {
     (  $<MappingCollection_tes> <predicate_mappings> @<PredicateMapping> * ;
        rdf:type [ <MappingCollection> ] ?
     )
@@ -3234,7 +3240,9 @@ linkml:Sparqlpath xsd:string
     )
 }
 
-<OrganismTaxonToEnvironmentAssociation> {
+<OrganismTaxonToEnvironmentAssociation> NOT ( { } )
+
+<OrganismTaxonToEnvironmentAssociation_struct> {
     (  $<OrganismTaxonToEnvironmentAssociation_tes> (  &<Association_tes> ;
           rdf:type [ <Association> ] ? ;
           &<OrganismTaxonToEntityAssociation_tes> ;
@@ -4022,7 +4030,9 @@ linkml:Sparqlpath xsd:string
     } OR @<Snv>
 )
 
-<SequenceVariantModulatesTreatmentAssociation> {
+<SequenceVariantModulatesTreatmentAssociation> NOT ( { } )
+
+<SequenceVariantModulatesTreatmentAssociation_struct> {
     (  $<SequenceVariantModulatesTreatmentAssociation_tes> (  &<Association_tes> ;
           rdf:type [ <Association> ] ? ;
           rdf:subject @<SequenceVariant> ;
