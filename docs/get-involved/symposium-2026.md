@@ -1,7 +1,5 @@
 # Virtual LinkML Symposium 2026
 
-**Join us for the 2026 Virtual LinkML Community Symposium!**
-
 ## About the Symposium
 Over two days, presenters from across the LinkML community will share their work on schemas, domain modelling, tools, generators, workflows, and AI. All presenters share our open science philosophy, and every talk links to an openly accessible project. You can find each project link on the abstracts page.
 
@@ -10,7 +8,7 @@ The first Virtual LinkML Symposium took place online on December 2 and 3, 2026. 
 
 Five themes ran through the programme: schemas built in layers, with shared base profiles and domain extensions; moving existing models such as OWL ontologies, Pydantic classes and SHACL shapes into LinkML; LinkML schemas as guardrails for AI agents that extract data, with receipts and human review; tooling beyond the Python implementation, including Scala, Rust, TypeDB and Apache Ossie; and making schemas readable for people, with schema explorers, simplified diagrams and spreadsheet-based tools.
 
-The closing session set three priorities for 2027: a formal specification of LinkML, generators that fit real use cases, and a governance process for the metamodel. The first request-for-comments meeting on the specification is on January 28, 2027. Session recordings are on the [LinkML YouTube channel](https://www.youtube.com/@LinkML-org), slides are in the [LinkML Zenodo community](https://zenodo.org/communities/linkml/), and the full programme is on the [abstract page](symposium-2026-abstracts.md). The full workshop report is available on [Zenodo](https://doi.org/10.5281/zenodo.24874697).
+The closing session set three priorities for 2027: a formal specification of LinkML, generators that fit real use cases, and a governance process for the metamodel. The first request-for-comments meeting on the specification is on January 28, 2027. Session recordings are in the [symposium playlist](https://www.youtube.com/playlist?list=PLXYvo4mBThnM) on the LinkML YouTube channel, slides are in the [LinkML Zenodo community](https://zenodo.org/communities/linkml/), and the full programme is on the [abstract page](symposium-2026-abstracts.md). The full workshop report is available on [Zenodo](https://doi.org/10.5281/zenodo.24874697).
 
 ## Logistics
 ### When
@@ -19,8 +17,13 @@ December 2 and 3, 2026 from 15:00 – 19:00 UTC (16:00–20:00 CET Berlin/Paris,
 ### Where
 Zoom. The Zoom link for the Symposium will be shared after you register.
 
+### Presentations
+Presentations are linked from the Abstract page as well as found in our [LinkML Zenodo community](https://zenodo.org/communities/linkml/). 
+
 ### Recordings
-The symposium will be posted on the [LinkML YouTube channel](https://www.youtube.com/@LinkML-org), so you can watch any talks you miss.
+The symposium recordings were posted on the [LinkML YouTube channel](https://www.youtube.com/@LinkML-org), so you can watch anytime.
+
+<iframe width="560" height="315" src="https://www.youtube-nocookie.com/embed/videoseries?list=PLXYvo4mBThnM" title="Virtual LinkML Symposium 2026 recordings (YouTube playlist)" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
 
 ## Register for the Symposium
 Registration closed at 23:00 on December 1, 2026.
