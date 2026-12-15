@@ -122,6 +122,7 @@ The Human Reference Atlas (HRA) for the healthy, adult body is being developed b
 - **Presenter:** Simon Kemper
 - **Affiliation:** National Archives of the Netherlands, TextPast
 - **Project:** [github.com/netwerk-digitaal-erfgoed/heritage_custodian](https://github.com/netwerk-digitaal-erfgoed/heritage_custodian)
+- **Slides:** <https://www.textpast.com/pres/us-ca-ber-r-lbnl/20261202/ef06494d/>
 
 The heritage custodian (bronhouder in Dutch) model was developed by us for the Netwerk Digitaal Erfgoed (NDE) last year to capture the properties of organisations and groups managing collections. The model conveys the work involved in looking after collections, including acquisition, accessioning, preservation, enrichment and access. It also expresses the ever-changing shape of heritage organisations, their teams and their infrastructure. Inspired by the work on enterprise engineering by late Jan Dietz, we are currently exploring the extension of this model into a general data custodian model that can also be applied outside the field of heritage.
 
