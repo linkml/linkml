@@ -239,7 +239,7 @@ Knowledge Trust Ladder keeps a repository's scattered knowledge as a collection:
 
 ### ORINOCO and ORINOCO-Lite: one LinkML-modelled knowledge base behind a research group’s website, slides, etc
 
-- **Presenter:** John Lee
+- **Presenter:** [John Lee](https://centerforopenneuroscience.org/whoweare#john_lee_)
 - **Affiliation:** Center for Open Neuroscience
 - **Project:** [github.com/ORINOCO-Lite](https://github.com/ORINOCO-Lite)
 - **Slides:** <https://doi.org/10.5281/zenodo.24787903>
@@ -318,7 +318,7 @@ Finally, we report on real-world enterprise deployments, and outline ongoing wor
 
 ### From Pydantic to LinkML without changing the schema: migrating the DANDI archive metadata models
 
-- **Presenter:** Yaroslav Halchenko
+- **Presenter:** [Yaroslav Halchenko](https://centerforopenneuroscience.org/whoweare#yaroslav_o_halchenko_)
 - **Affiliation:** Center for Open Neuroscience
 - **Project:** [github.com/dandi/dandi-schema](https://github.com/dandi/dandi-schema/)
 - **Slides:** <https://doi.org/10.5281/zenodo.24789456>
