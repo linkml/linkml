@@ -17,6 +17,7 @@ from linkml.generators.common.build import RangeResult
 from linkml.generators.common.lifecycle import LifecycleMixin
 from linkml.generators.common.subproperty import get_subproperty_values
 from linkml.generators.common.type_designators import (
+    get_type_designator_range_types,
     get_type_designator_value,
     get_uriorcurie_type_designator_values,
 )
@@ -1061,7 +1062,7 @@ class JsonSchemaGenerator(Generator, LifecycleMixin):
         subschema.add_property(prop_name, prop, value_required=value_required, value_disallowed=value_disallowed)
 
         if slot.designates_type:
-            if "uriorcurie" in self.schemaview.type_ancestors(slot.range):
+            if "uriorcurie" in get_type_designator_range_types(self.schemaview, slot):
                 prop["enum"] = get_uriorcurie_type_designator_values(self.schemaview, cls)
             else:
                 prop["enum"] = [get_type_designator_value(self.schemaview, slot, cls)]
