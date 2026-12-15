@@ -58,6 +58,21 @@ An example of translating the personinfo schema is shown below.
         )
     }
 
+Abstract Classes
+^^^^^^^^^^^^^^^^
+
+An abstract class cannot be directly instantiated, so its shape refers to the shapes of its direct subtypes
+(``is_a``, ``mixins`` and ``apply_to``) only:
+
+* two or more subtypes: ``<Class> ( @<Child1> OR @<Child2> )``
+* one subtype: ``<Class> ( @<Child> AND { } )``
+* no subtype: ``<Class> NOT ( { } )``, to which no node conforms
+
+An abstract class that is mapped to ``linkml:Any``, ``owl:Thing`` or ``rdfs:Resource`` is not constrained.
+
+``rdf:type`` is optional in the shape of a class without an identifier. A node whose only type is the abstract
+class therefore still conforms if a subtype has neither an identifier nor a required slot.
+
 Docs
 ----
 
