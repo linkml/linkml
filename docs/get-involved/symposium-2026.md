@@ -31,7 +31,7 @@ Registration closed at 23:00 on December 1, 2026.
 ## Schedule and Abstracts
 Here is a quick look at both days. All times are in UTC, and the schedule is currently under review and subject to change. Select a session to see its talks on the schedule page. You can read the abstract for every presentation on the [abstracts page](symposium-2026-abstracts.md).
 
-### [Wednesday, December 2, 2026](symposium-2026-schedule.md#wednesday-december-2-2026) (15:00–19:00)
+### [Wednesday, December 2, 2026](symposium-2026-schedule.md#wednesday-december-2-2026) (15:00–18:50)
 
 - 15:00–15:55: [Welcome & Keynote](symposium-2026-schedule.md#welcome--keynote)
 - 15:55–17:25: [Session 1: Schemas & domain modelling](symposium-2026-schedule.md#session-1-schemas--domain-modelling)
