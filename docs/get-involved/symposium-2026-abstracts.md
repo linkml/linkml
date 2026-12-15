@@ -276,6 +276,14 @@ DataHarmonizer's 2.0 vision will be demonstrated - the smooth incorporation of m
 
 Relatable is a new tool for connecting your data. Backed by a SQL database, it handles large collections of messy data while you clean them and connect them to terminologies and ontologies. We will demonstrate how you can use your LinkML schema with a Relatable project to load, validate, edit, and share your data.
 
+### From Spec to Study: LinkML-Map in Production with dm-bip
+
+- **Presenter:** Corey Cox
+- **Affiliation:** University of North Carolina Chapel Hill
+- **Project:** [github.com/linkml/dm-bip](https://github.com/linkml/dm-bip)
+
+LinkML-Map lets you describe, in a YAML specification, how data in one LinkML schema maps to another, and then run that mapping. dm-bip is an ingest pipeline built on it, first deployed to harmonize dbGaP studies for NHLBI BioData Catalyst. This talk covers what happened when a declarative mapping tool met large, messy, real-world cohorts, and the changes that pushed into LinkML-Map for every user. We’ll close with where both are headed: dm-bip as a general-purpose ingest pipeline, and spec writing that scales past hand-written YAML.
+
 ### ohi LinkML: a modern tool stack for LinkML
 
 - **Presenter:** Piotr Sowiński
@@ -290,14 +298,6 @@ This talk presents ohi LinkML, an open-source (Apache 2.0) implementation of Lin
 We describe the architecture of ohi LinkML and how we keep it reliable: 10,000+ tests, a model zoo of 100+ schemas, and fuzz testing. We also cover new features, such as support for multilingual schemas. To show the project’s development pace, we present a timeline of its releases and major features.
 
 Finally, we report on real-world enterprise deployments, and outline ongoing work on further features and interoperability with LinkML-Python.
-
-### From Spec to Study: LinkML-Map in Production with dm-bip
-
-- **Presenter:** Corey Cox
-- **Affiliation:** University of North Carolina Chapel Hill
-- **Project:** [github.com/linkml/dm-bip](https://github.com/linkml/dm-bip)
-
-LinkML-Map lets you describe, in a YAML specification, how data in one LinkML schema maps to another, and then run that mapping. dm-bip is an ingest pipeline built on it, first deployed to harmonize dbGaP studies for NHLBI BioData Catalyst. This talk covers what happened when a declarative mapping tool met large, messy, real-world cohorts, and the changes that pushed into LinkML-Map for every user. We’ll close with where both are headed: dm-bip as a general-purpose ingest pipeline, and spec writing that scales past hand-written YAML.
 
 ### From Pydantic to LinkML without changing the schema: migrating the DANDI archive metadata models
 
