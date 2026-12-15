@@ -2,13 +2,13 @@
 
 ## Wednesday, December 2, 2026
 
-In Sessions 1 and 2, each presentation is 12 minutes, followed by 3 minutes for questions (15 minutes in total).
-
 ### Welcome & Keynote
 | Time (UTC) | Presentation Title | Presenter | Affiliation |
 | -- | -- | -- | -- |
 | 15:00–15:15 | [Welcome & how this works](https://doi.org/10.5281/zenodo.24797435) | Nico Matentzoglu | Semanticly |
 | 15:15–15:55 | Keynote: [LinkML: Things new and old](https://doi.org/10.5281/zenodo.24955425) | Chris Mungall | Lawrence Berkeley National Laboratory |
+
+In Sessions 1 and 2, each presentation is 12 minutes, followed by 3 minutes for questions (15 minutes in total).
 
 ### Session 1: Schemas & domain modelling
 Total Session 1 time: 15:55 to 17:25 (90 min)
