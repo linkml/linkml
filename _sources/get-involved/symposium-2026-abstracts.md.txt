@@ -138,6 +138,7 @@ Term library management mainly involves priming a configuration file for each de
 
 - **Presenter:** Sigfried Gold
 - **Project:** [github.com/Sigfried/dynamic-model-var-docs](https://github.com/Sigfried/dynamic-model-var-docs)
+- **Slides:** <https://sigfried.github.io/dynamic-model-var-docs/?tour=first-look> (interactive tour)
 
 Understanding containment hierarchies and part-whole relationships between classes is essential for complex schemas, but it becomes difficult as they grow. Users need to see how classes fit together and determine what belongs to what. However, a standard class-ranged slot in LinkML does not inherently specify whether its domain class contains its range class or is contained by it.
 
