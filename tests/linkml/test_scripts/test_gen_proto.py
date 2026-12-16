@@ -347,6 +347,32 @@ def test_enum_block_emitted_with_unspecified_first(tmp_path):
     assert "STATUS_INACTIVE = 2;" in out
 
 
+def test_enum_value_descriptions_are_emitted_as_comments(tmp_path):
+    schema = textwrap.dedent("""\
+        id: https://example.org/colors
+        name: colors
+        prefixes:
+          linkml: https://w3id.org/linkml/
+          example: https://example.org/
+        default_prefix: example
+        imports: [linkml:types]
+        enums:
+          Color:
+            permissible_values:
+              RED:
+                description: The color red.
+              BLUE:
+                description: |-
+                  The color blue.
+                  Another line.
+              GREEN: {}
+    """)
+    out = _gen(schema, tmp_path)
+    assert "  // The color red.\n  COLOR_RED = 1;" in out
+    assert "  // The color blue.\n  // Another line.\n  COLOR_BLUE = 2;" in out
+    assert "  COLOR_GREEN = 3;" in out
+
+
 def test_enum_values_dedupe_with_letter_suffix(tmp_path):
     """When two permissible values sanitise to the same identifier, the suffix
     must be ``_V<n>`` (letter then digit), not ``_<n>`` — to comply with the
