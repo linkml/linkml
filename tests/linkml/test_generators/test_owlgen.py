@@ -3,6 +3,7 @@ import os
 from enum import Enum
 
 import pytest
+import yaml
 from rdflib import RDFS, SKOS, BNode, Graph, Literal, Namespace, URIRef
 from rdflib.collection import Collection
 from rdflib.namespace import OWL, RDF, XSD
@@ -1301,3 +1302,162 @@ def test_cli_ontology_uri_suffix(kitchen_sink_path, args: list[str], expected_su
     g = Graph()
     g.parse(data=result.output, format="turtle")
     assert _ontology_iris(g) == {URIRef(f"https://w3id.org/linkml/tests/kitchen_sink{expected_suffix}")}
+
+
+def test_no_describe_external_properties_keeps_local_range_and_imported_slots(tmp_path):
+    """--no-describe-external-properties withholds local metadata and global axioms on
+    foreign slot_uri IRIs (W3C WebArch §2.2.2.1) while:
+    1. preserving the OWL 2 DL §5.8.1 property-role declaration (and zero triples on
+       built-in annotation properties like rdfs:label),
+    2. retaining local owl:allValuesFrom restrictions under --skip-vacuous-local-range-axioms,
+    3. still describing slots owned by imported LinkML schemas under --mergeimports."""
+    from click.testing import CliRunner
+
+    from linkml.generators.owlgen import cli
+
+    base_yaml = """
+id: https://example.org/base/v1
+name: base
+prefixes:
+  base: https://example.org/base/v1/
+  linkml: https://w3id.org/linkml/
+default_prefix: base
+imports:
+  - linkml:types
+slots:
+  base_prop:
+    slot_uri: base:baseProp
+    description: Owned by base schema.
+    range: string
+"""
+    (tmp_path / "base.yaml").write_text(base_yaml, encoding="utf-8")
+
+    child_yaml = """
+id: https://example.org/child/v1
+name: child
+prefixes:
+  child: https://example.org/child/v1/
+  base: https://example.org/base/v1/
+  skos: http://www.w3.org/2004/02/skos/core#
+  sh: http://www.w3.org/ns/shacl#
+  rdfs: http://www.w3.org/2000/01/rdf-schema#
+  linkml: https://w3id.org/linkml/
+default_prefix: child
+imports:
+  - linkml:types
+  - base
+classes:
+  Item:
+    slots: [ext_note, ext_conforms, ext_label, base_prop]
+slots:
+  ext_note:
+    slot_uri: skos:note
+    description: Local description that must not pollute skos:note.
+    range: string
+  ext_conforms:
+    slot_uri: sh:conformsTo
+    description: Local description that must not pollute sh:conformsTo.
+    range: uri
+  ext_label:
+    slot_uri: rdfs:label
+    description: Local description that must not pollute rdfs:label.
+    range: string
+"""
+    child_path = tmp_path / "child.yaml"
+    child_path.write_text(child_yaml, encoding="utf-8")
+
+    result = CliRunner().invoke(
+        cli,
+        [
+            str(child_path),
+            "--mergeimports",
+            "--no-metaclasses",
+            "--no-type-objects",
+            "--no-use-native-uris",
+            "--no-describe-external-properties",
+            "--skip-vacuous-local-range-axioms",
+            "--skip-vacuous-min-zero-cardinality-axioms",
+            "--consolidate-cardinality-axioms",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    g = Graph().parse(data=result.output, format="turtle")
+
+    sh_conforms = URIRef("http://www.w3.org/ns/shacl#conformsTo")
+    # 1. Foreign properties carry ONLY their OWL property-role declaration; built-in
+    #    annotation properties receive zero triples.
+    assert set(g.predicate_objects(SKOS.note)) == {(RDF.type, OWL.DatatypeProperty)}
+    assert set(g.predicate_objects(sh_conforms)) == {(RDF.type, OWL.ObjectProperty)}
+    assert list(g.predicate_objects(RDFS.label)) == []
+
+    # 2. Local owl:allValuesFrom xsd:string on Item for skos:note is NOT dropped as vacuous.
+    child_ns = Namespace("https://example.org/child/v1/")
+    note_avfs = [
+        g.value(r, OWL.allValuesFrom)
+        for r in g.objects(child_ns.Item, RDFS.subClassOf)
+        if g.value(r, OWL.onProperty) == SKOS.note and g.value(r, OWL.allValuesFrom) is not None
+    ]
+    assert note_avfs == [XSD.string]
+
+    # 3. Imported LinkML slot (base:baseProp) belongs to base.yaml's namespace, so it stays described.
+    base_ns = Namespace("https://example.org/base/v1/")
+    assert (base_ns.baseProp, RDF.type, OWL.DatatypeProperty) in g
+    assert (base_ns.baseProp, RDFS.range, XSD.string) in g
+    assert (base_ns.baseProp, SKOS.definition, Literal("Owned by base schema.")) in g
+
+
+@pytest.mark.parametrize("metaclasses", [True, False])
+@pytest.mark.parametrize("container", ["slots", "attributes"])
+def test_external_property_is_only_declared(container: str, metaclasses: bool) -> None:
+    """Neither a metaclass nor an axiom of the slot is stated about a property of another vocabulary."""
+    slot = {
+        "slot_uri": "skos:related",
+        "range": "Thing",
+        "domain": "Thing",
+        "inverse": "own",
+        "symmetric": True,
+        "description": "Described here.",
+    }
+    schema = {
+        "id": "https://example.org/schema",
+        "name": "schema",
+        "prefixes": {"ex": "https://example.org/", "linkml": "https://w3id.org/linkml/", "skos": str(SKOS)},
+        "default_prefix": "ex",
+        "imports": ["linkml:types"],
+        "slots": {"own": {"range": "Thing"} | ({"inverse": "note"} if container == "slots" else {})}
+        | ({"note": slot} if container == "slots" else {}),
+        "classes": {"Thing": {"slots": ["own", "note"]} if container == "slots" else {"attributes": {"note": slot}}},
+    }
+    graph = OwlSchemaGenerator(
+        yaml.safe_dump(schema),
+        use_native_uris=False,
+        describe_external_properties=False,
+        metaclasses=metaclasses,
+        type_objects=False,
+    ).as_graph()
+    assert set(graph.predicate_objects(SKOS.related)) == {(RDF.type, OWL.ObjectProperty)}
+    assert SKOS.related not in set(graph.objects(predicate=OWL.inverseOf))
+    assert SKOS.related in set(graph.objects(predicate=OWL.onProperty))
+
+
+@pytest.mark.parametrize("default_prefix", ["ex", "https://example.org/vocab/"])
+def test_no_describe_external_properties_describes_the_default_prefix_namespace(default_prefix: str) -> None:
+    """The ``default_prefix`` of a schema names one of its prefixes or is the namespace itself."""
+    schema = f"""
+id: https://example.org/schema
+name: schema
+prefixes:
+  ex: https://example.org/vocab/
+  linkml: https://w3id.org/linkml/
+default_prefix: {default_prefix}
+imports:
+  - linkml:types
+slots:
+  own: {{description: Described here., range: string}}
+"""
+    graph = OwlSchemaGenerator(
+        schema, use_native_uris=False, describe_external_properties=False, metaclasses=False, type_objects=False
+    ).as_graph()
+    own = graph.value(predicate=SKOS.definition, object=Literal("Described here."))
+    assert own.startswith("https://example.org/vocab/")
+    assert graph.value(own, RDFS.range) == XSD.string

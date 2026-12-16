@@ -116,6 +116,28 @@ for each property (§5.8.1). Slots without the role keep their object or data pr
 projection, also when a metaclass declares them; LinkML then puns the annotated element
 as an individual, as it does for all metadata.
 
+Properties of other vocabularies
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With ``--no-use-native-uris``, a slot with ``slot_uri: skos:note`` is the property
+``skos:note``, and its label, description, domain and range are stated about that
+property for every ontology that uses it. ``--no-describe-external-properties`` leaves
+them out, since the owner of an IRI decides what it means (`Architecture of the World
+Wide Web §2.2.2.1 <https://www.w3.org/TR/webarch/#uri-ownership>`__). The property is then
+only declared, as OWL 2 DL requires (`§5.8.1
+<https://www.w3.org/TR/owl2-syntax/#Typing_Constraints_of_OWL_2_DL>`__), and the class
+restrictions on it stay.
+
+A property is external if its IRI lies outside the ``id`` and the ``default_prefix``
+namespace of the schema that defines the slot. Slots of an imported schema are therefore
+described as usual.
+
+What a slot says about its values, such as the range, is also stated in the class
+restrictions. Its ``domain``, ``inverse``, super-properties and characteristics, such as
+``transitive``, are not, and are left out, as is the ``inverse`` of another slot that
+names this one. Classes and permissible values with the IRI of
+another vocabulary are still described, since a class has no other place for its constraints.
+
 Leaving out element metadata
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
