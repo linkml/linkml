@@ -1,14 +1,22 @@
 from collections.abc import Iterable
+from copy import deepcopy
 
 import pytest
 
 from linkml.utils.exceptions import ValidationError
 from linkml.validator import Validator
 from linkml.validator.loaders import Loader
-from linkml.validator.plugins import ValidationPlugin
+from linkml.validator.plugins import (
+    InstantiatesValidationPlugin,
+    JsonschemaValidationPlugin,
+    PydanticValidationPlugin,
+    RecommendedSlotsPlugin,
+    ValidationPlugin,
+)
 from linkml.validator.report import Severity, ValidationResult
 from linkml.validator.validation_context import ValidationContext
-from linkml_runtime.linkml_model import ClassDefinition, SchemaDefinition
+from linkml_runtime.linkml_model import ClassDefinition, EnumDefinition, SchemaDefinition, SlotDefinition
+from linkml_runtime.utils.schema_builder import SchemaBuilder
 
 SCHEMA = SchemaDefinition(
     id="testschema",
@@ -178,3 +186,33 @@ classes:
 
     report = validator.validate({"an_attribute": "something"})
     assert report.results == []
+
+
+@pytest.mark.parametrize(
+    "plugin",
+    [
+        JsonschemaValidationPlugin(closed=True),
+        PydanticValidationPlugin(),
+        RecommendedSlotsPlugin(),
+        InstantiatesValidationPlugin(),
+    ],
+    ids=lambda plugin: type(plugin).__name__,
+)
+def test_validation_does_not_modify_given_schema(plugin):
+    """Validating data leaves a given SchemaDefinition as it was.
+
+    https://github.com/linkml/linkml/issues/2359
+    """
+    builder = SchemaBuilder("test-schema")
+    builder.add_defaults()
+    builder.add_enum(EnumDefinition("Color", permissible_values=["red", "green", "blue"]))
+    builder.add_slot(SlotDefinition("color", range="Color"))
+    builder.add_class(ClassDefinition("Car", slots=["color"]))
+    schema = builder.schema
+    original = deepcopy(schema)
+
+    validator = Validator(schema, validation_plugins=[plugin])
+    report = validator.validate({"color": "green"}, target_class="Car")
+
+    assert report.results == []
+    assert schema == original
