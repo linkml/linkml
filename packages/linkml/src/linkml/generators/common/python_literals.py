@@ -62,15 +62,17 @@ def python_triple_quoted(text: str, escape_all_quotes: bool = False) -> str:
     >>> python_triple_quoted("C:\\\\temp")
     'C:\\\\\\\\temp'
 
-    A double quote is escaped when it is followed by another one or ends the text, so the
-    text can never close the string. Other quotes are left as they are:
+    A double quote is escaped when it is followed by another one, so the text cannot hold three
+    quotes in a row. Other quotes are left as they are. The closing quotes must not follow the text
+    directly: put a line break or a space between them.
 
     >>> python_triple_quoted('a "quoted" word')
     'a "quoted" word'
     >>> python_triple_quoted("three " + '"' * 3 + " quotes")
     'three \\\\"\\\\"" quotes'
 
-    With ``escape_all_quotes``, every double quote is escaped:
+    With ``escape_all_quotes``, every double quote is escaped, and the closing quotes can follow
+    the text directly:
 
     >>> python_triple_quoted('a "quoted" word', escape_all_quotes=True)
     'a \\\\"quoted\\\\" word'
@@ -78,8 +80,7 @@ def python_triple_quoted(text: str, escape_all_quotes: bool = False) -> str:
     text = str(text).replace("\\", "\\\\")
     if escape_all_quotes:
         return text.replace('"', '\\"')
-    # A quote is escaped if the next character is a quote or there is no next character.
-    return re.sub(r'"(?="|$)', r'\\"', text)
+    return re.sub(r'"(?=")', r'\\"', text)
 
 
 def python_comment(text: str) -> str:

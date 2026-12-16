@@ -1,7 +1,83 @@
+import ast
+import keyword
 import logging
 import re
 import unicodedata
 from enum import Enum
+
+
+def escape_python_keyword(name: str) -> str:
+    """Add a trailing underscore to a name that is a Python keyword, as PEP 8 suggests, so that it can be used
+    as a Python name. Any other name is returned unchanged.
+
+    >>> escape_python_keyword("from"), escape_python_keyword("to")
+    ('from_', 'to')
+    """
+    return name + "_" if keyword.iskeyword(name) else name
+
+
+def check_python_name(name: str, kind: str, source: str) -> str:
+    """Return ``name`` if it can be used as a name in generated Python code.
+
+    >>> check_python_name("BigThing", "Class", "big thing")
+    'BigThing'
+    >>> check_python_name("2Things", "Class", "2 things")
+    Traceback (most recent call last):
+    ...
+    ValueError: Class '2 things': '2Things' is not a valid Python name
+
+    :param name: the name as it would be written in the generated code
+    :param kind: what the name is for, for the error message
+    :param source: the name in the schema, for the error message
+    :raises ValueError: if ``name`` is not an identifier or is a Python keyword
+    """
+    if not name.isidentifier() or keyword.iskeyword(name):
+        raise ValueError(f"{kind} {source!r}: {name!r} is not a valid Python name")
+    return name
+
+
+_TYPE_EXPRESSION_NODES = (
+    ast.Expression,
+    ast.Name,
+    ast.Attribute,
+    ast.Subscript,
+    ast.Tuple,
+    ast.List,
+    ast.BinOp,
+    ast.BitOr,
+    ast.Load,
+)
+
+
+def check_python_type(expression: str, type_name: str) -> str:
+    """Return ``expression`` if it names a Python type, so that it can be used as an annotation.
+
+    Allowed are names, dotted names, type arguments and unions:
+
+    >>> check_python_type("datetime.date", "day"), check_python_type("dict[str, int]", "counts")
+    ('datetime.date', 'dict[str, int]')
+    >>> check_python_type("int(1)", "number")
+    Traceback (most recent call last):
+    ...
+    ValueError: Type 'number': 'int(1)' is not a valid Python type
+
+    :param expression: the ``base`` or ``repr`` of a type
+    :param type_name: name of the type in the schema, for the error message
+    :raises ValueError: if ``expression`` is anything else
+    """
+    error = f"Type {type_name!r}: {expression!r} is not a valid Python type"
+    # A comment or a line break parses here, but not in the middle of a line of generated code
+    if "#" in expression or expression.splitlines() != [expression]:
+        raise ValueError(error)
+    try:
+        tree = ast.parse(expression.strip(), mode="eval")
+    except (SyntaxError, ValueError) as e:
+        raise ValueError(error) from e
+    for node in ast.walk(tree):
+        is_constant = isinstance(node, ast.Constant) and (node.value is None or node.value is Ellipsis)
+        if not is_constant and not isinstance(node, _TYPE_EXPRESSION_NODES):
+            raise ValueError(error)
+    return expression
 
 
 class NamingProfiles(str, Enum):

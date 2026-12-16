@@ -150,7 +150,7 @@ class ConstrainedEnum2(EnumDefinitionImpl):
 
 class ConstrainedEnum3(EnumDefinitionImpl):
     """
-    All uris from the version of HPO with the tag, "production\"
+    All uris from the version of HPO with the tag, "production"
     """
     _defn = EnumDefinition(
         name="ConstrainedEnum3",

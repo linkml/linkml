@@ -13,6 +13,7 @@ from rdflib import URIRef
 
 import linkml
 from linkml._version import __version__
+from linkml.generators.common.naming import check_python_name, escape_python_keyword
 from linkml.generators.common.python_literals import (
     python_comment,
     python_raw_pattern,
@@ -103,9 +104,26 @@ class PythonGenerator(Generator):
         argument, so schema lookups and URI resolution are unaffected.
         """
         pyname = super().slot_name(name)
-        if keyword.iskeyword(pyname):
-            pyname += "_"
-        return pyname
+        return check_python_name(escape_python_keyword(pyname), "Slot", name)
+
+    def check_element_names(self) -> None:
+        """Check the names of classes, types and enums, and the base of each type, before they are written as code.
+
+        Slot names are checked where they are used, because an alias can replace them.
+
+        :raises ValueError: if one of them cannot be a Python name
+        """
+        for kind, elements in (
+            ("Class", self.schema.classes),
+            ("Type", self.schema.types),
+            ("Enum", self.schema.enums),
+        ):
+            for element in elements.values():
+                check_python_name(camelcase(element.name), kind, element.name)
+        for typ in self.schema.types.values():
+            if typ.base:
+                for part in typ.base.split("."):
+                    check_python_name(part, f"Base {typ.base!r} of type", typ.name)
 
     def compile_module(self, **kwargs) -> ModuleType:
         """
@@ -153,6 +171,7 @@ class PythonGenerator(Generator):
                 self.emit_prefixes.add(type_prefix)
 
     def gen_schema(self) -> str:
+        self.check_element_names()
         all_imports = Imports()
         # generic imports
         all_imports = (
@@ -1407,11 +1426,9 @@ version = {python_string(self.schema.version) if self.schema.version else None}
             return ""
 
     def gen_slot(self, slot: SlotDefinition) -> str:
-        python_slot_name = underscore(slot.name)
         # If slot name is a reserved keyword, follow PEP8 conventions to append an underscore.
         # The transformed slot will be accessible as `slots.class_`, not `slots.class`.
-        if keyword.iskeyword(python_slot_name):
-            python_slot_name = python_slot_name + "_"
+        python_slot_name = check_python_name(escape_python_keyword(underscore(slot.name)), "Slot", slot.name)
         slot_uri, slot_curie = self.python_uri_for(slot.slot_uri)
         slot_model_uri, slot_model_curie = self.python_uri_for(
             self.namespaces.uri_or_curie_for(self.schema.default_prefix, python_slot_name)
