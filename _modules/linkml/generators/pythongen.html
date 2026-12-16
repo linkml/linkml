@@ -1497,10 +1497,15 @@
 <span class="s2">&quot;&quot;&quot;</span>
                 <span class="p">)</span>
                 <span class="k">for</span> <span class="n">prop</span> <span class="ow">in</span> <span class="n">lookup_by_props</span><span class="p">[</span><span class="mi">1</span><span class="p">:]:</span>
+                    <span class="n">lookup_call</span> <span class="o">=</span> <span class="p">(</span>
+                        <span class="s2">&quot;cls._class_for_uri(type_designator_value)&quot;</span>
+                        <span class="k">if</span> <span class="n">prop</span> <span class="o">==</span> <span class="s2">&quot;class_class_uri&quot;</span> <span class="ow">and</span> <span class="n">slot_range</span> <span class="o">==</span> <span class="s2">&quot;uriorcurie&quot;</span>
+                        <span class="k">else</span> <span class="sa">f</span><span class="s1">&#39;cls._class_for(&quot;</span><span class="si">{</span><span class="n">prop</span><span class="si">}</span><span class="s1">&quot;, type_designator_value)&#39;</span>
+                    <span class="p">)</span>
                     <span class="n">rlines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
                         <span class="sa">f</span><span class="s2">&quot;&quot;&quot;</span>
 <span class="s2">            if target_cls is None:</span>
-<span class="s2">                target_cls = cls._class_for(&quot;</span><span class="si">{</span><span class="n">prop</span><span class="si">}</span><span class="s2">&quot;, type_designator_value)</span>
+<span class="s2">                target_cls = </span><span class="si">{</span><span class="n">lookup_call</span><span class="si">}</span>
 <span class="s2">&quot;&quot;&quot;</span>
                     <span class="p">)</span>
                 <span class="n">rlines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
