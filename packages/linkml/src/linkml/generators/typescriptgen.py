@@ -27,7 +27,8 @@ type_map = {
     "int": "number",
     "Bool": "boolean",
     "float": "number",
-    "XSDDate": "date",
+    "XSDDate": "Date",
+    "XSDDateTime": "Date",
 }
 
 type_init_map = {
@@ -36,6 +37,7 @@ type_init_map = {
     "Bool": "false",
     "float": "0.0",
     "XSDDate": "new Date()",
+    "XSDDateTime": "new Date()",
 }
 
 default_template = """
@@ -216,19 +218,29 @@ class TypescriptGenerator(OOCodeGenerator):
                 else:
                     return f"{rc_ref}"
         else:
-            if r in sv.all_types():
-                t = sv.get_type(r)
-                tsrange = "string"
-                if t.base and t.base in type_map:
-                    tsrange = type_map[t.base]
-                elif t.typeof and t.typeof in type_map:
-                    tsrange = type_map[t.typeof]
-                else:
-                    logger.warning(f"Unknown type.base: {t.name}")
-                if slot.multivalued:
-                    tsrange = f"{tsrange}[]"
-                return tsrange
-            return "string"
+            if r in sv.all_enums():
+                tsrange = camelcase(r)
+            elif r in sv.all_types():
+                tsrange = self._type_range(r)
+            else:
+                return "string"
+            if slot.multivalued:
+                tsrange = f"{tsrange}[]"
+            return tsrange
+
+    def _type_range(self, type_name: str) -> str:
+        """
+        TypeScript type for a LinkML type, found from the base of the type or of its ancestors.
+
+        Types with no TypeScript counterpart, such as uri or decimal, are written as string.
+        """
+        sv = self.schemaview
+        for ancestor in sv.type_ancestors(type_name):
+            base = sv.get_type(ancestor).base
+            if base in type_map:
+                return type_map[base]
+        logger.warning(f"No TypeScript type for LinkML type {type_name}; using string")
+        return "string"
 
     def init_range(self, slot: SlotDefinition) -> str:
         sv = self.schemaview
@@ -249,17 +261,13 @@ class TypescriptGenerator(OOCodeGenerator):
                 else:
                     return "null"
         else:
+            if slot.multivalued and (r in sv.all_types() or r in sv.all_enums()):
+                return "[]"
             if r in sv.all_types():
-                t = sv.get_type(r)
-                if slot.multivalued:
-                    return "[]"
-                elif t.base and t.base in type_map:
-                    return type_init_map[t.base]
-                elif t.typeof and t.typeof in type_map:
-                    return type_init_map[t.typeof]
-                else:
-                    logger.warning(f"Unknown type.base: {t.name}")
-                return "null"
+                for ancestor in sv.type_ancestors(r):
+                    base = sv.get_type(ancestor).base
+                    if base in type_init_map:
+                        return type_init_map[base]
             return "null"
 
     @staticmethod
