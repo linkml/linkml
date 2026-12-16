@@ -468,6 +468,8 @@ class DocGenerator(Generator):
             return md_link
         link = md_link.rsplit("(")[-1][:-1]
         link = link.removesuffix(".md")
+        if link.startswith(("http://", "https://")):
+            return link
         return f"../{link}/"
 
     def link(self, e: Definition | DefinitionName, index_link: bool = False) -> str:
@@ -1107,6 +1109,17 @@ class DocGenerator(Generator):
             env.filters["enshorten"] = enshorten
         else:
             env.filters["enshorten"] = text_to_web
+        env.filters["mermaid_class_name"] = mermaid_class_name
+
+
+def mermaid_class_name(name: str) -> str:
+    """Backtick-escape a class name that Mermaid would not read as one plain identifier.
+
+    Registered as the ``mermaid_class_name`` Jinja filter for class diagram templates.
+    """
+    if name.replace("_", "").isalnum() and not name[:1].isdigit():
+        return name
+    return f"`{name}`"
 
 
 @shared_arguments(DocGenerator)
