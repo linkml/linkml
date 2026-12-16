@@ -583,45 +583,41 @@ class JsonSchemaGenerator(Generator, LifecycleMixin):
         for ancestor_class_name in self.schemaview.class_ancestors(cls.name):
             ancestor_class = self.schemaview.get_class(ancestor_class_name)
             for rule in ancestor_class.rules:
-                subschema = JsonSchema()
-
                 open_world = rule.open_world
                 if open_world is None:
                     open_world = False
 
                 if_subschema = self.get_subschema_for_anonymous_class(rule.preconditions, properties_required=True)
-                if if_subschema:
-                    subschema["if"] = if_subschema
-
                 then_subschema = self.get_subschema_for_anonymous_class(
                     rule.postconditions, properties_required=not open_world
                 )
-                if then_subschema:
-                    subschema["then"] = then_subschema
-
                 # same as required requirements as postconditions?
                 else_subschema = self.get_subschema_for_anonymous_class(
                     rule.elseconditions, properties_required=not open_world
                 )
-                if else_subschema:
-                    subschema["else"] = else_subschema
 
-                rule_subschemas.append(subschema)
-
-                if rule.bidirectional:
-                    inverse_subschema = JsonSchema()
-
+                if if_subschema:
+                    subschema = JsonSchema()
+                    subschema["if"] = if_subschema
                     if then_subschema:
+                        subschema["then"] = then_subschema
+                    if else_subschema:
+                        subschema["else"] = else_subschema
+                    rule_subschemas.append(subschema)
+
+                    if rule.bidirectional and then_subschema:
+                        inverse_subschema = JsonSchema()
                         inverse_subschema["if"] = then_subschema
-
-                    if if_subschema:
                         inverse_subschema["then"] = if_subschema
+                        rule_subschemas.append(inverse_subschema)
+                elif then_subschema:
+                    # Without preconditions, the rule holds unconditionally. JSON Schema ignores
+                    # a bare "then" without "if", so enforce postconditions directly instead.
+                    rule_subschemas.append(then_subschema)
 
-                    rule_subschemas.append(inverse_subschema)
-
-        if len(rule_subschemas) == 1:
+        if len(rule_subschemas) == 1 and not (set(rule_subschemas[0].keys()) & set(class_subschema.keys())):
             class_subschema.update(rule_subschemas[0])
-        elif len(rule_subschemas) > 1:
+        elif rule_subschemas:
             if "allOf" not in class_subschema:
                 class_subschema["allOf"] = []
             class_subschema["allOf"].extend(rule_subschemas)

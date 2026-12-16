@@ -2079,3 +2079,57 @@ classes:
     generated = json.loads(JsonSchemaGenerator(str(schema_file)).serialize())
 
     assert generated["$defs"]["MyClass"]["properties"]["value"]["type"] == ["string", "null"]
+
+
+@pytest.mark.parametrize("open_world", [False, True])
+def test_class_rule_without_preconditions(tmp_path, open_world):
+    """Issue 4383: class rules without preconditions must be enforced rather than emitted as bare 'then'."""
+    schema = f"""
+id: https://example.org/nopre
+name: nopre
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/nopre/
+default_prefix: ex
+default_range: string
+imports:
+  - linkml:types
+classes:
+  HeightRecord:
+    tree_root: true
+    attributes:
+      value:
+        range: float
+      unit: {{}}
+    rules:
+      - open_world: {str(open_world).lower()}
+        postconditions:
+          slot_conditions:
+            unit:
+              equals_string: cm
+"""
+    schema_file = tmp_path / "nopre.yaml"
+    schema_file.write_text(schema)
+
+    generated = json.loads(JsonSchemaGenerator(str(schema_file)).serialize())
+    cls_def = generated["$defs"]["HeightRecord"]
+
+    # Class properties must stay intact and no bare 'then' without 'if' should be emitted.
+    assert set(cls_def["properties"]) == {"value", "unit"}
+    assert "then" not in cls_def
+    for entry in cls_def.get("allOf", []):
+        assert "then" not in entry or "if" in entry
+
+    # Valid instance passes.
+    jsonschema.validate({"value": 70, "unit": "cm"}, generated)
+
+    # Violating postcondition must fail validation.
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({"value": 70, "unit": "in"}, generated)
+
+    # Absent slot is rejected under closed-world (default) and allowed under open_world=True.
+    if open_world:
+        jsonschema.validate({"value": 70}, generated)
+    else:
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({"value": 70}, generated)
