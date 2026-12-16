@@ -238,8 +238,11 @@ message WithLocation {
 
 enum CordialnessEnum {
   CORDIALNESS_ENUM_UNSPECIFIED = 0;
+  // warm and hearty friendliness
   CORDIALNESS_ENUM_HEARTFELT = 1;
+  // spiteful
   CORDIALNESS_ENUM_HATEFUL = 2;
+  // not overly friendly nor obnoxiously spiteful
   CORDIALNESS_ENUM_INDIFFERENT = 3;
 }
 enum DiagnosisType {
@@ -249,9 +252,12 @@ enum DiagnosisType {
 // codes for different kinds of employment/HR related events
 enum EmploymentEventType {
   EMPLOYMENT_EVENT_TYPE_UNSPECIFIED = 0;
+  // event for a new employee
   EMPLOYMENT_EVENT_TYPE_HIRE = 1;
   EMPLOYMENT_EVENT_TYPE_FIRE = 2;
+  // promotion event
   EMPLOYMENT_EVENT_TYPE_PROMOTION = 3;
+  // transfer internally
   EMPLOYMENT_EVENT_TYPE_TRANSFER = 4;
 }
 enum FamilialRelationshipType {
