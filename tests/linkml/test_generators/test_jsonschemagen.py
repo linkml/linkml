@@ -2133,3 +2133,60 @@ classes:
     else:
         with pytest.raises(jsonschema.ValidationError):
             jsonschema.validate({"value": 70}, generated)
+
+
+@pytest.mark.parametrize("bidirectional", [False, True])
+@pytest.mark.parametrize(
+    "instance,forward_valid,bidirectional_valid",
+    [
+        pytest.param({"s1": 0, "s2": 0}, True, True, id="both-conditions-hold"),
+        pytest.param({"s1": 1, "s2": 1}, True, True, id="neither-condition-holds"),
+        pytest.param({"s1": 0, "s2": 1}, False, False, id="forward-violation"),
+        pytest.param({"s1": 1, "s2": 0}, True, False, id="reverse-violation"),
+        pytest.param({"s1": 0}, False, False, id="missing-postcondition-slot"),
+        pytest.param({"s2": 0}, True, False, id="missing-precondition-slot"),
+        pytest.param({}, True, True, id="neither-condition-triggered"),
+    ],
+)
+def test_bidirectional_class_rule_validation(
+    bidirectional: bool, instance: dict[str, int], forward_valid: bool, bidirectional_valid: bool
+) -> None:
+    """A conditional rule enforces its inverse only when bidirectional is enabled."""
+    schema = SchemaDefinition(
+        id="https://example.org/bidirectional-rules",
+        name="bidirectional_rules",
+        imports=["https://w3id.org/linkml/types"],
+        slots={"s1": {"range": "integer"}, "s2": {"range": "integer"}},
+        classes={
+            "Record": {
+                "tree_root": True,
+                "slots": ["s1", "s2"],
+                "rules": [
+                    {
+                        "bidirectional": bidirectional,
+                        "preconditions": {"slot_conditions": {"s1": {"equals_number": 0}}},
+                        "postconditions": {"slot_conditions": {"s2": {"equals_number": 0}}},
+                    }
+                ],
+            }
+        },
+    )
+    generated = json.loads(JsonSchemaGenerator(schema).serialize())
+    valid = bidirectional_valid if bidirectional else forward_valid
+    with does_not_raise() if valid else pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(instance, generated)
+
+
+@pytest.mark.parametrize("value,valid", [(10, True), (1, False)])
+def test_empty_class_rule_preserves_slot_constraints(value: int, valid: bool) -> None:
+    """An empty rule leaves the class's ordinary value constraints in effect."""
+    schema = SchemaDefinition(
+        id="https://example.org/empty-rule",
+        name="empty_rule",
+        imports=["https://w3id.org/linkml/types"],
+        slots={"value": {"range": "integer", "minimum_value": 10}},
+        classes={"Record": {"tree_root": True, "slots": ["value"], "rules": [{}]}},
+    )
+    generated = json.loads(JsonSchemaGenerator(schema).serialize())
+    with does_not_raise() if valid else pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({"value": value}, generated)
