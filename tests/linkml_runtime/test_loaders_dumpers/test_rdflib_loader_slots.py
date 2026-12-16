@@ -3,7 +3,10 @@
 Covers:
 - #4285: two slots sharing the same ``slot_uri`` on different classes.
 - #4286: a class attribute sharing its name with a global slot that has a different ``slot_uri``.
+- a class overriding a slot's ``slot_uri`` via ``slot_usage``.
 """
+
+from rdflib import Literal, URIRef
 
 from linkml.generators.pythongen import PythonGenerator
 from linkml_runtime.dumpers import rdflib_dumper
@@ -71,6 +74,39 @@ classes:
         inlined_as_list: true
 """
 
+SLOT_USAGE_SLOT_URI_SCHEMA = """
+id: https://example.org/su
+name: suschema
+prefixes:
+  ex: https://example.org/su/
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+default_range: string
+imports:
+  - linkml:types
+slots:
+  id:
+    identifier: true
+  things:
+    range: Model
+    multivalued: true
+    inlined_as_list: true
+  provider:
+    slot_uri: ex:provider
+classes:
+  Root:
+    tree_root: true
+    slots:
+      - things
+  Model:
+    slots:
+      - id
+      - provider
+    slot_usage:
+      provider:
+        slot_uri: ex:madeBy
+"""
+
 
 def test_shared_slot_uri_across_classes() -> None:
     """RDFLibLoader resolves a shared slot_uri against the subject class's own slots (#4285)."""
@@ -97,3 +133,15 @@ def test_attribute_shadowing_global_slot_name() -> None:
     graph = rdflib_dumper.as_rdf_graph(container, schemaview=sv)
     loaded = rdflib_loader.from_rdf_graph(graph, target_class=mod.Container, schemaview=sv)
     assert loaded == [container]
+
+
+def test_slot_usage_slot_uri_override() -> None:
+    """RDFLibLoader resolves a class-specific slot_uri override defined in slot_usage."""
+    sv = SchemaView(SLOT_USAGE_SLOT_URI_SCHEMA)
+    mod = PythonGenerator(SLOT_USAGE_SLOT_URI_SCHEMA).compile_module()
+
+    root = mod.Root(things=[mod.Model(id="ex:m1", provider="acme")])
+    graph = rdflib_dumper.as_rdf_graph(root, schemaview=sv)
+    assert (URIRef("https://example.org/su/m1"), URIRef("https://example.org/su/madeBy"), Literal("acme")) in graph
+    loaded = rdflib_loader.from_rdf_graph(graph, target_class=mod.Root, schemaview=sv)
+    assert loaded == [root]
