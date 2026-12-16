@@ -5,10 +5,11 @@ from linkml_runtime.linkml_model import (
     EnumDefinitionName,
     SlotDefinition,
 )
+from linkml_runtime.utils.formatutils import camelcase
 
 
 class PydanticIfAbsentProcessor(PythonIfAbsentProcessor):
     def map_enum_default_value(
         self, enum_name: EnumDefinitionName, permissible_value_name: str, slot: SlotDefinition, cls: ClassDefinition
     ):
-        return f"{enum_name}({python_string(permissible_value_name)})"
+        return f"{camelcase(enum_name)}({python_string(permissible_value_name)})"

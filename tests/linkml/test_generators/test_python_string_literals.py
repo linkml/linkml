@@ -5,10 +5,12 @@ module, and checks that the text reads back unchanged.
 """
 
 import ast
+from typing import get_args
 
 import pytest
 import yaml
 
+from linkml.generators.common.naming import check_python_name, check_python_type
 from linkml.generators.common.python_literals import (
     python_comment,
     python_raw_pattern,
@@ -157,9 +159,15 @@ def test_python_string_round_trip(text):
 
 @pytest.mark.parametrize("text", TEXTS)
 def test_python_triple_quoted_round_trip(text):
-    for escape_all_quotes in (False, True):
-        literal = '"""' + python_triple_quoted(text, escape_all_quotes=escape_all_quotes) + '"""'
-        assert ast.literal_eval(literal) == text
+    closed_on_same_line = '"""' + python_triple_quoted(text, escape_all_quotes=True) + '"""'
+    assert ast.literal_eval(closed_on_same_line) == text
+
+    closed_on_next_line = '"""' + python_triple_quoted(text) + '\n"""'
+    assert ast.literal_eval(closed_on_next_line) == text + "\n"
+
+
+def test_docstring_with_ordinary_quotes_is_unchanged():
+    assert python_triple_quoted('with the tag "production"') == 'with the tag "production"'
 
 
 @pytest.mark.parametrize("pattern", [*PATTERNS, "ends with \\", "two\nlines"])
@@ -171,3 +179,136 @@ def test_python_raw_pattern_round_trip(pattern, quote):
 def test_python_comment_is_one_line():
     assert "\n" not in python_comment("a\nb\rc\r\nd")
     assert "\r" not in python_comment("a\nb\rc\r\nd")
+
+
+def _small_schema(**elements) -> str:
+    """Return a schema with one class, ``Thing``, and the given top-level elements."""
+    schema = {
+        "id": "https://example.org/names",
+        "name": "names",
+        "prefixes": {"linkml": "https://w3id.org/linkml/", "ex": "https://example.org/names/"},
+        "default_prefix": "ex",
+        "default_range": "string",
+        "imports": ["linkml:types"],
+        "classes": {"Thing": {"attributes": {"name": {}}}},
+    }
+    return yaml.safe_dump({**schema, **elements}, sort_keys=False)
+
+
+def _thing(**slot) -> dict:
+    return {"Thing": {"attributes": {"name": slot}}}
+
+
+def _field_values(module, field: str) -> tuple:
+    """Return the values of the ``Literal`` of an optional field of ``Thing``."""
+    literal = get_args(module.Thing.model_fields[field].annotation)[0]
+    return get_args(literal)
+
+
+@pytest.mark.parametrize("text", TEXTS)
+def test_pydantic_equals_string_reads_back(text):
+    module = PydanticGenerator(_small_schema(classes=_thing(equals_string=text))).compile_module()
+    assert _field_values(module, "name") == (text,)
+
+    module = PydanticGenerator(_small_schema(classes=_thing(equals_string_in=["a", text]))).compile_module()
+    assert _field_values(module, "name") == ("a", text)
+
+
+def test_pydantic_subproperty_of_reads_back():
+    name = 'say"hi"'
+    schema = _small_schema(
+        slots={"parent": {}, name: {"is_a": "parent"}, "rel": {"subproperty_of": "parent"}},
+        classes={"Thing": {"slots": ["rel"]}},
+    )
+    module = PydanticGenerator(schema).compile_module()
+
+    assert set(_field_values(module, "rel")) == {"parent", name}
+
+
+def test_pydantic_type_designator_reads_back():
+    """A class whose name is not a Python name uses its alias, and the designator keeps the name."""
+    name = 'say"hi"'
+    attributes = {"kind": {"designates_type": True, "range": "string"}}
+    schema = _small_schema(classes={name: {"alias": "Thing", "attributes": attributes}})
+    module = PydanticGenerator(schema).compile_module()
+
+    assert module.Thing().kind == name
+
+
+def test_pydantic_enum_default_uses_the_python_name():
+    schema = _small_schema(
+        enums={"colour kind": {"permissible_values": {"red": {}}}},
+        classes=_thing(range="colour kind", ifabsent="string(red)"),
+    )
+    module = PydanticGenerator(schema).compile_module()
+
+    assert module.Thing().name == module.ColourKind("red")
+
+
+@pytest.mark.parametrize("key", ["base", "repr"])
+@pytest.mark.parametrize("value", ["str(1)", "list[str(1)]", "list['str']", "str or int", "str # text", "str\n"])
+def test_pydantic_type_must_be_a_type_name(key, value):
+    schema = _small_schema(types={"MyType": {"typeof": "string", key: value}}, classes=_thing(range="MyType"))
+
+    with pytest.raises(ValueError, match="not a valid Python type"):
+        PydanticGenerator(schema).serialize()
+
+
+@pytest.mark.parametrize("value", ["str(1)", "list[str]", "Bool\nstr", "a b.Bool"])
+def test_python_type_base_must_be_a_name(value):
+    schema = _small_schema(types={"MyType": {"uri": "xsd:string", "base": value}}, classes=_thing(range="MyType"))
+
+    with pytest.raises(ValueError, match="not a valid Python name"):
+        PythonGenerator(schema).serialize()
+
+
+@pytest.mark.parametrize("generator", [PydanticGenerator, PythonGenerator])
+@pytest.mark.parametrize("name", ["Kind(str)", "Kind=1", "Kind;", "2Kind", "none"])
+def test_enum_name_must_be_a_python_name(generator, name):
+    schema = _small_schema(enums={name: {"permissible_values": {"a": {}}}})
+
+    with pytest.raises(ValueError, match="not a valid Python"):
+        generator(schema).serialize()
+
+
+@pytest.mark.parametrize(
+    "elements",
+    [
+        {"classes": {"Thing(str)": {}}},
+        {"classes": {"Thing[str]": {"class_uri": "linkml:Any"}}},
+        {"types": {"MyType(str)": {"typeof": "string"}}},
+        {"slots": {"x=str(1)": {}}},
+        {"slots": {"str[1]": {}}},
+        {"classes": _thing(alias="str[1]")},
+        {"classes": {"Thing": {"attributes": {"str[1]": {}}}}},
+    ],
+)
+def test_python_names_must_be_python_names(elements):
+    with pytest.raises(ValueError, match="not a valid Python name"):
+        PythonGenerator(_small_schema(**elements)).serialize()
+
+
+def test_names_with_spaces_and_keywords_still_work():
+    schema = _small_schema(
+        enums={"colour kind": {"permissible_values": {"red": {}}}},
+        types={"short text": {"typeof": "string"}},
+        slots={"not used": {}, "from": {}},
+        classes={"big thing": {"slots": ["from"], "attributes": {"has text": {"range": "short text"}}}},
+    )
+    for generator in (PydanticGenerator, PythonGenerator):
+        module = generator(schema).compile_module()
+        assert module.BigThing(from_="a", has_text="b").has_text == "b"
+
+
+@pytest.mark.parametrize("name", ["", "a b", "a.b", "1a", "class", "None", "a(b)", "a\n"])
+def test_check_python_name_refuses(name):
+    with pytest.raises(ValueError, match="not a valid Python name"):
+        check_python_name(name, "Slot", name)
+
+
+@pytest.mark.parametrize(
+    "expression",
+    ["str", "datetime.date", "list[str]", "dict[str, list[int]]", "Union[str, int]", "str | None", "tuple[int, ...]"],
+)
+def test_check_python_type_accepts(expression):
+    assert check_python_type(expression, "MyType") == expression
