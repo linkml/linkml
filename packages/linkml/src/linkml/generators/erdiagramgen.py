@@ -459,7 +459,13 @@ class ERDiagramGenerator(Generator):
             right_cardinality=Cardinality(
                 required=slot.required is True, multivalued=slot.multivalued is True, is_left=True
             ),
-            left_cardinality=Cardinality(is_left=False),
+            # An inlined slot nests the object in its owner, so the owner side is "exactly one".
+            # A reference by identifier can be shared by many owners, so it is "zero or more".
+            left_cardinality=(
+                Cardinality(is_left=False)
+                if sv.is_inlined(slot)
+                else Cardinality(required=False, multivalued=True, is_left=True)
+            ),
         )
         second_entity_name = (
             sv.get_class(slot.range).name if self.preserve_names else camelcase(sv.get_class(slot.range).name)
