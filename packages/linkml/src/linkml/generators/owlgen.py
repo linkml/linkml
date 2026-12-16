@@ -744,10 +744,10 @@ class OwlSchemaGenerator(Generator):
 
         # rules yield OWL GCI subClassOf axioms
         for rule in cls.rules:
+            pre_node = condition_to_bnode(rule.preconditions)
             post_node = condition_to_bnode(rule.postconditions)
             if not post_node:
                 continue
-            pre_node = condition_to_bnode(rule.preconditions)
             lhs = self._intersection_of([pre_node, subject_expr]) if pre_node else subject_expr
             self.graph.add((lhs, RDFS.subClassOf, post_node))
         # classification rules yield OWL GCI subClassOf axioms
