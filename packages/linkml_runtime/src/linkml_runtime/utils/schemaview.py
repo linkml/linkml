@@ -21,6 +21,7 @@ from deprecated.classic import deprecated
 
 from linkml_runtime.exceptions import OrderingError
 from linkml_runtime.linkml_model.meta import (
+    AnonymousEnumExpression,
     AnonymousSlotExpression,
     ClassDefinition,
     ClassDefinitionName,
@@ -30,6 +31,7 @@ from linkml_runtime.linkml_model.meta import (
     ElementName,
     EnumDefinition,
     EnumDefinitionName,
+    PermissibleValue,
     PermissibleValueText,
     SchemaDefinition,
     SchemaDefinitionName,
@@ -2065,13 +2067,48 @@ class SchemaView:
         return induced_type
 
     @lru_cache(None)
-    def induced_enum(self, enum_name: ENUM_NAME | None = None) -> EnumDefinition:
-        """Generate an induced enum.
+    def induced_enum(self, enum_name: ENUM_NAME | None = None) -> EnumDefinition | None:
+        """Compose static permissible values, leaving dynamic queries unresolved.
 
-        :param enum_name:
-        :return:
+        Local definitions take precedence over inherited and included values with
+        the same text. Each expression subtracts its own exclusions last.
+
+        :return: an independent enum definition, or None for an unknown name
         """
-        return deepcopy(self.get_enum(enum_name))
+        enum = self.get_enum(enum_name)
+        if enum is None:
+            return None
+        induced = deepcopy(enum)
+        if not (enum.inherits or enum.include or enum.minus):
+            return induced
+
+        visiting = {enum.name}
+        resolved: dict[ENUM_NAME, dict[str, PermissibleValue]] = {}
+
+        def collect(expr: EnumDefinition | AnonymousEnumExpression) -> dict[str, PermissibleValue]:
+            """Resolve each named parent once, including those in nested expressions."""
+            values = dict(expr.permissible_values)
+            for name in expr.inherits:
+                if name in visiting:
+                    raise ValueError(f"Cycle detected in enum inheritance at {name!r}")
+                if name not in resolved:
+                    visiting.add(name)
+                    resolved[name] = collect(self.get_enum(name, strict=True))
+                    visiting.remove(name)
+                for text, value in resolved[name].items():
+                    values.setdefault(text, value)
+            for included in expr.include:
+                for text, value in collect(included).items():
+                    values.setdefault(text, value)
+            for excluded in expr.minus:
+                for text in collect(excluded):
+                    values.pop(text, None)
+            return values
+
+        # Assigning a new dict would wrap it in a JsonObj instead of keeping a mapping.
+        induced.permissible_values.clear()
+        induced.permissible_values.update(deepcopy(collect(enum)))
+        return induced
 
     @lru_cache(None)
     def get_identifier_slot(self, cn: CLASS_NAME, use_key: bool = False, imports: bool = True) -> SlotDefinition | None:

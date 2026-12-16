@@ -291,7 +291,7 @@ class RDFLibLoader(Loader):
                 # back to a text representation
                 v = namespaces.curie_for(o)
                 for enum_name in enum_names:
-                    e = schemaview.get_enum(enum_name)
+                    e = schemaview.induced_enum(enum_name)
                     if e is None:
                         raise ValueError(f"no enum found for {slot.range}: {o} (ns={v})")
                     for pv in e.permissible_values.values():
