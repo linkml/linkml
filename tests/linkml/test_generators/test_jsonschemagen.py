@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 import yaml
 
-from linkml.generators.jsonschemagen import JsonSchemaGenerator
+from linkml.generators.jsonschemagen import JsonSchemaGenerator, SlotResult
 from linkml.generators.yamlgen import YAMLGenerator
 from linkml_runtime import SchemaView
 from linkml_runtime.dumpers import json_dumper
@@ -685,6 +685,33 @@ def test_lifecycle_slots(kitchen_sink_path):
         for prop in cls["properties"].values():
             assert prop["description"] == "TEST MODIFYING SLOTS"
             assert "faketype" in prop["type"]
+
+
+def test_lifecycle_type_designator_enum() -> None:
+    """The slot hook can inspect and extend the generated type designator enum."""
+
+    class AliasGenerator(JsonSchemaGenerator):
+        def after_generate_class_slot(self, slot: SlotResult, cls: ClassDefinition, sv: SchemaView) -> SlotResult:
+            if slot.source.designates_type:
+                slot.schema_["enum"].append("Individual")
+            return slot
+
+    schema = """
+    id: https://example.org/records
+    name: records
+    prefixes:
+      linkml: https://w3id.org/linkml/
+    imports:
+      - linkml:types
+    classes:
+      Person:
+        attributes:
+          kind:
+            range: string
+            designates_type: true
+    """
+    result = AliasGenerator(schema).generate()
+    assert result["$defs"]["Person"]["properties"]["kind"]["enum"] == ["Person", "Individual"]
 
 
 def test_extra_slots_false(input_path):
