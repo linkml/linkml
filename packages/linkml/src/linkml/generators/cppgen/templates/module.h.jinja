@@ -6,6 +6,9 @@
 {% endif %}
 
 namespace {{ namespace }} {
+{% for name in declarations %}
+struct {{ name }};
+{% endfor %}
 {% if enums %}
 {% for e in enums.values() %}
 

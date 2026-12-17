@@ -9,6 +9,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass, field
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
 import click
@@ -124,7 +125,7 @@ class CppGenerator(OOCodeGenerator):
     """Generate struct fields."""
 
     alphabetical_sort: bool = False
-    """Sort structs and enums alphabetically for deterministic output."""
+    """Sort enums alphabetically; structs remain in dependency order."""
 
     use_optional: bool = True
     """Use ``std::optional<T>`` for optional non-multivalued fields."""
@@ -154,38 +155,39 @@ class CppGenerator(OOCodeGenerator):
         return TYPE_DEFAULTS.get(typ, "{}")
 
     @staticmethod
-    def sort_classes(clist: list[ClassDefinition]) -> list[ClassDefinition]:
-        """Sort classes so that parents appear before children.
+    def sort_classes(
+        clist: list[ClassDefinition], members: dict[str, dict[str, str]] | None = None
+    ) -> list[ClassDefinition]:
+        """Order complete types before their users, rejecting labeled cycles.
 
         Args:
             clist: Unsorted class definitions.
+            members: Raw owner and slot names mapped to required complete class names.
 
         Returns:
-            Topologically sorted list.
+            Topologically sorted class definitions.
         """
-        clist = list(clist)
-        slist: list[ClassDefinition] = []
-        while len(clist) > 0:
-            can_add = False
-            for i in range(len(clist)):
-                candidate = clist[i]
-                parents = []
-                if candidate.is_a:
-                    parents.append(candidate.is_a)
-                if candidate.mixins:
-                    parents.extend(candidate.mixins)
+        classes = {cls.name: cls for cls in clist}
+        dependencies: dict[str, dict[str, str]] = {name: {} for name in classes}
+        for cls in classes.values():
+            edges = dependencies[cls.name]
+            if cls.is_a:
+                edges[cls.is_a] = f"{cls.name}.is_a"
+            for mixin in cls.mixins:
+                edges[mixin] = f"{cls.name}.mixins"
+            for slot, target in (members or {}).get(cls.name, {}).items():
+                edges[target] = f"{cls.name}.{slot}"
+            for target, label in edges.items():
+                if target not in classes:
+                    raise ValueError(f"Could not topologically sort classes: {label} -> unknown class {target}")
 
-                if not parents or set(parents) <= {p.name for p in slist}:
-                    can_add = True
-                    slist.append(candidate)
-                    del clist[i]
-                    break
-            if not can_add:
-                raise ValueError(
-                    f"Could not topologically sort classes: {[c.name for c in clist]} "
-                    f"not resolvable given {[s.name for s in slist]}"
-                )
-        return slist
+        try:
+            ordered = list(TopologicalSorter(dependencies).static_order())
+        except CycleError as error:
+            cycle = list(reversed(error.args[1]))
+            labels = [dependencies[owner][target] for owner, target in zip(cycle, cycle[1:])]
+            raise ValueError(f"Could not topologically sort classes: {' -> '.join(labels)}") from error
+        return [classes[name] for name in ordered]
 
     def _track_include(self, cpp_type: str) -> None:
         """Track which system headers are needed for a C++ type."""
@@ -210,6 +212,10 @@ class CppGenerator(OOCodeGenerator):
             return TYPE_MAP[induced_type.base]
         logger.warning("Unknown type base: %s, defaulting to std::string", induced_type.name)
         return "std::string"
+
+    def _is_reference(self, slot: SlotDefinition) -> bool:
+        """Whether a class-valued slot is emitted as an identifier reference."""
+        return False
 
     def generate_cpp_type(self, slot: SlotDefinition, cls: ClassDefinition) -> str:
         """Generate the C++ type expression for a slot.
@@ -344,10 +350,8 @@ class CppGenerator(OOCodeGenerator):
 
         # Generate fields — only direct slots (inherited come via base class)
         if self.gen_slots:
-            direct = bool(base_classes)
             slots = [
-                self.schemaview.induced_slot(sn, cls.name)
-                for sn in self.schemaview.class_slots(cls.name, direct=direct)
+                self.schemaview.induced_slot(sn, cls.name) for sn in self.schemaview.class_slots(cls.name, direct=True)
             ]
 
             field_results = []
@@ -419,15 +423,23 @@ class CppGenerator(OOCodeGenerator):
         # Generate structs
         structs: dict[str, CppStruct] = {}
         all_classes = list(sv.all_classes().values())
-        sorted_classes = self.sort_classes(all_classes)
+        members: dict[str, dict[str, str]] = {}
+        for cls in all_classes:
+            direct = sv.class_slots(cls.name, direct=True) if self.gen_slots else []
+            fields = (sv.induced_slot(key, cls.name) for key in direct)
+            members[cls.name] = {
+                slot.name: slot.range
+                for slot in fields
+                if slot.range in sv.all_classes() and not slot.multivalued and not self._is_reference(slot)
+            }
+        sorted_classes = self.sort_classes(all_classes, members)
 
         for cls in sorted_classes:
             struct_result = self.generate_struct(cls)
             structs[struct_result.struct.name] = struct_result.struct
 
         # Sort enums alphabetically for deterministic output.
-        # Structs always stay in topological order (base before derived)
-        # because C++ requires types to be declared before use.
+        # Structs stay in complete-type dependency order for C++ definitions.
         if self.alphabetical_sort:
             enums = dict(sorted(enums.items()))
 
@@ -493,7 +505,7 @@ _TEMPLATE_NAMES = [
     "--alphabetical-sort/--no-alphabetical-sort",
     default=False,
     show_default=True,
-    help="Sort structs and enums alphabetically for deterministic output.",
+    help="Sort enums alphabetically; structs remain in dependency order.",
 )
 @click.option(
     "--use-optional/--no-use-optional",
