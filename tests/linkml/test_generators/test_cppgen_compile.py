@@ -339,3 +339,343 @@ classes:
     with pytest.raises(ValueError, match=r"Entry\.code"):
         CppGenerator(schema=schema, id_references=True).serialize()
     assert "std::string code" in CppGenerator(schema=schema).serialize()
+
+
+NAMES = (
+    HEAD
+    + """types:
+  Length: {typeof: float, base: float, uri: 'xsd:float'}
+  Rate: {typeof: float, base: float, uri: 'xsd:float'}
+classes:
+  Base: {abstract: true, attributes: {id: {identifier: true, range: string}}}
+  Record:
+    is_a: Base
+    attributes:
+      length: {range: Length, required: true}
+      rates: {range: Rate, multivalued: true}
+      owner: {range: Owner, inlined: false}
+  Detail: {is_a: Record}
+  Owner: {is_a: Base}
+"""
+)
+
+
+def test_nominal(tmp_path: Path) -> None:
+    """Give concrete siblings distinct IDs while descendants inherit one field."""
+    gen = CppGenerator(schema=NAMES, nominal_types=True, id_references=True)
+    model = gen.render()
+    assert "id" not in (model.structs["Base"].fields or {})
+    assert "id" not in (model.structs["Detail"].fields or {})
+    assert "BaseId" not in model.structs
+    assert "string" in {include.header for include in model.includes.includes}
+    code = gen.serialize(model)
+    assert code == gen.serialize()
+    check_cpp(
+        tmp_path,
+        code,
+        """
+    static_assert(std::is_same_v<decltype(Detail::id), RecordId>);
+    static_assert(std::is_same_v<decltype(Record::owner), std::optional<OwnerId>>);
+    static_assert(std::is_same_v<decltype(Record::rates), std::vector<Rate>>);
+    static_assert(std::is_same_v<decltype(Length::value), float>);
+    static_assert(!std::is_assignable_v<RecordId&, OwnerId>);
+    static_assert(!std::is_assignable_v<Length&, Rate>);
+    static_assert(!std::is_convertible_v<float, Length>);
+    static_assert(std::is_aggregate_v<RecordId> && std::is_aggregate_v<Length>);
+    void use(Record& r) { r.id = RecordId{"a"}; r.length = Length{2.0f}; }
+    """,
+    )
+
+
+@pytest.mark.parametrize("nominal_types", [False, True])
+@pytest.mark.parametrize("id_references", [False, True])
+def test_nominal_cli(tmp_path: Path, nominal_types: bool, id_references: bool) -> None:
+    """Keep wrappers and ID references independently opt-in at both interfaces."""
+    path = tmp_path / "names.yaml"
+    path.write_text(NAMES, encoding="utf-8")
+    options = (["--nominal-types"] if nominal_types else []) + (["--id-references"] if id_references else [])
+    result = CliRunner().invoke(cli, [str(path), *options])
+    assert result.exit_code == 0, result.output
+    gen = CppGenerator(schema=NAMES, nominal_types=nominal_types, id_references=id_references)
+    code = gen.serialize()
+    assert result.stdout.strip() == code.strip()
+    assert code == gen.serialize()
+    identifier = "RecordId" if nominal_types else "std::string"
+    owner = ("OwnerId" if nominal_types else "std::string") if id_references else "Owner"
+    length = "Length" if nominal_types else "float"
+    check_cpp(
+        tmp_path,
+        code,
+        f"""
+    static_assert(std::is_same_v<decltype(Record::id), {identifier}>);
+    static_assert(std::is_same_v<decltype(Record::owner), std::optional<{owner}>>);
+    static_assert(std::is_same_v<decltype(Record::length), {length}>);
+    """,
+    )
+    gen.nominal_types = False
+    assert gen.serialize() == CppGenerator(schema=NAMES, id_references=id_references).serialize()
+
+
+@pytest.mark.parametrize(
+    "extra", ["  RecordId: {}\n", "  record_id: {}\n", "enums: {RecordId: {permissible_values: {A: {}}}}\n"]
+)
+def test_nominal_identifier_collision(extra: str) -> None:
+    """Reserve normalized class and enum names before registering wrappers."""
+    with pytest.raises(ValueError, match="RecordId"):
+        CppGenerator(schema=NAMES + extra, nominal_types=True).serialize()
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "  Length: {}\n",
+        "  length: {}\n",
+        "enums: {Length: {permissible_values: {A: {}}}}\n",
+        "enums: {length: {permissible_values: {A: {}}}}\n",
+    ],
+)
+def test_nominal_scalar_collision(extra: str) -> None:
+    """Scalar wrappers cannot overwrite classes or enums either."""
+    with pytest.raises(ValueError, match="Length"):
+        CppGenerator(schema=NAMES + extra, nominal_types=True).serialize()
+
+
+@pytest.mark.parametrize("name", ["length", "RecordId"])
+def test_nominal_wrapper_collision(name: str) -> None:
+    """Different scalar origins and scalar/ID origins must not share a name."""
+    schema = NAMES.replace("  Rate: {", f"  {name}: {{").replace("range: Rate", f"range: {name}")
+    with pytest.raises(ValueError, match="Length" if name == "length" else "RecordId"):
+        CppGenerator(schema=schema, nominal_types=True).serialize()
+
+
+def test_nominal_scalar_storage_and_defaults(tmp_path: Path) -> None:
+    """Resolve scalar chains to primitives, but nest authored ID scalar wrappers."""
+    schema = (
+        HEAD
+        + """types:
+  Reading: {typeof: double, base: float, uri: 'xsd:double'}
+  Calibrated: {typeof: Reading}
+  Code: {typeof: integer}
+classes:
+  Record:
+    attributes:
+      id: {identifier: true, range: Code, ifabsent: 'int(7)'}
+      measured: {range: Calibrated, required: true, ifabsent: 'float(1.125001)'}
+      raw: {range: float, required: true, ifabsent: 'float(2.5)'}
+      again: {range: Calibrated, required: true}
+      label: {range: string, required: true}
+"""
+    )
+    gen = CppGenerator(schema=schema, nominal_types=True)
+    model = gen.render()
+    assert list(model.structs).index("Code") < list(model.structs).index("RecordId")
+    assert "cstdint" in {include.header for include in model.includes.includes}
+    assert model.structs["Record"].fields["id"].default_value == "RecordId{Code{7}}"
+    assert model.structs["Record"].fields["measured"].default_value == "Calibrated{1.125001}"
+    assert model.structs["Record"].fields["raw"].default_value == "2.5f"
+    assert "String" not in model.structs and "Float" not in model.structs
+    check_cpp(
+        tmp_path,
+        gen.serialize(model),
+        """
+    static_assert(std::is_same_v<decltype(Calibrated::value), double>);
+    static_assert(std::is_same_v<decltype(Code::value), int32_t>);
+    static_assert(std::is_same_v<decltype(RecordId::value), Code>);
+    static_assert(std::is_same_v<decltype(Record::label), std::string>);
+    void use() { Record r{}; r.id = RecordId{Code{8}}; }
+    """,
+    )
+
+
+def test_nominal_deferred_identifier(tmp_path: Path) -> None:
+    """Induce IDs on the first concrete child, through abstract and mixin bases."""
+    schema = (
+        HEAD
+        + """classes:
+  Holder:
+    attributes:
+      item: {range: Tagged, inlined: false}
+      embedded: {range: Child, inlined: true}
+  Tagged: {mixin: true, attributes: {id: {identifier: true, range: string}}}
+  Bridge: {abstract: true, mixins: [Tagged]}
+  Child:
+    is_a: Bridge
+    slot_usage: {id: {range: integer}}
+  AbstractDetail: {abstract: true, is_a: Child}
+  Detail: {is_a: AbstractDetail}
+"""
+    )
+    gen = CppGenerator(schema=schema, nominal_types=True, id_references=True)
+    model = gen.render()
+    for name in ("Tagged", "Bridge", "AbstractDetail", "Detail"):
+        assert "id" not in (model.structs[name].fields or {})
+    check_cpp(
+        tmp_path,
+        gen.serialize(model),
+        """
+    static_assert(std::is_same_v<decltype(ChildId::value), int32_t>);
+    static_assert(std::is_same_v<decltype(Detail::id), ChildId>);
+    static_assert(std::is_same_v<decltype(Holder::item), std::optional<ChildId>>);
+    static_assert(std::is_same_v<decltype(Holder::embedded), std::optional<Child>>);
+    void use(Detail& d) { d.id = ChildId{1}; }
+    """,
+    )
+
+
+@pytest.mark.parametrize("parents", ["is_a: Left\n    mixins: [Right]", "mixins: [Left, Right]"])
+@pytest.mark.parametrize("left_definition", ["{attributes: {id: {identifier: true}}}", "{is_a: Root}"])
+def test_nominal_multiple_identifier_storage(parents: str, left_definition: str) -> None:
+    """Reject both distinct inherited owners and repeated diamond storage paths."""
+    schema = (
+        HEAD
+        + f"""classes:
+  Root: {{attributes: {{id: {{identifier: true}}}}}}
+  Left: {left_definition}
+  Right: {{is_a: Root}}
+  Child:
+    {parents}
+"""
+    )
+    with pytest.raises(ValueError, match=r"Multiple inherited identifier storage paths for Child"):
+        CppGenerator(schema=schema, nominal_types=True).serialize()
+
+
+def test_nominal_incompatible_redeclaration() -> None:
+    """Do not silently keep inherited storage when an induced identifier changes."""
+    schema = (
+        HEAD
+        + """classes:
+  Base: {attributes: {id: {identifier: true, range: string}}}
+  Child:
+    is_a: Base
+    slot_usage: {id: {range: integer}}
+"""
+    )
+    with pytest.raises(ValueError, match=r"Child.id.*Base.id"):
+        CppGenerator(schema=schema, nominal_types=True).serialize()
+
+
+@pytest.mark.parametrize("children", ["", "  First: {is_a: Base}\n  Second: {is_a: Base}\n"])
+def test_nominal_abstract_reference_requires_unique_owner(children: str) -> None:
+    """An abstract target needs exactly one concrete storage owner to reference."""
+    schema = (
+        HEAD
+        + """classes:
+  Holder: {attributes: {item: {range: Base, inlined: false}}}
+  Base: {abstract: true, attributes: {id: {identifier: true}}}
+"""
+        + children
+    )
+    with pytest.raises(ValueError, match=r"Base.*(unique|ambiguous)"):
+        CppGenerator(schema=schema, nominal_types=True, id_references=True).serialize()
+
+
+@pytest.mark.parametrize("use_optional", [False, True])
+def test_nominal_references(tmp_path: Path, use_optional: bool) -> None:
+    """Use nominal IDs in reference vectors, not in embedded model vectors."""
+    code = CppGenerator(schema=LINKS, nominal_types=True, id_references=True, use_optional=use_optional).serialize()
+    parent = "std::optional<EntryId>" if use_optional else "EntryId"
+    check_cpp(
+        tmp_path,
+        code,
+        f"""
+    static_assert(std::is_same_v<decltype(Box::entries), std::vector<Entry>>);
+    static_assert(std::is_same_v<decltype(Box::first), EntryId>);
+    static_assert(std::is_same_v<decltype(Entry::parent), {parent}>);
+    static_assert(std::is_same_v<decltype(Entry::peers), std::vector<EntryId>>);
+    static_assert(std::is_same_v<decltype(EntryId::value), int32_t>);
+    """,
+    )
+
+
+@pytest.mark.parametrize(
+    "identifier",
+    [
+        "{identifier: true, multivalued: true}",
+        "{identifier: true, range: Opaque}",
+        "{identifier: true}\n      other: {identifier: true}",
+    ],
+)
+def test_nominal_reject_invalid_identifiers(identifier: str) -> None:
+    """Nominal IDs require supported, single scalar storage without ID references too."""
+    schema = (
+        HEAD
+        + """types:
+  Opaque: {base: bytes, uri: 'xsd:hexBinary'}
+classes:
+  Entry:
+    attributes:
+      id: """
+        + identifier
+        + "\n"
+    )
+    with pytest.raises(ValueError, match=r"Entry\.id"):
+        CppGenerator(schema=schema, nominal_types=True).serialize()
+
+
+def test_nominal_collision_cli(tmp_path: Path) -> None:
+    """Translate nominal name collisions at the CLI boundary without partial output."""
+    path = tmp_path / "collision.yaml"
+    path.write_text(NAMES + "  RecordId: {}\n", encoding="utf-8")
+    result = CliRunner().invoke(cli, [str(path), "--nominal-types"])
+    assert result.exit_code and not result.stdout
+    assert "RecordId" in result.stderr
+    assert isinstance(result.exception, SystemExit)
+
+
+def test_nominal_compatible_redeclaration(tmp_path: Path) -> None:
+    """A compatible direct ID declaration reuses the owner's storage and references."""
+    schema = (
+        HEAD
+        + """classes:
+  Holder: {attributes: {child: {range: Child, inlined: false}}}
+  Base: {attributes: {id: {identifier: true, ifabsent: 'string(base)'}}}
+  Child: {is_a: Base, attributes: {id: {identifier: true}}}
+"""
+    )
+    gen = CppGenerator(schema=schema, nominal_types=True, id_references=True)
+    model = gen.render()
+    assert "id" not in (model.structs["Child"].fields or {})
+    assert "ChildId" not in model.structs
+    assert model.structs["Base"].fields["id"].default_value == 'BaseId{"base"}'
+    check_cpp(
+        tmp_path,
+        gen.serialize(model),
+        """
+    static_assert(std::is_same_v<decltype(Child::id), BaseId>);
+    static_assert(std::is_same_v<decltype(Holder::child), std::optional<BaseId>>);
+    """,
+    )
+
+
+def test_nominal_unused_scalars(tmp_path: Path) -> None:
+    """Emit unused local and imported domain scalars, without wrapping builtin types."""
+    (tmp_path / "scalars.yaml").write_text(
+        HEAD.replace("https://example.org/probe", "https://example.org/scalars").replace("name: probe", "name: scalars")
+        + "types: {Count: {typeof: integer}}\n",
+        encoding="utf-8",
+    )
+    schema = tmp_path / "probe.yaml"
+    schema.write_text(
+        HEAD.replace("[linkml:types]", "[linkml:types, scalars]")
+        + "types: {Distance: {typeof: double}, Calibrated: {typeof: Distance}}\n",
+        encoding="utf-8",
+    )
+    gen = CppGenerator(schema=str(schema), nominal_types=True)
+    model = gen.render()
+    assert set(model.structs) == {"Distance", "Calibrated", "Count"}
+    assert "cstdint" in {include.header for include in model.includes.includes}
+    code = gen.serialize(model)
+    assert code == gen.serialize()
+    check_cpp(
+        tmp_path,
+        code,
+        """
+    static_assert(std::is_same_v<decltype(Distance::value), double>);
+    static_assert(std::is_same_v<decltype(Calibrated::value), double>);
+    static_assert(std::is_same_v<decltype(Count::value), int32_t>);
+    static_assert(!std::is_assignable_v<Distance&, Calibrated>);
+    """,
+    )
+    gen.nominal_types = False
+    assert not gen.render().structs

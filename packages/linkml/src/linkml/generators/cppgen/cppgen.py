@@ -133,6 +133,9 @@ class CppGenerator(OOCodeGenerator):
     id_references: bool = False
     """Use target identifier types for non-inlined class-valued slots."""
 
+    nominal_types: bool = False
+    """Wrap authored scalars and concrete identifiers in distinct aggregate types."""
+
     gen_string_conversions: bool = True
     """Generate ``to_string``/``from_string`` functions for enums."""
 
@@ -141,7 +144,9 @@ class CppGenerator(OOCodeGenerator):
 
     # Private attributes
     _needed_includes: set[str] = field(default_factory=set, init=False)
-    _type_defs: dict[str, tuple[str, str | None]] = field(default_factory=dict, init=False)
+    # Empty storage reserves class/enum names without emitting wrappers.
+    _type_defs: dict[str, tuple[str, str]] = field(default_factory=dict, init=False)
+    _id_owners: dict[str, str | None] = field(default_factory=dict, init=False)
 
     def __post_init__(self):
         super().__post_init__()
@@ -215,7 +220,22 @@ class CppGenerator(OOCodeGenerator):
             return TYPE_MAP[induced_type.base]
         return None
 
-    def _identifier_type(self, name: str) -> str:
+    def _register_wrapper(self, name: str, storage: str, origin: str) -> str:
+        """Register one wrapper, rejecting names reserved by a different origin."""
+        if name in self._type_defs and self._type_defs[name] != (storage, origin):
+            previous = self._type_defs[name][1]
+            raise ValueError(f"Generated name collision for {name}: {previous} and {origin}")
+        self._type_defs[name] = (storage, origin)
+        self._track_include(storage)
+        return name
+
+    def _scalar_wrapper(self, name: str, storage: str) -> str:
+        """Wrap authored scalars only, keeping typeof chains primitive underneath."""
+        if self.nominal_types and self.schemaview.get_type(name).from_schema != "https://w3id.org/linkml/types":
+            return self._register_wrapper(camelcase(name), storage, f"scalar {name}")
+        return storage
+
+    def _identifier_storage(self, name: str) -> str:
         """Resolve a target class's single scalar identifier without fallback."""
         sv = self.schemaview
         identifier = sv.get_identifier_slot(name)
@@ -232,6 +252,48 @@ class CppGenerator(OOCodeGenerator):
         if storage is None:
             raise ValueError(f"Unsupported identifier {label}: no scalar mapping for {identifier.range}")
         return storage
+
+    def _assign_id_owners(self, classes: list[ClassDefinition]) -> None:
+        """Assign identifier storage once, in base-first order, deferring abstract IDs."""
+        sv = self.schemaview
+        for cls in classes:
+            parents = ([cls.is_a] if cls.is_a else []) + list(cls.mixins)
+            inherited = [self._id_owners[parent] for parent in parents if self._id_owners[parent] is not None]
+            if len(inherited) > 1:
+                raise ValueError(f"Multiple inherited identifier storage paths for {cls.name}: {', '.join(parents)}")
+            identifier = sv.get_identifier_slot(cls.name)
+            owner = inherited[0] if inherited else None
+            if owner:
+                original = sv.get_identifier_slot(owner)
+                if identifier is None or (identifier.name, identifier.range, identifier.multivalued) != (
+                    original.name,
+                    original.range,
+                    original.multivalued,
+                ):
+                    label = f"{cls.name}.{identifier.name}" if identifier else cls.name
+                    raise ValueError(
+                        f"Incompatible identifier redeclaration {label}: inherited {owner}.{original.name}"
+                    )
+            elif identifier and not (cls.abstract or cls.mixin):
+                owner = cls.name
+            if owner:
+                self._identifier_storage(cls.name)
+            self._id_owners[cls.name] = owner
+
+    def _identifier_type(self, name: str) -> str:
+        """Use the concrete storage owner's wrapper when nominal types are enabled."""
+        if not self.nominal_types:
+            return self._identifier_storage(name)
+        owner = self._id_owners[name]
+        if owner is None:
+            owners = {self._id_owners[child] for child in self.schemaview.class_descendants(name)} - {None}
+            if len(owners) != 1:
+                raise ValueError(f"Class {name} has no unique concrete identifier owner")
+            owner = owners.pop()
+        storage = self._identifier_storage(owner)
+        identifier = self.schemaview.get_identifier_slot(owner)
+        storage = self._scalar_wrapper(identifier.range, storage)
+        return self._register_wrapper(f"{camelcase(owner)}Id", storage, f"identifier {owner}.{identifier.name}")
 
     def _is_reference(self, slot: SlotDefinition) -> bool:
         """Whether a class-valued slot is emitted as an identifier reference."""
@@ -253,7 +315,7 @@ class CppGenerator(OOCodeGenerator):
         slot_range = slot.range
 
         # Determine base type
-        if self.id_references and slot.identifier:
+        if (self.id_references or self.nominal_types) and slot.identifier:
             base_type = self._identifier_type(cls.name)
         elif slot_range in sv.all_classes():
             base_type = self._identifier_type(slot_range) if self._is_reference(slot) else camelcase(slot_range)
@@ -264,6 +326,7 @@ class CppGenerator(OOCodeGenerator):
             if base_type is None:
                 logger.warning("Unknown type base: %s, defaulting to std::string", slot_range)
                 base_type = "std::string"
+            base_type = self._scalar_wrapper(slot_range, base_type)
         else:
             base_type = "std::string"
 
@@ -306,8 +369,16 @@ class CppGenerator(OOCodeGenerator):
             default_value = "std::nullopt"
         elif slot.ifabsent:
             default_value = self._parse_ifabsent(slot.ifabsent)
-            if cpp_type == "double" and default_value and default_value.endswith("f"):
+            storage = cpp_type
+            wrappers = []
+            while storage in self._type_defs and self._type_defs[storage][0]:
+                wrappers.append(storage)
+                storage = self._type_defs[storage][0]
+            if storage == "double" and default_value and default_value.endswith("f"):
                 default_value = default_value[:-1]
+            if default_value is not None:
+                for wrapper in reversed(wrappers):
+                    default_value = f"{wrapper}{{{default_value}}}"
 
         cpp_field = CppField(
             name=field_name,
@@ -380,6 +451,12 @@ class CppGenerator(OOCodeGenerator):
                 self.schemaview.induced_slot(sn, cls.name) for sn in self.schemaview.class_slots(cls.name, direct=True)
             ]
 
+            identifier = self.schemaview.get_identifier_slot(cls.name)
+            if self.nominal_types and identifier:
+                slots = [slot for slot in slots if not slot.identifier]
+                if self._id_owners.get(cls.name) == cls.name:
+                    slots.append(identifier)
+
             field_results = []
             for slot in slots:
                 field_result = self.generate_field(slot, cls)
@@ -428,7 +505,16 @@ class CppGenerator(OOCodeGenerator):
         """
         sv: SchemaView = self.schemaview
         self._type_defs = {}
+        self._id_owners = {}
         self._needed_includes = set()
+        all_classes = list(sv.all_classes().values())
+        if self.nominal_types:
+            for kind, definitions in (("class", sv.all_classes()), ("enum", sv.all_enums())):
+                for name in definitions:
+                    self._type_defs[camelcase(name)] = ("", f"{kind} {name}")
+            for name in sv.all_types():
+                self._scalar_wrapper(name, self._scalar_type(name) or "std::string")
+            self._assign_id_owners(self.sort_classes(all_classes))
 
         # Determine namespace
         namespace = self.namespace
@@ -448,7 +534,6 @@ class CppGenerator(OOCodeGenerator):
 
         # Generate structs
         structs: dict[str, CppStruct] = {}
-        all_classes = list(sv.all_classes().values())
         members: dict[str, dict[str, str]] = {}
         for cls in all_classes:
             direct = sv.class_slots(cls.name, direct=True) if self.gen_slots else []
@@ -463,6 +548,16 @@ class CppGenerator(OOCodeGenerator):
         for cls in sorted_classes:
             struct_result = self.generate_struct(cls)
             structs[struct_result.struct.name] = struct_result.struct
+
+        wrappers = {
+            name: CppStruct(
+                name=name,
+                fields={"value": CppField(name="value", cpp_type=storage, required=True, default_value="{}")},
+            )
+            for name, (storage, _) in self._type_defs.items()
+            if storage
+        }
+        structs = {**wrappers, **structs}
 
         # Sort enums alphabetically for deterministic output.
         # Structs stay in complete-type dependency order for C++ definitions.
@@ -545,6 +640,11 @@ _TEMPLATE_NAMES = [
     help="Use target identifier types for non-inlined class-valued slots.",
 )
 @click.option(
+    "--nominal-types",
+    is_flag=True,
+    help="Wrap authored scalars and concrete identifiers.",
+)
+@click.option(
     "--gen-string-conversions/--no-gen-string-conversions",
     default=True,
     show_default=True,
@@ -572,6 +672,7 @@ def cli(
     alphabetical_sort: bool = False,
     use_optional: bool = True,
     id_references: bool = False,
+    nominal_types: bool = False,
     gen_string_conversions: bool = True,
     template_dir: str | None = None,
     **args,
@@ -595,6 +696,7 @@ def cli(
             alphabetical_sort=alphabetical_sort,
             use_optional=use_optional,
             id_references=id_references,
+            nominal_types=nominal_types,
             gen_string_conversions=gen_string_conversions,
             template_dir=template_dir,
             **args,
