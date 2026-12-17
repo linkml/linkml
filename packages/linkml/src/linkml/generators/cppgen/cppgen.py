@@ -130,6 +130,9 @@ class CppGenerator(OOCodeGenerator):
     use_optional: bool = True
     """Use ``std::optional<T>`` for optional non-multivalued fields."""
 
+    id_references: bool = False
+    """Use target identifier types for non-inlined class-valued slots."""
+
     gen_string_conversions: bool = True
     """Generate ``to_string``/``from_string`` functions for enums."""
 
@@ -195,8 +198,8 @@ class CppGenerator(OOCodeGenerator):
             if type_prefix in cpp_type:
                 self._needed_includes.add(header)
 
-    def _scalar_type(self, name: str) -> str:
-        """Resolve the C++ storage type for a LinkML scalar type."""
+    def _scalar_type(self, name: str) -> str | None:
+        """Resolve known C++ scalar storage, returning None for unsupported bases."""
         sv = self.schemaview
         for ancestor in sv.type_ancestors(name):
             item = sv.get_type(ancestor)
@@ -210,12 +213,30 @@ class CppGenerator(OOCodeGenerator):
         induced_type = sv.induced_type(name)
         if induced_type.base and induced_type.base in TYPE_MAP:
             return TYPE_MAP[induced_type.base]
-        logger.warning("Unknown type base: %s, defaulting to std::string", induced_type.name)
-        return "std::string"
+        return None
+
+    def _identifier_type(self, name: str) -> str:
+        """Resolve a target class's single scalar identifier without fallback."""
+        sv = self.schemaview
+        identifier = sv.get_identifier_slot(name)
+        if identifier is None:
+            raise ValueError(f"Class {name} has no identifier")
+        identifiers = [sn for sn in sv.class_slots(name) if sv.induced_slot(sn, name).identifier]
+        if len(identifiers) != 1:
+            labels = ", ".join(f"{name}.{sn}" for sn in identifiers)
+            raise ValueError(f"Conflicting identifiers: {labels}")
+        label = f"{name}.{identifier.name}"
+        if identifier.multivalued or identifier.range not in sv.all_types():
+            raise ValueError(f"Unsupported identifier {label}: expected a single-valued scalar, got {identifier.range}")
+        storage = self._scalar_type(identifier.range)
+        if storage is None:
+            raise ValueError(f"Unsupported identifier {label}: no scalar mapping for {identifier.range}")
+        return storage
 
     def _is_reference(self, slot: SlotDefinition) -> bool:
         """Whether a class-valued slot is emitted as an identifier reference."""
-        return False
+        sv = self.schemaview
+        return self.id_references and slot.range in sv.all_classes() and not sv.is_inlined(slot)
 
     def generate_cpp_type(self, slot: SlotDefinition, cls: ClassDefinition) -> str:
         """Generate the C++ type expression for a slot.
@@ -232,12 +253,17 @@ class CppGenerator(OOCodeGenerator):
         slot_range = slot.range
 
         # Determine base type
-        if slot_range in sv.all_classes():
-            base_type = camelcase(slot_range)
+        if self.id_references and slot.identifier:
+            base_type = self._identifier_type(cls.name)
+        elif slot_range in sv.all_classes():
+            base_type = self._identifier_type(slot_range) if self._is_reference(slot) else camelcase(slot_range)
         elif slot_range in sv.all_enums():
             base_type = camelcase(slot_range)
         elif slot_range in sv.all_types():
             base_type = self._scalar_type(slot_range)
+            if base_type is None:
+                logger.warning("Unknown type base: %s, defaulting to std::string", slot_range)
+                base_type = "std::string"
         else:
             base_type = "std::string"
 
@@ -514,6 +540,11 @@ _TEMPLATE_NAMES = [
     help="Use std::optional<T> for optional fields (requires C++17).",
 )
 @click.option(
+    "--id-references",
+    is_flag=True,
+    help="Use target identifier types for non-inlined class-valued slots.",
+)
+@click.option(
     "--gen-string-conversions/--no-gen-string-conversions",
     default=True,
     show_default=True,
@@ -540,6 +571,7 @@ def cli(
     namespace: str | None = None,
     alphabetical_sort: bool = False,
     use_optional: bool = True,
+    id_references: bool = False,
     gen_string_conversions: bool = True,
     template_dir: str | None = None,
     **args,
@@ -556,16 +588,21 @@ def cli(
         if not Path(template_dir).exists():
             raise FileNotFoundError(f"The template directory {template_dir} does not exist!")
 
-    gen = CppGenerator(
-        yamlfile,
-        namespace=namespace,
-        alphabetical_sort=alphabetical_sort,
-        use_optional=use_optional,
-        gen_string_conversions=gen_string_conversions,
-        template_dir=template_dir,
-        **args,
-    )
-    print(gen.serialize())
+    try:
+        gen = CppGenerator(
+            yamlfile,
+            namespace=namespace,
+            alphabetical_sort=alphabetical_sort,
+            use_optional=use_optional,
+            id_references=id_references,
+            gen_string_conversions=gen_string_conversions,
+            template_dir=template_dir,
+            **args,
+        )
+        code = gen.serialize()
+    except ValueError as error:
+        raise click.ClickException(str(error)) from error
+    print(code)
 
 
 if __name__ == "__main__":

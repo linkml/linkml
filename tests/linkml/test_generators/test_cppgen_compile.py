@@ -3,8 +3,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
 
-from linkml.generators.cppgen import CppGenerator
+from linkml.generators.cppgen import CppGenerator, cli
 from linkml.generators.cppgen.template import CppModule, CppStruct
 from linkml_runtime.linkml_model.meta import ClassDefinition
 
@@ -14,6 +15,24 @@ prefixes: {linkml: 'https://w3id.org/linkml/', xsd: 'http://www.w3.org/2001/XMLS
 imports: [linkml:types]
 default_range: string
 """
+
+
+LINKS = (
+    HEAD
+    + """classes:
+  Box:
+    attributes:
+      entries: {range: Entry, multivalued: true, inlined_as_list: true}
+      first: {range: Entry, required: true, inlined: false}
+      details: {range: Details}
+  Entry:
+    attributes:
+      code: {identifier: true, range: integer}
+      parent: {range: Entry}
+      peers: {range: Entry, multivalued: true, inlined: false}
+  Details: {}
+"""
+)
 
 
 def check_cpp(tmp_path: Path, header: str, body: str) -> None:
@@ -200,3 +219,123 @@ def test_sort_classes_labeled_cycle(relation: str) -> None:
     classes = [ClassDefinition(name="Child", **parents), ClassDefinition(name="Base")]
     with pytest.raises(ValueError, match=rf"Could not topologically sort classes: Child\.{relation} -> Base\.child"):
         CppGenerator.sort_classes(classes, members={"Base": {"child": "Child"}})
+
+
+def test_references(tmp_path: Path) -> None:
+    """Use target identifiers only for effectively non-inlined relationships."""
+    code = CppGenerator(schema=LINKS, id_references=True).serialize()
+    check_cpp(
+        tmp_path,
+        code,
+        """
+    static_assert(std::is_same_v<decltype(Box::entries), std::vector<Entry>>);
+    static_assert(std::is_same_v<decltype(Box::first), int32_t>);
+    static_assert(std::is_same_v<decltype(Box::details), std::optional<Details>>);
+    static_assert(std::is_same_v<decltype(Entry::parent), std::optional<int32_t>>);
+    static_assert(std::is_same_v<decltype(Entry::peers), std::vector<int32_t>>);
+    """,
+    )
+
+
+def test_references_cli(tmp_path: Path) -> None:
+    """Expose the opt-in flag and never print partial headers on invalid IDs."""
+    path = tmp_path / "links.yaml"
+    path.write_text(LINKS, encoding="utf-8")
+    result = CliRunner().invoke(cli, [str(path), "--id-references"])
+    assert result.exit_code == 0, result.output
+    assert result.stdout.strip() == CppGenerator(schema=LINKS, id_references=True).serialize().strip()
+    path.write_text(LINKS.replace("range: integer", "range: Details"), encoding="utf-8")
+    bad = CliRunner().invoke(cli, [str(path), "--id-references"])
+    assert bad.exit_code and not bad.stdout and "Entry" in bad.stderr
+    assert "Entry.code" in bad.stderr
+    assert isinstance(bad.exception, SystemExit)
+
+
+def test_references_no_optional(tmp_path: Path) -> None:
+    """Disabling optional fields does not change vector element resolution."""
+    path = tmp_path / "links.yaml"
+    path.write_text(LINKS, encoding="utf-8")
+    result = CliRunner().invoke(cli, [str(path), "--id-references", "--no-use-optional"])
+    assert result.exit_code == 0, result.output
+    code = CppGenerator(schema=LINKS, id_references=True, use_optional=False).serialize()
+    assert result.stdout.strip() == code.strip()
+    check_cpp(
+        tmp_path,
+        code,
+        """
+    static_assert(std::is_same_v<decltype(Box::entries), std::vector<Entry>>);
+    static_assert(std::is_same_v<decltype(Box::first), int32_t>);
+    static_assert(std::is_same_v<decltype(Box::details), Details>);
+    static_assert(std::is_same_v<decltype(Entry::parent), int32_t>);
+    static_assert(std::is_same_v<decltype(Entry::peers), std::vector<int32_t>>);
+    """,
+    )
+
+
+@pytest.mark.parametrize(
+    "identifier, extra",
+    [
+        ("{identifier: true, range: integer, multivalued: true}", ""),
+        ("{identifier: true, range: Details}", ""),
+        ("{identifier: true, range: Missing}", ""),
+        ("{identifier: true, range: Opaque}", "types: {Opaque: {base: bytes, uri: 'xsd:hexBinary'}}\n"),
+        ("{identifier: true, range: Label}", "enums: {Label: {permissible_values: {A: {}}}}\n"),
+        ("{identifier: true, range: integer}\n      other: {identifier: true}", ""),
+    ],
+)
+def test_references_reject_invalid_identifiers(identifier: str, extra: str) -> None:
+    """Reject non-scalar, plural, conflicting and unresolved target identifiers."""
+    schema = LINKS.replace("{identifier: true, range: integer}", identifier) + extra
+    with pytest.raises(ValueError, match=r"Entry\.code") as error:
+        CppGenerator(schema=schema, id_references=True).serialize()
+    if "other" in identifier:
+        assert "Entry.other" in str(error.value)
+
+
+def test_references_inherited_identifier(tmp_path: Path) -> None:
+    """Resolve inherited scalar aliases on the target, preserving embedded values."""
+    schema = (
+        HEAD
+        + """types:
+  Code: {typeof: integer}
+classes:
+  Holder:
+    attributes:
+      id: {identifier: true, range: string}
+      item: {range: Child}
+      embedded: {range: Child, inlined: true}
+  Child: {is_a: Base}
+  Base:
+    attributes:
+      code: {identifier: true, range: Code}
+"""
+    )
+    code = CppGenerator(schema=schema, id_references=True).serialize()
+    check_cpp(
+        tmp_path,
+        code,
+        """
+    static_assert(std::is_same_v<decltype(Holder::id), std::string>);
+    static_assert(std::is_same_v<decltype(Holder::item), std::optional<int32_t>>);
+    static_assert(std::is_same_v<decltype(Holder::embedded), std::optional<Child>>);
+    static_assert(std::is_same_v<decltype(Base::code), int32_t>);
+    static_assert(std::is_same_v<decltype(Child::code), int32_t>);
+    """,
+    )
+
+
+def test_references_validate_defining_identifier() -> None:
+    """Validate identifiers even when no relationship refers to the class."""
+    schema = (
+        HEAD
+        + """types:
+  Opaque: {base: bytes, uri: 'xsd:hexBinary'}
+classes:
+  Entry:
+    attributes:
+      code: {identifier: true, range: Opaque}
+"""
+    )
+    with pytest.raises(ValueError, match=r"Entry\.code"):
+        CppGenerator(schema=schema, id_references=True).serialize()
+    assert "std::string code" in CppGenerator(schema=schema).serialize()
