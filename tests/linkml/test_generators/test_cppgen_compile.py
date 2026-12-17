@@ -41,7 +41,7 @@ def check_cpp(tmp_path: Path, header: str, body: str) -> None:
         pytest.skip("needs a C++17 compiler")
     (tmp_path / "model.hpp").write_text(header, encoding="utf-8")
     text = '#include "model.hpp"\n#include <type_traits>\n'
-    text += 'using namespace probe;\n' + body
+    text += "using namespace probe;\n" + body
     flags = ["-std=c++17", "-pedantic-errors", "-fsyntax-only"]
     result = subprocess.run(
         [compiler, *flags, "-x", "c++", "-"],
@@ -55,7 +55,9 @@ def check_cpp(tmp_path: Path, header: str, body: str) -> None:
 
 
 def test_precision(tmp_path: Path) -> None:
-    schema = HEAD + """types:
+    schema = (
+        HEAD
+        + """types:
   Reading: {typeof: double, base: float, uri: 'xsd:double'}
   Calibrated: {typeof: Reading}
 classes:
@@ -66,6 +68,7 @@ classes:
       values: {range: Calibrated, multivalued: true}
       measured: {range: double, required: true, ifabsent: 'float(1.125001)'}
 """
+    )
     header = CppGenerator(schema=schema).serialize()
     assert "measured = 1.125001;" in header
     assert "1.125001f" not in header
