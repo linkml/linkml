@@ -193,6 +193,24 @@ class CppGenerator(OOCodeGenerator):
             if type_prefix in cpp_type:
                 self._needed_includes.add(header)
 
+    def _scalar_type(self, name: str) -> str:
+        """Resolve the C++ storage type for a LinkML scalar type."""
+        sv = self.schemaview
+        for ancestor in sv.type_ancestors(name):
+            item = sv.get_type(ancestor)
+            if item.uri in ("xsd:double", "http://www.w3.org/2001/XMLSchema#double"):
+                return "double"
+            if item.uri in ("xsd:float", "http://www.w3.org/2001/XMLSchema#float"):
+                return "float"
+            if item.from_schema == "https://w3id.org/linkml/types" and ancestor in TYPE_MAP:
+                return TYPE_MAP[ancestor]
+
+        induced_type = sv.induced_type(name)
+        if induced_type.base and induced_type.base in TYPE_MAP:
+            return TYPE_MAP[induced_type.base]
+        logger.warning("Unknown type base: %s, defaulting to std::string", induced_type.name)
+        return "std::string"
+
     def generate_cpp_type(self, slot: SlotDefinition, cls: ClassDefinition) -> str:
         """Generate the C++ type expression for a slot.
 
@@ -213,12 +231,7 @@ class CppGenerator(OOCodeGenerator):
         elif slot_range in sv.all_enums():
             base_type = camelcase(slot_range)
         elif slot_range in sv.all_types():
-            t = sv.get_type(slot_range)
-            if t.base and t.base in TYPE_MAP:
-                base_type = TYPE_MAP[t.base]
-            else:
-                logger.warning("Unknown type base: %s, defaulting to std::string", t.name)
-                base_type = "std::string"
+            base_type = self._scalar_type(slot_range)
         else:
             base_type = "std::string"
 
@@ -261,6 +274,8 @@ class CppGenerator(OOCodeGenerator):
             default_value = "std::nullopt"
         elif slot.ifabsent:
             default_value = self._parse_ifabsent(slot.ifabsent)
+            if cpp_type == "double" and default_value and default_value.endswith("f"):
+                default_value = default_value[:-1]
 
         cpp_field = CppField(
             name=field_name,
