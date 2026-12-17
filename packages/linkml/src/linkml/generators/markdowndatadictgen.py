@@ -189,7 +189,7 @@ class DiagramRenderer:
 
             # Swap each foreignObject's children for a placeholder, so toprettyxml cannot indent them.
             verbatim: dict[str, str] = {}
-            for i, foreign_object in enumerate(dom.getElementsByTagName("foreignObject")):
+            for i, foreign_object in enumerate(dom.getElementsByTagNameNS("*", "foreignObject")):
                 token = f"@@FOREIGN_OBJECT_{i}@@"
                 verbatim[token] = "".join(child.toxml() for child in foreign_object.childNodes)
                 while foreign_object.firstChild:
