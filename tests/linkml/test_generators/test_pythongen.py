@@ -189,6 +189,118 @@ classes:
     assert greeting.mood.code == module.CordialityLevel.heartfelt
 
 
+URI_TYPE_DESIGNATOR_SCHEMA = """
+id: https://example.org/issue4321
+name: issue4321
+
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/
+  schema: http://schema.org/
+
+default_prefix: ex
+default_range: string
+
+imports:
+  - linkml:types
+
+slots:
+  id:
+    identifier: true
+  type:
+    designates_type: true
+    range: uri
+
+classes:
+  Foo:
+    slots:
+      - id
+      - type
+  Bar:
+    is_a: Foo
+    class_uri: schema:Bar
+"""
+
+
+@pytest.mark.parametrize(
+    "class_name,expected_type",
+    [
+        ("Foo", "https://example.org/Foo"),
+        ("Bar", "http://schema.org/Bar"),
+    ],
+)
+def test_uri_type_designator_uses_class_uri(class_name: str, expected_type: str) -> None:
+    """A ``range: uri`` type designator holds the expanded ``class_uri`` of the class.
+
+    This is the value the JSON Schema generator and the ``__new__`` lookup use, so an
+    object built from its own type value keeps that value.
+
+    Regression test for https://github.com/linkml/linkml/issues/4321
+    """
+    module = make_python(URI_TYPE_DESIGNATOR_SCHEMA)
+    cls = getattr(module, class_name)
+
+    assert cls(id="ex:1").type == expected_type
+
+    rebuilt = module.Foo(id="ex:1", type=expected_type)
+    assert type(rebuilt) is cls
+    assert rebuilt.type == expected_type
+
+
+def test_uri_type_designator_of_imported_class_uses_its_own_namespace(tmp_path) -> None:
+    """A class imported from a schema with another default prefix keeps its own URI.
+
+    Regression test for https://github.com/linkml/linkml/issues/4321
+    """
+    (tmp_path / "base.yaml").write_text(
+        """
+id: https://example.org/base
+name: base
+prefixes:
+  linkml: https://w3id.org/linkml/
+  base: https://example.org/base/
+default_prefix: base
+default_range: string
+imports:
+  - linkml:types
+slots:
+  id:
+    identifier: true
+  type:
+    designates_type: true
+    range: uri
+classes:
+  Foo:
+    slots:
+      - id
+      - type
+"""
+    )
+    main_schema = tmp_path / "main.yaml"
+    main_schema.write_text(
+        """
+id: https://example.org/main
+name: main
+prefixes:
+  linkml: https://w3id.org/linkml/
+  main: https://example.org/main/
+default_prefix: main
+default_range: string
+imports:
+  - linkml:types
+  - base
+classes:
+  Bar:
+    is_a: Foo
+"""
+    )
+    module = make_python(str(main_schema))
+
+    assert module.Foo(id="main:1").type == "https://example.org/base/Foo"
+    assert module.Bar(id="main:1").type == "https://example.org/main/Bar"
+    assert type(module.Foo(id="main:1", type="https://example.org/base/Foo")) is module.Foo
+
+
 def test_issue_121_imported_type_is_emitted_once(input_path):
     """Imported LinkML types should remain available in generated Python."""
     python = PythonGenerator(input_path("issue_121.yaml")).serialize()
