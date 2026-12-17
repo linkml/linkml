@@ -625,7 +625,9 @@ class TypeDBGenerator(Generator):
                 owns += f" {ann}"
         return owns
 
-    def _widened_owns_for_class(self, sv: SchemaView, class_name: str) -> set[str]:
+    def _widened_owns_for_class(
+        self, sv: SchemaView, class_name: str, domain_owned: dict[str, list[SlotDefinition]]
+    ) -> set[str]:
         """Return the slots whose ``owns`` upper bound must be left open on ``class_name``.
 
         In LinkML, ``minimum_numeric_value is_a numeric_value`` organises vocabulary
@@ -636,11 +638,13 @@ class TypeDBGenerator(Generator):
 
         :param sv: the schema view
         :param class_name: the class whose ``owns`` statements are being emitted
+        :param domain_owned: class name -> slots it owns as their ``domain``, which its subclasses inherit
         :return: slot names needing an open upper bound on this class
         """
 
         def owned_scalars(cn: str) -> set[str]:
-            return {s.name for s in sv.class_induced_slots(cn) if resolve_typedb_value_type(sv, s.range) is not None}
+            slots = [*sv.class_induced_slots(cn), *(s for a in sv.class_ancestors(cn) for s in domain_owned.get(a, []))]
+            return {s.name for s in slots if resolve_typedb_value_type(sv, s.range) is not None}
 
         inheritors = [class_name, *sv.class_descendants(class_name)]
         owned_by_family = set()
@@ -991,7 +995,7 @@ class TypeDBGenerator(Generator):
                     else:
                         parts.append(self._build_relates_stmt(info.role_name, induced))
 
-                self._widen_owns = self._widened_owns_for_class(sv, class_name)
+                self._widen_owns = self._widened_owns_for_class(sv, class_name, domain_owned)
 
                 # Scalar slots: direct ones only, since inherited ones can't be redeclared. A root
                 # relation inherits nothing, so it also declares slots from non-relation ancestors.
@@ -1028,7 +1032,7 @@ class TypeDBGenerator(Generator):
                 if has_entity_supertype:
                     parts[0] += f", sub {typedb_name(class_def.is_a)}"
 
-                self._widen_owns = self._widened_owns_for_class(sv, class_name)
+                self._widen_owns = self._widened_owns_for_class(sv, class_name, domain_owned)
 
                 # Slots that appear on ANY non-mixin ancestor are already inherited
                 # in TypeDB — redeclaring them causes [SVL42]. Without a supertype

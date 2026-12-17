@@ -2307,6 +2307,53 @@ slots:
     assert "owns numeric_value @card(0..)" in output
 
 
+def test_parent_widened_when_the_child_is_domain_owned(tmp_path):
+    """A child owned through its ``domain`` counts too."""
+    output = _generate(
+        tmp_path,
+        """
+id: http://example.org/test
+name: test-schema
+default_range: string
+classes:
+  Quantity:
+    slots: [numeric value]
+slots:
+  numeric value:
+    range: decimal
+  minimum numeric value:
+    is_a: numeric value
+    domain: Quantity
+""",
+    )
+    assert "owns numeric_value @card(0..)" in output
+    assert "owns minimum_numeric_value" in output
+
+
+def test_parent_widened_when_a_superclass_domain_owns_the_child(tmp_path):
+    """A child domain-owned by a superclass is inherited, so it counts too."""
+    output = _generate(
+        tmp_path,
+        """
+id: http://example.org/test
+name: test-schema
+default_range: string
+classes:
+  Thing: {}
+  Quantity:
+    is_a: Thing
+    slots: [numeric value]
+slots:
+  numeric value:
+    range: decimal
+  minimum numeric value:
+    is_a: numeric value
+    domain: Thing
+""",
+    )
+    assert "owns numeric_value @card(0..)" in output
+
+
 def test_parent_not_widened_for_unrelated_classes(tmp_path):
     """Unrelated classes share no cardinality budget, so the constraint is kept.
 
