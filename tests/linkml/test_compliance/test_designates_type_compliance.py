@@ -220,8 +220,6 @@ def test_designates_type(framework, description, type_range, object, is_valid, c
     if class_uri_mode and framework == PYDANTIC:
         # Pydantic support for assigned class URIs remains incomplete.
         expected_behavior = ValidationBehavior.INCOMPLETE
-    if class_uri_mode and framework == PYTHON_DATACLASSES and type_range != "uriorcurie":
-        expected_behavior = ValidationBehavior.INCOMPLETE
     if description == "t1a2":
         expected_behavior = ValidationBehavior.INCOMPLETE
     check_data(
