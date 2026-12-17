@@ -338,8 +338,59 @@ def find_label_case_collisions(
 
 
 def slot_ranges(sv: SchemaView) -> dict[str, str | None]:
-    """Return each slot's range, inherited through slot ``is_a`` when not set on the slot."""
-    return {name: sv.induced_slot(name).range for name in sv.all_slots()}
+    """Return each schema-level slot's range, inherited through ``is_a``; attribute-only slots have none."""
+    return {name: sv.induced_slot(name).range for name in sv.all_slots(attributes=False)}
+
+
+def declared_class_ranges(sv: SchemaView, slot_name: str) -> list[str]:
+    """Return the distinct class ranges given to ``slot_name`` by the classes that use it."""
+    all_class_names = sv.all_classes()
+    ranges = [
+        sv.induced_slot(slot_name, class_name).range
+        for class_name, class_def in all_class_names.items()
+        if any(slot_name in (names or []) for names in (class_def.slots, class_def.slot_usage, class_def.attributes))
+    ]
+    return [r for r in dict.fromkeys(ranges) if r in all_class_names]
+
+
+def slot_base_range(sv: SchemaView, slot_name: str) -> str | None:
+    """Return the range of a slot's base attribute or relation.
+
+    A slot's own class range wins; otherwise its classes' ranges, or their nearest common
+    ancestor (``None`` if there is none). Classes with another range narrow the base.
+
+    >>> from linkml_runtime.linkml_model import SlotDefinition
+    >>> from linkml_runtime.utils.schema_builder import SchemaBuilder
+    >>> sb = SchemaBuilder()
+    >>> _ = sb.add_class("Agent").add_class("Person", is_a="Agent").add_class("Org", is_a="Agent")
+    >>> _ = sb.add_class("Paper", slots=[SlotDefinition("author", range="Person")], use_attributes=True)
+    >>> _ = sb.add_class("Report", slots=[SlotDefinition("author", range="Org")], use_attributes=True)
+    >>> slot_base_range(SchemaView(sb.schema), "author")
+    'Agent'
+    """
+    own_range = sv.induced_slot(slot_name).range
+    if own_range in sv.all_classes() and slot_name in sv.all_slots(attributes=False):
+        return own_range
+    class_ranges = declared_class_ranges(sv, slot_name)
+    if len(class_ranges) <= 1:
+        return class_ranges[0] if class_ranges else own_range
+    shared = set.intersection(*(set(sv.class_ancestors(r, mixins=False)) for r in class_ranges[1:]))
+    return next((a for a in sv.class_ancestors(class_ranges[0], mixins=False) if a in shared), None)
+
+
+def is_class_ranged(sv: SchemaView, slot_name: str) -> bool:
+    """Return True if ``slot_name`` becomes a relation."""
+    return slot_base_range(sv, slot_name) in sv.all_classes() or bool(declared_class_ranges(sv, slot_name))
+
+
+def base_played_role(sv: SchemaView, slot_name: str) -> str:
+    """Return the base relation's played role: the base range, or ``<slot>_range`` if there is none."""
+    owning_role = typedb_name(slot_name)
+    base_range = slot_base_range(sv, slot_name)
+    if base_range not in sv.all_classes():
+        return f"{owning_role}_range"
+    played_role = typedb_name(base_range)
+    return f"{played_role}_role" if played_role == owning_role else played_role
 
 
 def build_name_maps(sv: SchemaView, slot_ranges: dict[str, str | None]) -> tuple[dict[str, str], dict[str, str]]:
@@ -418,21 +469,9 @@ def build_role_names(sv: SchemaView, rel_names: dict[str, str]) -> dict[str, tup
     """
     result: dict[str, tuple[str, str]] = {}
     for slot_name in sv.all_slots():
-        # Name the played role after the slot's own range, not a class's slot_usage narrowing of it.
-        induced = sv.induced_slot(slot_name)
-        if induced.range not in sv.all_classes():
-            for class_name in sv.all_classes():
-                declared = next((s for s in sv.class_induced_slots(class_name) if s.name == slot_name), None)
-                if declared is not None:
-                    induced = declared
-                    break
-        if induced.range not in sv.all_classes():
-            continue
-        owning_role = typedb_name(slot_name)
-        played_role = typedb_name(induced.range)
-        if played_role == owning_role:
-            played_role = played_role + "_role"
-        result[slot_name] = (owning_role, played_role)
+        # Name the played role after the slot's base range, not a class's narrowing of it.
+        if is_class_ranged(sv, slot_name):
+            result[slot_name] = (typedb_name(slot_name), base_played_role(sv, slot_name))
     return result
 
 
@@ -601,18 +640,19 @@ def build_class_range_narrowings(
     claimed = set(taken) if taken else set()
 
     for slot_name in sv.all_slots():
-        base_range = sv.induced_slot(slot_name).range
-        if base_range not in all_class_names:
-            continue  # not a class-ranged slot at all
-
-        owning_role, base_played_role = role_names.get(slot_name, (typedb_name(slot_name), typedb_name(base_range)))
+        if not is_class_ranged(sv, slot_name):
+            continue
+        base_range = slot_base_range(sv, slot_name)
+        owning_role, played_role = role_names.get(slot_name, (typedb_name(slot_name), base_played_role(sv, slot_name)))
         base_relation = rel_names.get(slot_name, typedb_name(slot_name))
 
         for class_name in sv.all_classes():
             class_def = sv.get_class(class_name)
             if class_def.mixin or class_name in relationship_classes:
                 continue
-            if slot_name not in (class_def.slots or []) and slot_name not in (class_def.slot_usage or {}):
+            if not any(
+                slot_name in (names or []) for names in (class_def.slots, class_def.slot_usage, class_def.attributes)
+            ):
                 continue
             induced = sv.induced_slot(slot_name, class_name)
             if induced.range not in all_class_names or induced.range == base_range:
@@ -620,13 +660,14 @@ def build_class_range_narrowings(
 
             # Skip if the parent already has this range (a restatement, not a narrowing).
             parent = class_def.is_a
-            parent_range = sv.induced_slot(slot_name, parent).range if parent else base_range
+            has_slot = parent and slot_name in {s.name for s in sv.class_induced_slots(parent)}
+            parent_range = sv.induced_slot(slot_name, parent).range if has_slot else base_range
             if induced.range == parent_range:
                 continue
 
             sub_relation = uniquify_label(f"{base_relation}_{typedb_name(class_name)}", claimed, "_rel")
             claimed.add(sub_relation)
-            narrowed_played_role = f"{typedb_name(induced.range)}_{base_played_role}"
+            narrowed_played_role = f"{typedb_name(induced.range)}_{played_role}"
             result.append(
                 ClassRangeNarrowing(
                     slot_name=slot_name,
@@ -634,7 +675,7 @@ def build_class_range_narrowings(
                     base_relation=base_relation,
                     sub_relation=sub_relation,
                     owning_role=owning_role,
-                    base_played_role=base_played_role,
+                    base_played_role=played_role,
                     narrowed_played_role=narrowed_played_role,
                     narrowed_range=induced.range,
                 )

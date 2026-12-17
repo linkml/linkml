@@ -28,6 +28,7 @@ Mapping summary:
 import logging
 import os
 import re
+from copy import copy
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, InvalidOperation
 
@@ -37,6 +38,7 @@ from linkml._version import __version__
 from linkml.generators.typedb.naming import (
     ClassRangeNarrowing,
     RoleInfo,
+    base_played_role,
     build_class_range_narrowings,
     build_name_maps,
     build_relationship_role_info,
@@ -48,6 +50,7 @@ from linkml.generators.typedb.naming import (
     is_relationship_class,
     reserved_labels,
     resolve_typedb_value_type,
+    slot_base_range,
     slot_ranges,
     typedb_name,
     typeql_string,
@@ -366,6 +369,7 @@ class TypeDBGenerator(Generator):
         :param role_names: slot name → (owning_role_name, played_role_name)
         """
         all_class_names = set(sv.all_classes().keys())
+        schema_slots = sv.all_slots(attributes=False)
         defs: dict[str, SlotDefinition] = {}
         used_on_relationship: set[str] = set()
         for class_name, class_def in sv.all_classes().items():
@@ -378,9 +382,13 @@ class TypeDBGenerator(Generator):
             for induced in sv.class_induced_slots(class_name):
                 if induced.name not in ancestor_slot_names and induced.range in all_class_names:
                     # If the declaring class narrows the range, the base relation keeps the
-                    # slot's own range and the narrowing becomes a sub-relation.
-                    base = sv.induced_slot(induced.name)
-                    if base.range in all_class_names and base.range != induced.range:
+                    # slot's base range and the narrowing becomes a sub-relation.
+                    base_range = slot_base_range(sv, induced.name)
+                    if base_range != induced.range:
+                        base = sv.induced_slot(induced.name) if induced.name in schema_slots else None
+                        if base is None or base.range != base_range:
+                            base = copy(induced)
+                            base.range = base_range
                         induced = base
                     defs.setdefault(induced.name, induced)
         declared = set(defs)
@@ -399,7 +407,9 @@ class TypeDBGenerator(Generator):
         for slot_name in sorted(defs, key=depth):
             induced = defs[slot_name]
             relation = rel_names.get(slot_name, typedb_name(slot_name))
-            owning_role, played_role = role_names.get(slot_name, (typedb_name(slot_name), typedb_name(induced.range)))
+            owning_role, played_role = role_names.get(
+                slot_name, (typedb_name(slot_name), base_played_role(sv, slot_name))
+            )
             parent = sv.get_slot(slot_name).is_a
             if parent not in result:
                 result[slot_name] = _SlotRelation(induced, relation, None, owning_role, played_role, relation, None)

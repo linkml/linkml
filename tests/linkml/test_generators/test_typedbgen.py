@@ -2615,3 +2615,123 @@ slots:
     output = TypeDBGenerator(schema).serialize()
     assert output.count("relation knows_Student,") == 1
     assert "relation knows_Student_rel sub knows," in output
+
+
+ATTRIBUTE_RANGES_SCHEMA = """
+id: http://example.org/test
+name: test-schema
+default_range: string
+classes:
+  Agent:
+    abstract: true
+    attributes:
+      id: {{identifier: true}}
+  Person:
+    is_a: Agent
+  Organization:
+    is_a: Agent
+  Robot:
+    attributes:
+      serial: {{identifier: true}}
+  Paper:
+    attributes:
+      author: {{range: {paper}}}
+  Report:
+    attributes:
+      author: {{range: {report}}}
+"""
+
+
+def _block(output: str, kind: str, label: str) -> str:
+    """Return the TypeQL definition of ``label``, or fail."""
+    block = re.search(rf"{kind} {label}\b[^;]*;", output, re.DOTALL)
+    assert block, f"{kind} {label} not found:\n{output}"
+    return block.group(0)
+
+
+@pytest.mark.parametrize(
+    "paper,report,base_role",
+    [
+        ("Person", "Organization", "Agent"),  # the ranges share an ancestor
+        ("Person", "Robot", "author_range"),  # they don't
+    ],
+)
+def test_attributes_with_differing_ranges_narrow_a_shared_base(tmp_path, paper, report, base_role):
+    """Differing ``attributes`` ranges narrow a base on their common ancestor, or ``<slot>_range``."""
+    output = _generate(tmp_path, ATTRIBUTE_RANGES_SCHEMA.format(paper=paper, report=report))
+    assert re.search(rf"relation author,\s+relates author @card\(1\),\s+relates {base_role} @card\(1\);", output)
+    assert f"relates {paper}_{base_role} as {base_role}" in _block(output, "relation", "author_Paper")
+    assert f"relates {report}_{base_role} as {base_role}" in _block(output, "relation", "author_Report")
+    assert f"plays author_Paper:{paper}_{base_role}" in _block(output, "entity", paper)
+    assert f"plays author_Report:{report}_{base_role}" in _block(output, "entity", report)
+    assert "plays author:author" in _block(output, "entity", "Paper")
+    assert "attribute author" not in output
+    assert f"plays author:{base_role}" not in output
+
+
+def test_attributes_with_one_class_range_make_a_plain_relation(tmp_path):
+    """Agreeing ``attributes`` ranges give one plain relation."""
+    output = _generate(tmp_path, ATTRIBUTE_RANGES_SCHEMA.format(paper="Person", report="Person"))
+    assert re.search(r"relation author,\s+relates author @card\(1\),\s+relates Person @card\(1\);", output)
+    assert "plays author:Person" in _block(output, "entity", "Person")
+    assert "author_Paper" not in output
+    assert "attribute author" not in output
+
+
+def test_attributes_override_of_a_schema_slot_is_a_narrowing(tmp_path):
+    """Redeclaring a slot under ``attributes`` narrows it."""
+    output = _generate(
+        tmp_path,
+        """
+id: http://example.org/test
+name: test-schema
+default_range: string
+classes:
+  Gene: {}
+  Term: {}
+  Annotation:
+    slots: [subject]
+  Relation:
+    attributes:
+      subject: {range: Term}
+slots:
+  subject: {range: Gene}
+""",
+    )
+    assert re.search(r"relation subject,\s+relates subject @card\(1\),\s+relates Gene @card\(1\);", output)
+    assert "relates Term_Gene as Gene" in _block(output, "relation", "subject_Relation")
+    assert "plays subject_Relation:Term_Gene" in _block(output, "entity", "Term")
+    assert "plays subject:Gene" not in _block(output, "entity", "Term")
+
+
+def test_scalar_slot_narrowed_to_classes_takes_their_common_range(tmp_path):
+    """A scalar slot narrowed to classes gets a relation on their common ancestor."""
+    output = _generate(
+        tmp_path,
+        """
+id: http://example.org/test
+name: test-schema
+default_range: string
+classes:
+  Agent: {}
+  Person: {is_a: Agent}
+  Organization: {is_a: Agent}
+  Note:
+    slots: [about]
+  Paper:
+    slots: [about]
+    slot_usage:
+      about: {range: Person}
+  Report:
+    slots: [about]
+    slot_usage:
+      about: {range: Organization}
+slots:
+  about: {}
+""",
+    )
+    assert "attribute about, value string;" in output
+    assert "owns about" in _block(output, "entity", "Note")
+    assert re.search(r"relation about_rel,\s+relates about @card\(1\),\s+relates Agent @card\(1\);", output)
+    assert "relates Person_Agent as Agent" in _block(output, "relation", "about_rel_Paper")
+    assert "plays about_rel_Report:Organization_Agent" in _block(output, "entity", "Organization")
