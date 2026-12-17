@@ -59,7 +59,7 @@ Total Session 3 time: 15:10 to 16:20 (70 min)
 Total Session 4 time: 16:30 to 17:40 (70 min)
 | Time (UTC) | Presentation Title | Presenter | Affiliation |
 | -- | -- | -- | -- |
-| 16:30–16:40 | litschema: Turn a folder of PDFs into a dataset you can defend | Cory Levinson | UC Davis |
+| 16:30–16:40 | [Litschema: A LinkML-Based Workflow for Literature Data Extraction and Curation](https://doi.org/10.5281/zenodo.25309917) | Cory Levinson | UC Davis |
 | 16:40–16:50 | [Machine-Actionable Datasheets for Datasets: Schema-Guided Agentic Extraction from Project Documentation](https://doi.org/10.5281/zenodo.24844977) | Marcin Joachimiak | Lawrence Berkeley National Laboratory |
 | 16:50–17:00 | [Knowledge Trust Ladder](https://doi.org/10.5281/zenodo.24953232) | Noel McLoughlin | Open Engineering / TD Bank |
 | 17:00–17:10 | [ORINOCO and ORINOCO-Lite: one LinkML-modelled knowledge base behind a research group’s website, slides, etc](https://doi.org/10.5281/zenodo.24787903) | John Lee | Center for Open Neuroscience |

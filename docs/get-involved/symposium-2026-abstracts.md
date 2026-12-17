@@ -229,12 +229,13 @@ We will close with a discussion of where the two communities could align, includ
 
 ## Session 4: LinkML × AI / agentic and curation workflows
 
-### litschema: Turn a folder of PDFs into a dataset you can defend
+### Litschema: A LinkML-Based Workflow for Literature Data Extraction and Curation
 
 - **Presenter:** Cory Levinson
 - **Affiliation:** UC Davis
 - **Project:** [github.com/clevinson/litschema](https://github.com/clevinson/litschema)
 - **Recording:** [Watch on YouTube](https://www.youtube.com/watch?v=KRddDSzkkNA&list=PLXYvo4mBThnM&index=5)
+- **Slides:** <https://doi.org/10.5281/zenodo.25309917>
 
 Evidence synthesis, from systematic reviews to meta-analyses, depends on data extracted by hand from hundreds of papers, a slow step that limits how often syntheses get done and updated. AI agents can now do this extraction in minutes, but there's a gap in auditability: their output is only useful if a researcher can check each value against its source and defend it to others. Litschema is a tool for that trusted extraction layer. Researchers define what to extract as a LinkML schema, written themselves or co-designed with an agent from a sample of their papers. An agent then extracts each paper into the schema, citing for every value the exact lines of the paper it came from along with its reasoning, and a second, independent model scores how likely each value is to be correct. Researchers audit the values in a web app against the lines and paragraphs they cite, starting with the ones flagged as doubtful, and every decision is recorded in git. The result is a dataset where each value traces back to a sentence in a paper and a human who checked it.
 
