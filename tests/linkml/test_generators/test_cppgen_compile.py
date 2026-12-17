@@ -327,6 +327,14 @@ classes:
     )
 
 
+def test_identifier_slot_requires_identifier_on_owner() -> None:
+    """The field API must not borrow another class's identifier type."""
+    gen = CppGenerator(schema=LINKS, id_references=True)
+    sv = gen.schemaview
+    with pytest.raises(ValueError, match="Details has no identifier"):
+        gen.generate_cpp_type(sv.get_identifier_slot("Entry"), sv.get_class("Details"))
+
+
 def test_references_validate_defining_identifier() -> None:
     """Validate identifiers even when no relationship refers to the class."""
     schema = (
@@ -466,6 +474,7 @@ classes:
       measured: {range: Calibrated, required: true, ifabsent: 'float(1.125001)'}
       raw: {range: float, required: true, ifabsent: 'float(2.5)'}
       again: {range: Calibrated, required: true}
+      unparsed: {range: Calibrated, required: true, ifabsent: 'unknown(foo)'}
       label: {range: string, required: true}
 """
     )
@@ -476,6 +485,7 @@ classes:
     assert model.structs["Record"].fields["id"].default_value == "RecordId{Code{7}}"
     assert model.structs["Record"].fields["measured"].default_value == "Calibrated{1.125001}"
     assert model.structs["Record"].fields["raw"].default_value == "2.5f"
+    assert model.structs["Record"].fields["unparsed"].default_value is None
     assert "String" not in model.structs and "Float" not in model.structs
     check_cpp(
         tmp_path,
