@@ -13,7 +13,7 @@ from rdflib import URIRef
 
 import linkml
 from linkml._version import __version__
-from linkml.generators.common.naming import check_python_name, escape_python_keyword
+from linkml.generators.common.naming import check_python_name, check_python_type, escape_python_keyword
 from linkml.generators.common.python_literals import (
     python_comment,
     python_raw_pattern,
@@ -107,7 +107,7 @@ class PythonGenerator(Generator):
         return check_python_name(escape_python_keyword(pyname), "Slot", name)
 
     def check_element_names(self) -> None:
-        """Check the names of classes, types and enums, and the base of each type, before they are written as code.
+        """Check class, type and enum names, and the base and repr of each type, before they are written as code.
 
         Slot names are checked where they are used, because an alias can replace them.
 
@@ -124,6 +124,8 @@ class PythonGenerator(Generator):
             if typ.base:
                 for part in typ.base.split("."):
                     check_python_name(part, f"Base {typ.base!r} of type", typ.name)
+            if typ.repr:
+                check_python_type(typ.repr, typ.name)
 
     def compile_module(self, **kwargs) -> ModuleType:
         """
@@ -366,6 +368,9 @@ version = {python_string(self.schema.version) if self.schema.version else None}
                     innerself.v.setdefault(". " + path, set()).add(name)
 
             def values(self) -> dict[str, list[str]]:
+                for module in self.v:
+                    for part in module.lstrip(". ").split("."):
+                        check_python_name(part, "Import", module)
                 return {k: sorted(self.v[k]) for k in sorted(self.v.keys())}
 
         def add_type_ref(typ: TypeDefinition) -> None:
