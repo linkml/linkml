@@ -194,6 +194,47 @@ def test_rule_none_of_ignores_empty_slot_expression() -> None:
     assert list(g.objects(None, OWL.datatypeComplementOf)) == []
 
 
+def test_class_rule_without_preconditions() -> None:
+    """Issue 4383: class rules with postconditions and no preconditions must emit OWL axioms."""
+
+    sb = SchemaBuilder()
+    sb.add_slot(SlotDefinition("value", range="float"))
+    sb.add_slot(SlotDefinition("unit", range="string"))
+    sb.add_class("HeightRecord", tree_root=True, slots=["value", "unit"])
+    sb.add_defaults()
+    sb.schema.classes["HeightRecord"].rules = [
+        ClassRule(
+            postconditions=AnonymousClassExpression(
+                slot_conditions={
+                    "unit": SlotDefinition("unit", equals_string="cm"),
+                }
+            ),
+        )
+    ]
+
+    owl = OwlSchemaGenerator(
+        sb.schema,
+        mergeimports=False,
+        metaclasses=False,
+        type_objects=False,
+    ).serialize()
+    g = Graph()
+    g.parse(data=owl, format="turtle")
+
+    ns = Namespace("http://example.org/test-schema/")
+    superclasses = list(g.objects(ns.HeightRecord, RDFS.subClassOf))
+    assert any(
+        (sc, OWL.onProperty, ns.unit) in g
+        and any(
+            (facet, XSD.pattern, Literal("cm")) in g
+            for dt in g.objects(sc, OWL.someValuesFrom)
+            for restr_list in g.objects(dt, OWL.withRestrictions)
+            for facet in Collection(g, restr_list)
+        )
+        for sc in superclasses
+    )
+
+
 def test_add_root_classes_declares_grouping_classes() -> None:
     """``add_root_classes`` must declare the metamodel grouping classes it references.
 
