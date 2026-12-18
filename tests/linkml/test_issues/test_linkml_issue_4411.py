@@ -4,6 +4,8 @@ A plain scalar with a "?" inside a flow mapping is valid YAML, but PyYAML's
 pure-Python scanner rejects it (yaml/pyyaml#128). libyaml reads it.
 """
 
+import datetime
+
 import pytest
 import yaml
 from click.testing import CliRunner
@@ -68,9 +70,7 @@ def test_yaml_loader_reads_ordinary_yaml_as_before(tmp_path):
         "---\nname: b\nnothing: null\nratio: 0.5\n"
     )
 
-    with open(data_path) as source_file:
-        expected = []
-        for document in yaml.safe_load_all(source_file):
-            expected.extend(document if isinstance(document, list) else [document])
-
-    assert list(YamlLoader(data_path).iter_instances()) == expected
+    assert list(YamlLoader(data_path).iter_instances()) == [
+        {"name": "a", "count": 5, "when": datetime.date(2026, 12, 18), "ok": True, "tags": ["x", "y"]},
+        {"name": "b", "nothing": None, "ratio": 0.5},
+    ]
