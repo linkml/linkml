@@ -1,5 +1,7 @@
+import logging
 from unittest.mock import patch
 
+import pytest
 from click.testing import CliRunner
 
 from linkml.generators.typescriptgen import TypescriptGenerator, cli
@@ -342,3 +344,92 @@ classes:
     assert '"ex:causes"' in causal_text or '"ex:directly_causes"' in causal_text
     # Should NOT include treats in CausalAssociation
     assert '"ex:treats"' not in causal_text
+
+
+TS_RANGES_SCHEMA = """
+id: https://example.org/ts
+name: ts
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_range: string
+types:
+  birthday:
+    typeof: date
+enums:
+  role_enum:
+    permissible_values:
+      admin:
+      user:
+classes:
+  Person:
+    attributes:
+      id:
+        identifier: true
+      role:
+        range: role_enum
+      roles:
+        range: role_enum
+        multivalued: true
+      birth_date:
+        range: date
+      born_on:
+        range: birthday
+      last_seen:
+        range: datetime
+      homepage:
+        range: uri
+      price:
+        range: decimal
+"""
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "role?: RoleEnum,",
+        "roles?: RoleEnum[],",
+        "birth_date?: Date,",
+        "born_on?: Date,",
+        "last_seen?: Date,",
+        "homepage?: string,",
+        "price?: string,",
+    ],
+)
+def test_enum_and_date_ranges(line):
+    """Enum ranges refer to the generated enum, and dates use the Date type.
+
+    https://github.com/linkml/linkml/issues/2539
+    """
+    tss = TypescriptGenerator(TS_RANGES_SCHEMA).serialize()
+
+    assert "export enum RoleEnum {" in tss
+    assert f"    {line}" in tss
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "role: o.role ?? null",
+        "roles: o.roles ?? []",
+        "birth_date: o.birth_date ?? new Date()",
+        "born_on: o.born_on ?? new Date()",
+        "last_seen: o.last_seen ?? new Date()",
+    ],
+)
+def test_enum_and_date_initial_values(line):
+    """The to<Class> helpers start enums and dates from values of the right type."""
+    tss = TypescriptGenerator(TS_RANGES_SCHEMA, gen_type_utils=True).serialize()
+
+    assert line in tss
+
+
+def test_types_without_typescript_counterpart_warn_about_string(caplog):
+    """uri and decimal fall back to string, and the warning says so."""
+    with caplog.at_level(logging.WARNING):
+        TypescriptGenerator(TS_RANGES_SCHEMA).serialize()
+
+    assert "No TypeScript type for LinkML type uri; using string" in caplog.text
+    assert "No TypeScript type for LinkML type decimal; using string" in caplog.text
+    assert "Unknown type.base" not in caplog.text
