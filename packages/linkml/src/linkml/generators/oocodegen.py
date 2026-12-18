@@ -258,7 +258,8 @@ class OOCodeGenerator(Generator):
                     label = self.generate_enum_label(pv.title)
                 else:
                     label = self.generate_enum_label(pv.text)
-                val = {"label": label, "value": pv.text.replace('"', '\\"')}
+                # The value is the permissible value text as is: each template escapes it for its language.
+                val = {"label": label, "value": pv.text}
                 if hasattr(pv, "description"):
                     val["description"] = pv.description
                 else:
