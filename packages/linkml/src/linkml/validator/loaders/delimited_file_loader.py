@@ -23,25 +23,38 @@ def _parse_numeric(value: str):
         return value
 
 
+def _is_numeric_expression(schema_view, expr, seen: frozenset = frozenset()) -> bool:
+    """Return ``True`` if a value of *expr* (a slot or anonymous slot expression) may be numeric.
+
+    Covers type ranges (via ``typeof`` chains), class ranges that are not inlined
+    (the cell holds the identifier or key of the referenced class), and
+    ``any_of`` / ``exactly_one_of`` with at least one numeric branch.
+    """
+    rng = expr.range
+    if rng in schema_view.all_types():
+        if _NUMERIC_TYPE_NAMES.intersection(schema_view.type_ancestors(rng)):
+            return True
+    elif rng in schema_view.all_classes() and rng not in seen and not schema_view.is_inlined(expr):
+        id_slot = schema_view.get_identifier_slot(rng, use_key=True)
+        if id_slot is not None and _is_numeric_expression(schema_view, id_slot, seen | {rng}):
+            return True
+    branches = [*(expr.any_of or []), *(expr.exactly_one_of or [])]
+    return any(_is_numeric_expression(schema_view, b, seen) for b in branches)
+
+
 def _get_numeric_slots_from_view(schema_view, target_class: str) -> set[str]:
-    """Return column names whose schema range is a numeric type.
+    """Return column names whose schema range may be numeric.
 
     Only these columns should be passed through ``_parse_numeric``. All others
     (string, enum, uri, date, custom string-derived types, etc.) are returned
-    as-is to avoid breaking validation.
-
-    Uses ``SchemaView.type_ancestors()`` to walk ``typeof`` chains, so custom
-    types like ``typeof: string`` are handled correctly.
+    as-is to avoid breaking validation. See ``_is_numeric_expression``.
     """
     numeric_slots: set[str] = set()
-    all_types = schema_view.all_types()
     for slot in schema_view.class_induced_slots(target_class):
-        if slot.range in all_types:
-            ancestors = schema_view.type_ancestors(slot.range)
-            if any(a in _NUMERIC_TYPE_NAMES for a in ancestors):
-                numeric_slots.add(slot.name)
-                if slot.alias:
-                    numeric_slots.add(slot.alias)
+        if _is_numeric_expression(schema_view, slot):
+            numeric_slots.add(slot.name)
+            if slot.alias:
+                numeric_slots.add(slot.alias)
     return numeric_slots
 
 
