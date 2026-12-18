@@ -9,7 +9,7 @@ import click
 from jsonasobj2 import JsonObj, as_dict
 from rdflib import BNode, Graph, Literal, URIRef
 from rdflib.collection import Collection
-from rdflib.namespace import RDF, RDFS, SH, XSD
+from rdflib.namespace import OWL, RDF, RDFS, SH, XSD
 
 from linkml._version import __version__
 from linkml.generators.common.annotations import declared_annotation
@@ -164,6 +164,23 @@ class ShaclGenerator(Generator):
     See `W3C SHACL §5 <https://www.w3.org/TR/shacl/#sparql-constraints>`_
     and `linkml/linkml#2464 <https://github.com/linkml/linkml/issues/2464>`_.
     """
+    enforce_abstract: bool = True
+    """Emit SHACL Core constraints forbidding direct instantiation of ``abstract: true`` classes.
+
+    When ``True`` (default), each abstract class shape requires its focus nodes to be
+    SHACL instances of one of the class's minimal concrete descendants:
+
+    * 2+ distinct concrete descendant class URIs → ``sh:or ( [ sh:class <U1> ] ... )``
+      (`W3C SHACL §4.6.3 <https://www.w3.org/TR/shacl/#OrConstraintComponent>`_,
+      `§4.1.1 <https://www.w3.org/TR/shacl/#ClassConstraintComponent>`_).
+    * 1 concrete descendant class URI → ``sh:class <U1>``.
+    * 0 concrete descendants → ``sh:not [ ]``
+      (`W3C SHACL §4.6.1 <https://www.w3.org/TR/shacl/#NotConstraintComponent>`_).
+
+    Set to ``False`` (``--no-enforce-abstract``) for extensible base schemas whose
+    abstract classes are intended to be subclassed externally without regenerating
+    the shapes graph.
+    """
     generatorname = os.path.basename(__file__)
     generatorversion = "0.0.1"
     valid_formats = ["ttl"]
@@ -214,6 +231,13 @@ class ShaclGenerator(Generator):
         for pfx in self.schema.prefixes.values():
             g.bind(str(pfx.prefix_prefix), pfx.prefix_reference)
 
+        # Populate sv.schema_map before the first sv.get_uri(..., expand=True) call so
+        # SchemaView.namespaces() (@lru_cache) includes prefixes from imported schemas
+        # even when exclude_imports=True.
+        sv.imports_closure()
+
+        abstract_shapes: dict[URIRef, URIRef] = {}
+
         for c in sv.all_classes(imports=not self.exclude_imports).values():
 
             def shape_pv(p, v):
@@ -229,6 +253,9 @@ class ShaclGenerator(Generator):
                 class_uri_with_suffix += self.suffix
             shape_pv(RDF.type, SH.NodeShape)
             shape_pv(SH.targetClass, class_uri)  # TODO
+
+            if self.enforce_abstract and c.abstract:
+                abstract_shapes[class_uri_with_suffix] = class_uri
 
             if self.closed:
                 if c.mixin or c.abstract:
@@ -448,9 +475,181 @@ class ShaclGenerator(Generator):
             if self.emit_rules:
                 self._add_rules(g, class_uri_with_suffix, c)
 
+        if self.enforce_abstract and abstract_shapes:
+            self._add_abstract_constraints(g, abstract_shapes)
+
         return g
 
     LINKML_ANY_URI = "https://w3id.org/linkml/Any"
+    _UNIVERSAL_TOP_CLASS_URIS: ClassVar[frozenset[URIRef]] = frozenset({OWL.Thing, RDFS.Resource})
+    _UNCONSTRAINED_CLASS_URIS: ClassVar[frozenset[URIRef]] = frozenset(
+        {URIRef(LINKML_ANY_URI), OWL.Thing, RDFS.Resource}
+    )
+
+    # -------------------------------------------------------------------
+    # Abstract classes → sh:or / sh:class / sh:not []
+    # -------------------------------------------------------------------
+
+    def _minimal_concrete_descendant_uris(
+        self,
+        class_name: str,
+        concrete_class_uris: set[URIRef] | None = None,
+        classes_by_uri: dict[URIRef, list[ClassDefinition]] | None = None,
+    ) -> list[URIRef] | None:
+        """Return sorted distinct class URIs of minimal concrete descendants of *class_name*.
+
+        Walks ``is_a`` and ``mixins`` children across imports, stopping at each
+        concretely instantiable class URI (either a concrete non-mixin class or any
+        class whose ``class_uri`` is shared with a concrete class) and recursing
+        through intermediate abstract or mixin classes (including siblings sharing
+        the same ``class_uri``). Returns ``None`` if any reachable descendant maps
+        to an unconstrained top class (``linkml:Any``, ``owl:Thing``, or
+        ``rdfs:Resource``).
+
+        >>> from linkml_runtime.utils.schema_builder import SchemaBuilder
+        >>> sb = SchemaBuilder()
+        >>> _ = sb.add_class("Tag", abstract=True)
+        >>> _ = sb.add_class("AdminTag", is_a="Tag", abstract=True)
+        >>> _ = sb.add_class("Owner", is_a="AdminTag")
+        >>> _ = sb.add_class("Behaviour", is_a="Tag")
+        >>> _ = sb.add_class("Motion", is_a="Behaviour")
+        >>> gen = ShaclGenerator(sb.schema, mergeimports=False)
+        >>> [str(u).rsplit("/", 1)[-1] for u in gen._minimal_concrete_descendant_uris("Tag")]
+        ['Behaviour', 'Owner']
+        """
+        sv = self.schemaview
+        if concrete_class_uris is None or classes_by_uri is None:
+            classes_by_uri = {}
+            concrete_class_uris = set()
+            for cls in sv.all_classes(imports=True).values():
+                uri = URIRef(sv.get_uri(cls, expand=True))
+                classes_by_uri.setdefault(uri, []).append(cls)
+                if not cls.abstract and not cls.mixin:
+                    concrete_class_uris.add(uri)
+
+        descendant_uris: set[URIRef] = set()
+        visited: set[str] = {class_name}
+
+        def walk(name: str) -> bool:
+            for child_name in sorted(sv.class_children(name, imports=True, mixins=True, is_a=True)):
+                if child_name in visited:
+                    continue
+                visited.add(child_name)
+                child = sv.get_class(child_name)
+                if child is None:
+                    continue
+                child_uri = URIRef(sv.get_uri(child, expand=True))
+                if getattr(child, "class_uri", None) == "linkml:Any" or child_uri in self._UNCONSTRAINED_CLASS_URIS:
+                    return False
+                if (not child.abstract and not child.mixin) or child_uri in concrete_class_uris:
+                    descendant_uris.add(child_uri)
+                else:
+                    if not walk(child_name):
+                        return False
+                    for peer in classes_by_uri.get(child_uri, ()):
+                        if peer.name not in visited:
+                            visited.add(peer.name)
+                            if not walk(peer.name):
+                                return False
+            return True
+
+        if not walk(class_name):
+            return None
+        return sorted(descendant_uris, key=str)
+
+    def _add_abstract_constraints(
+        self,
+        g: Graph,
+        abstract_shapes: dict[URIRef, URIRef],
+    ) -> None:
+        """Attach SHACL Core abstract-class constraints to emitted abstract shapes.
+
+        Because ``sh:targetClass <class_uri>`` targets every RDF instance of
+        ``<class_uri>``, descendants are unioned across *all* classes sharing
+        ``<class_uri>`` in the full import closure (abstract and mixin, local and
+        imported), regardless of naming mode or ``--exclude-imports``. Constraints
+        always use ``sh:class <class_uri>`` rather than ``sh:node`` so ``rdf:type``
+        is checked even under ``--use-native-names`` (W3C SHACL §4.7.1 ignores
+        ``sh:targetClass`` on ``sh:node`` targets).
+        """
+        sv = self.schemaview
+        classes_by_uri: dict[URIRef, list[ClassDefinition]] = {}
+        concrete_class_uris: set[URIRef] = set()
+        for cls in sv.all_classes(imports=True).values():
+            uri = URIRef(sv.get_uri(cls, expand=True))
+            classes_by_uri.setdefault(uri, []).append(cls)
+            if not cls.abstract and not cls.mixin:
+                concrete_class_uris.add(uri)
+
+        resolved_by_uri: dict[URIRef, list[URIRef] | None] = {}
+
+        for shape_uri, class_uri in abstract_shapes.items():
+            if class_uri not in resolved_by_uri:
+                sharing_classes = classes_by_uri.get(class_uri, [])
+                abstract_names = ", ".join(repr(c.name) for c in sharing_classes if c.abstract)
+                if class_uri in self._UNCONSTRAINED_CLASS_URIS or any(
+                    getattr(c, "class_uri", None) == "linkml:Any" for c in sharing_classes
+                ):
+                    if class_uri in self._UNIVERSAL_TOP_CLASS_URIS:
+                        logger.warning(
+                            "Abstract class %s maps to universal top class <%s>; "
+                            "skipping abstract constraint on shape <%s>.",
+                            abstract_names,
+                            class_uri,
+                            shape_uri,
+                        )
+                    resolved_by_uri[class_uri] = None
+                elif class_uri in concrete_class_uris:
+                    logger.warning(
+                        "Abstract class %s shares class_uri <%s> with a concrete class; "
+                        "skipping abstract constraint on shape <%s>.",
+                        abstract_names,
+                        class_uri,
+                        shape_uri,
+                    )
+                    resolved_by_uri[class_uri] = None
+                else:
+                    descendant_uris: set[URIRef] = set()
+                    unconstrained = False
+                    for c in sharing_classes:
+                        resolved = self._minimal_concrete_descendant_uris(
+                            c.name,
+                            concrete_class_uris=concrete_class_uris,
+                            classes_by_uri=classes_by_uri,
+                        )
+                        if resolved is None:
+                            unconstrained = True
+                            break
+                        descendant_uris.update(resolved)
+                    if unconstrained:
+                        resolved_by_uri[class_uri] = None
+                    else:
+                        descendant_uris.discard(class_uri)
+                        ordered_uris = sorted(descendant_uris, key=str)
+                        if not ordered_uris:
+                            logger.info(
+                                "Abstract class %s has no concrete descendants; emitting sh:not [] to "
+                                "forbid direct instantiation. Use --no-enforce-abstract for extensible base schemas.",
+                                abstract_names,
+                            )
+                        resolved_by_uri[class_uri] = ordered_uris
+
+            ordered_uris = resolved_by_uri[class_uri]
+            if ordered_uris is None:
+                continue
+            if not ordered_uris:
+                g.add((shape_uri, SH["not"], BNode()))
+            elif len(ordered_uris) == 1:
+                g.add((shape_uri, SH["class"], ordered_uris[0]))
+            else:
+                branches: list[BNode] = []
+                for descendant_uri in ordered_uris:
+                    branch = BNode()
+                    g.add((branch, SH["class"], descendant_uri))
+                    branches.append(branch)
+                or_node = BNode()
+                Collection(g, or_node, branches)
+                g.add((shape_uri, SH["or"], or_node))
 
     # -------------------------------------------------------------------
     # Rules → sh:sparql
@@ -954,6 +1153,16 @@ def add_simple_data_type(func: Callable, r: ElementName) -> None:
         "When enabled (default), recognised rule patterns (e.g. boolean-guard) "
         "are translated into SHACL-SPARQL constraints on the corresponding "
         "sh:NodeShape. Use --no-emit-rules to suppress rule generation."
+    ),
+)
+@click.option(
+    "--enforce-abstract/--no-enforce-abstract",
+    default=True,
+    show_default=True,
+    help=(
+        "Emit SHACL Core constraints forbidding direct instantiation of abstract classes "
+        "(sh:or / sh:class over minimal concrete subclasses, or sh:not [] when none exist). "
+        "Use --no-enforce-abstract for extensible schemas subclassed externally."
     ),
 )
 @click.option(

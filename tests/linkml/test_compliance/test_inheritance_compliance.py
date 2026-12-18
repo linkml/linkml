@@ -151,7 +151,7 @@ def test_basic_class_inheritance(framework, description, cls: str, object, is_va
         expected_behavior = ValidationBehavior.INCOMPLETE
     if cls == CLASS_D and parent_is_abstract:
         is_valid = False
-        if framework in [PYDANTIC, PYTHON_DATACLASSES, SQL_DDL_SQLITE, OWL, SHACL, JSON_SCHEMA]:
+        if framework in [PYDANTIC, PYTHON_DATACLASSES, SQL_DDL_SQLITE, OWL, JSON_SCHEMA]:
             # currently lax about instantiating abstract classes;
             # skip JSON Schema (no concept of abstract)
             expected_behavior = ValidationBehavior.INCOMPLETE
@@ -720,7 +720,8 @@ def test_abstract_classes(
     """
     Tests behavior of abstract classes.
 
-    No framework currently forbids instantiation of abstract classes.
+    SHACL enforces ``abstract: true`` via covering constraints; other frameworks
+    currently remain lax about direct instantiation of abstract classes.
 
     :param framework:
     :return:
@@ -768,7 +769,7 @@ def test_abstract_classes(
     if framework == PANDERA_POLARS_CLASS:
         expected_behavior = ValidationBehavior.INCOMPLETE
     if not valid and target_class in abstract_classes:
-        if framework in [PYDANTIC, PYTHON_DATACLASSES, SQL_DDL_SQLITE, OWL, SHACL, JSON_SCHEMA]:
+        if framework in [PYDANTIC, PYTHON_DATACLASSES, SQL_DDL_SQLITE, OWL, JSON_SCHEMA]:
             # skip JSON Schema (no concept of abstract)
             expected_behavior = ValidationBehavior.INCOMPLETE
     if framework == PANDERA_POLARS_CLASS:
