@@ -585,13 +585,16 @@
 <span class="sd">        high priorities override lower priorities:</span>
 
 <span class="sd">        * in the arguments passed to the class constructor (not user configurable)</span>
-<span class="sd">        * in environment variables like ``export LINKML_LOG_DIR=~/``</span>
+<span class="sd">        * in environment variables like ``export LINKML_LOG__DIR=&quot;$HOME/.local/state/linkml/log&quot;``</span>
 <span class="sd">        * in a ``.env`` file in the working directory</span>
 <span class="sd">        * in a ``linkml_config.yaml`` file in the working directory</span>
 <span class="sd">        * in the ``tool.linkml.config`` table in a ``pyproject.toml`` file in the working directory</span>
 <span class="sd">        * in the global ``linkml_config.yaml`` file in the platform-specific data directory</span>
 <span class="sd">          (use ``linkml config get config_file`` to find its location)</span>
 <span class="sd">        * the default values in the :class:`.GlobalConfig` model</span>
+
+<span class="sd">        LinkML does not expand ``~`` in configuration paths. In the environment-variable</span>
+<span class="sd">        example above, the shell expands ``$HOME`` before LinkML reads the value.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="p">(</span>
             <span class="n">init_settings</span><span class="p">,</span>

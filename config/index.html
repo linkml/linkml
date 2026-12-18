@@ -427,7 +427,7 @@
 priorities override lower priorities)</p>
 <ul class="simple">
 <li><p>in the arguments passed to the class constructor (not user configurable)</p></li>
-<li><p>in environment variables like <code class="docutils literal notranslate"><span class="pre">export</span> <span class="pre">LINKML_LOG_DIR=~/</span></code></p></li>
+<li><p>in environment variables like <code class="docutils literal notranslate"><span class="pre">export</span> <span class="pre">LINKML_LOG__DIR=&quot;$HOME/.local/state/linkml/log&quot;</span></code></p></li>
 <li><p>in a <code class="docutils literal notranslate"><span class="pre">.env</span></code> file in the working directory</p></li>
 <li><p>in a <code class="docutils literal notranslate"><span class="pre">linkml_config.yaml</span></code> file in the working directory</p></li>
 <li><p>in the <code class="docutils literal notranslate"><span class="pre">tool.linkml.config</span></code> table in a <code class="docutils literal notranslate"><span class="pre">pyproject.toml</span></code> file in the working directory</p></li>
@@ -456,11 +456,23 @@ they can represent the nesting directly (see examples below)</p>
 <section id="case">
 <h3>Case<a class="headerlink" href="#case" title="Link to this heading">¶</a></h3>
 <p>Keys are case-insensitive, i.e. these are equivalent::</p>
-<div class="highlight-none notranslate"><div class="highlight"><pre><span></span>export LINKML_LOG__DIR=~/
-export linkml_log__dir=~/
+<div class="highlight-none notranslate"><div class="highlight"><pre><span></span>export LINKML_LOG__DIR=&quot;$HOME/.local/state/linkml/log&quot;
+export linkml_log__dir=&quot;$HOME/.local/state/linkml/log&quot;
 </pre></div>
 </div>
 </section>
+</section>
+<section id="paths">
+<h2>Paths<a class="headerlink" href="#paths" title="Link to this heading">¶</a></h2>
+<p>LinkML does not automatically expand <code class="docutils literal notranslate"><span class="pre">~</span></code> in configuration paths. In YAML, TOML,
+and <code class="docutils literal notranslate"><span class="pre">.env</span></code> files, <code class="docutils literal notranslate"><span class="pre">~/.config/linkml</span></code> is a literal relative path. Using it for
+<code class="docutils literal notranslate"><span class="pre">user_dir</span></code> creates a directory named <code class="docutils literal notranslate"><span class="pre">~</span></code> under the working directory instead of
+using your home directory. A quoted CLI argument such as <code class="docutils literal notranslate"><span class="pre">'~/.config/linkml'</span></code>
+also remains literal.</p>
+<p>In Bash, an unquoted <code class="docutils literal notranslate"><span class="pre">~</span></code> can be expanded by the shell. The shell examples here
+use <code class="docutils literal notranslate"><span class="pre">&quot;$HOME/...&quot;</span></code> so that Bash expands the home directory before passing the
+value to LinkML, including when the path contains spaces. In configuration files,
+write the resulting absolute path directly.</p>
 </section>
 <section id="cli">
 <h2>CLI<a class="headerlink" href="#cli" title="Link to this heading">¶</a></h2>
@@ -506,14 +518,22 @@ INFO
 </section>
 <section id="examples">
 <h2>Examples<a class="headerlink" href="#examples" title="Link to this heading">¶</a></h2>
+<p>These examples assume a Unix-like system where the home directory is
+<code class="docutils literal notranslate"><span class="pre">/home/alex</span></code>. Replace the file examples’ paths with absolute, writable paths on
+your system. The shell examples use <code class="docutils literal notranslate"><span class="pre">$HOME</span></code> to select the current user’s home
+directory. Each tab shows an alternative configuration source; higher-priority
+sources override lower-priority ones.</p>
+<p>The CLI tab selects the global configuration file with <code class="docutils literal notranslate"><span class="pre">LINKML_USER_DIR</span></code> and
+<code class="docutils literal notranslate"><span class="pre">LINKML_CONFIG_FILE</span></code> before setting values. Keep these environment variables set
+when reading or updating that file later so that commands use the same location.</p>
 <div class="sd-tab-set docutils">
 <input checked="checked" id="sd-tab-item-0" name="sd-tab-set-0" type="radio">
 <label aria-controls="sd-tab-item-0-content" class="sd-tab-label" for="sd-tab-item-0">
 linkml_config.yaml</label><div class="sd-tab-content docutils" id="sd-tab-item-0-content">
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">user_dir</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">~/.config/linkml</span>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">user_dir</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/home/alex/.config/linkml</span>
 <span class="nt">config_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">linkml_config.yaml</span>
 <span class="nt">log</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">dir</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/var/log/linkml</span>
+<span class="w">  </span><span class="nt">dir</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/home/alex/.local/state/linkml/log</span>
 <span class="w">  </span><span class="nt">level_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">INFO</span>
 <span class="w">  </span><span class="nt">level_stream</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">WARNING</span>
 <span class="w">  </span><span class="nt">file_n</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">5</span>
@@ -523,9 +543,9 @@ linkml_config.yaml</label><div class="sd-tab-content docutils" id="sd-tab-item-0
 <input id="sd-tab-item-1" name="sd-tab-set-0" type="radio">
 <label aria-controls="sd-tab-item-1-content" class="sd-tab-label" for="sd-tab-item-1">
 env vars</label><div class="sd-tab-content docutils" id="sd-tab-item-1-content">
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">export</span><span class="w"> </span><span class="nv">LINKML_USER_DIR</span><span class="o">=</span><span class="s1">&#39;~/.config/linkml&#39;</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">export</span><span class="w"> </span><span class="nv">LINKML_USER_DIR</span><span class="o">=</span><span class="s2">&quot;</span><span class="nv">$HOME</span><span class="s2">/.config/linkml&quot;</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">LINKML_CONFIG_FILE</span><span class="o">=</span><span class="s1">&#39;linkml_config.yaml&#39;</span>
-<span class="nb">export</span><span class="w"> </span><span class="nv">LINKML_LOG__DIR</span><span class="o">=</span><span class="s1">&#39;/var/log/linkml&#39;</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">LINKML_LOG__DIR</span><span class="o">=</span><span class="s2">&quot;</span><span class="nv">$HOME</span><span class="s2">/.local/state/linkml/log&quot;</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">LINKML_LOG__LEVEL_FILE</span><span class="o">=</span><span class="s1">&#39;INFO&#39;</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">LINKML_LOG__LEVEL_STREAM</span><span class="o">=</span><span class="s1">&#39;WARNING&#39;</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">LINKML_LOG__FILE_N</span><span class="o">=</span><span class="m">5</span>
@@ -535,12 +555,12 @@ env vars</label><div class="sd-tab-content docutils" id="sd-tab-item-1-content">
 <input id="sd-tab-item-2" name="sd-tab-set-0" type="radio">
 <label aria-controls="sd-tab-item-2-content" class="sd-tab-label" for="sd-tab-item-2">
 .env file</label><div class="sd-tab-content docutils" id="sd-tab-item-2-content">
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">LINKML_USER_DIR</span><span class="o">=</span><span class="s1">&#39;~/.config/linkml&#39;</span>
-<span class="n">LINKML_CONFIG_FILE</span><span class="o">=</span><span class="s1">&#39;linkml_config.yaml&#39;</span>
-<span class="n">LINKML_LOG__DIR</span><span class="o">=</span><span class="s1">&#39;/var/log/linkml&#39;</span>
-<span class="n">LINKML_LOG__LEVEL_FILE</span><span class="o">=</span><span class="s1">&#39;INFO&#39;</span>
-<span class="n">LINKML_LOG__LEVEL_STREAM</span><span class="o">=</span><span class="s1">&#39;WARNING&#39;</span>
-<span class="n">LINKML_LOG__FILE_N</span><span class="o">=</span><span class="mi">5</span>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>LINKML_USER_DIR=&#39;/home/alex/.config/linkml&#39;
+LINKML_CONFIG_FILE=&#39;linkml_config.yaml&#39;
+LINKML_LOG__DIR=&#39;/home/alex/.local/state/linkml/log&#39;
+LINKML_LOG__LEVEL_FILE=&#39;INFO&#39;
+LINKML_LOG__LEVEL_STREAM=&#39;WARNING&#39;
+LINKML_LOG__FILE_N=5
 </pre></div>
 </div>
 </div>
@@ -548,11 +568,11 @@ env vars</label><div class="sd-tab-content docutils" id="sd-tab-item-1-content">
 <label aria-controls="sd-tab-item-3-content" class="sd-tab-label" for="sd-tab-item-3">
 pyproject.toml</label><div class="sd-tab-content docutils" id="sd-tab-item-3-content">
 <div class="highlight-toml notranslate"><div class="highlight"><pre><span></span><span class="k">[tool.linkml.config]</span>
-<span class="n">user_dir</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;~/.config/linkml&quot;</span>
+<span class="n">user_dir</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;/home/alex/.config/linkml&quot;</span>
 <span class="n">config_file</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;linkml_config.yaml&quot;</span>
 
 <span class="k">[tool.linkml.config.log]</span>
-<span class="n">dir</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;/var/log/linkml&quot;</span>
+<span class="n">dir</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;/home/alex/.local/state/linkml/log&quot;</span>
 <span class="n">level_file</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;INFO&quot;</span>
 <span class="n">level_stream</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;WARNING&quot;</span>
 <span class="n">file_n</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">5</span>
@@ -562,9 +582,9 @@ pyproject.toml</label><div class="sd-tab-content docutils" id="sd-tab-item-3-con
 <input id="sd-tab-item-4" name="sd-tab-set-0" type="radio">
 <label aria-controls="sd-tab-item-4-content" class="sd-tab-label" for="sd-tab-item-4">
 cli</label><div class="sd-tab-content docutils" id="sd-tab-item-4-content">
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>linkml<span class="w"> </span>config<span class="w"> </span><span class="nb">set</span><span class="w"> </span>user_dir<span class="w"> </span><span class="s1">&#39;~/.config/linkml&#39;</span>
-linkml<span class="w"> </span>config<span class="w"> </span><span class="nb">set</span><span class="w"> </span>config_file<span class="w"> </span><span class="s1">&#39;linkml_config.yaml&#39;</span>
-linkml<span class="w"> </span>config<span class="w"> </span><span class="nb">set</span><span class="w"> </span>log.dir<span class="w"> </span><span class="s1">&#39;/var/log/linkml&#39;</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">export</span><span class="w"> </span><span class="nv">LINKML_USER_DIR</span><span class="o">=</span><span class="s2">&quot;</span><span class="nv">$HOME</span><span class="s2">/.config/linkml&quot;</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">LINKML_CONFIG_FILE</span><span class="o">=</span><span class="s1">&#39;linkml_config.yaml&#39;</span>
+linkml<span class="w"> </span>config<span class="w"> </span><span class="nb">set</span><span class="w"> </span>log.dir<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$HOME</span><span class="s2">/.local/state/linkml/log&quot;</span>
 linkml<span class="w"> </span>config<span class="w"> </span><span class="nb">set</span><span class="w"> </span>log.level_file<span class="w"> </span><span class="s1">&#39;info&#39;</span>
 linkml<span class="w"> </span>config<span class="w"> </span><span class="nb">set</span><span class="w"> </span>log.level_stream<span class="w"> </span><span class="s1">&#39;warning&#39;</span>
 linkml<span class="w"> </span>config<span class="w"> </span><span class="nb">set</span><span class="w"> </span>log.file_n<span class="w"> </span><span class="m">5</span>
@@ -601,7 +621,7 @@ which control the behavior of specific generators and projects, respectively.</p
 high priorities override lower priorities:</p>
 <ul class="simple">
 <li><p>in the arguments passed to the class constructor (not user configurable)</p></li>
-<li><p>in environment variables like <code class="docutils literal notranslate"><span class="pre">export</span> <span class="pre">LINKML_LOG_DIR=~/</span></code></p></li>
+<li><p>in environment variables like <code class="docutils literal notranslate"><span class="pre">export</span> <span class="pre">LINKML_LOG__DIR=&quot;$HOME/.local/state/linkml/log&quot;</span></code></p></li>
 <li><p>in a <code class="docutils literal notranslate"><span class="pre">.env</span></code> file in the working directory</p></li>
 <li><p>in a <code class="docutils literal notranslate"><span class="pre">linkml_config.yaml</span></code> file in the working directory</p></li>
 <li><p>in the <code class="docutils literal notranslate"><span class="pre">tool.linkml.config</span></code> table in a <code class="docutils literal notranslate"><span class="pre">pyproject.toml</span></code> file in the working directory</p></li>
@@ -609,6 +629,8 @@ high priorities override lower priorities:</p>
 (use <code class="docutils literal notranslate"><span class="pre">linkml</span> <span class="pre">config</span> <span class="pre">get</span> <span class="pre">config_file</span></code> to find its location)</p></li>
 <li><p>the default values in the <a class="reference internal" href="#linkml.utils.config.GlobalConfig" title="linkml.utils.config.GlobalConfig"><code class="xref py py-class docutils literal notranslate"><span class="pre">GlobalConfig</span></code></a> model</p></li>
 </ul>
+<p>LinkML does not expand <code class="docutils literal notranslate"><span class="pre">~</span></code> in configuration paths. In the environment-variable
+example above, the shell expands <code class="docutils literal notranslate"><span class="pre">$HOME</span></code> before LinkML reads the value.</p>
 </dd></dl>
 
 <dl class="py method">
@@ -735,6 +757,7 @@ The default configuration directories for linkml are:</p>
 <li><a class="reference internal" href="#case">Case</a></li>
 </ul>
 </li>
+<li><a class="reference internal" href="#paths">Paths</a></li>
 <li><a class="reference internal" href="#cli">CLI</a><ul>
 <li><a class="reference internal" href="#getting-values">Getting values</a></li>
 <li><a class="reference internal" href="#setting-values">Setting values</a></li>
