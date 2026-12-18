@@ -1069,7 +1069,10 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
                 elif slot_range == "uriorcurie":
                     lookup_by_props = ["class_class_curie", "class_class_uri", "class_model_uri"]
                 else:
-                    raise ValueError(f"Unsupported type designator range: {slot.range}")
+                    raise ValueError(
+                        f'Slot "{aliased_slot_name}" designates the type, so gen-python needs its range to be '
+                        f'string, uri or uriorcurie (or a type derived from one of them), not "{slot.range}"'
+                    )
                 rlines.append(
                     f"""
         type_designator = "{aliased_slot_name}"
@@ -1293,7 +1296,10 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
                         "self.class_class_curie if self.class_class_curie is not None else self.class_class_uri"
                     )
                 else:
-                    raise ValueError(f"Unsupported type designator range: {slot_range}")
+                    raise ValueError(
+                        f'Slot "{aliased_slot_name}" designates the type, so gen-python needs its range to be '
+                        f'string, uri or uriorcurie (or a type derived from one of them), not "{slot.range}"'
+                    )
                 rlines.append(f"self.{aliased_slot_name} = str({td_value_expression})")
             elif (
                 # A really weird case -- a class that has no properties
