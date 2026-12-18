@@ -1,7 +1,10 @@
 import pytest
 import yaml
 
+from linkml.validator import Validator
 from linkml.validator.loaders import CsvLoader, TsvLoader
+from linkml.validator.loaders.delimited_file_loader import _get_numeric_slots
+from linkml.validator.plugins import JsonschemaValidationPlugin
 
 SCHEMA_WITH_ENUM = {
     "id": "https://example.org/test",
@@ -251,3 +254,88 @@ def test_set_schema_context_after_construction(tmp_file_factory, mixed_type_sche
     inst = next(loader.iter_instances())
     assert inst["room_name"] == "22"
     assert isinstance(inst["room_name"], str)
+
+
+SCHEMA_WITH_REFERENCES = """\
+id: https://example.org/references
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/
+imports:
+  - linkml:types
+default_prefix: ex
+default_range: string
+
+classes:
+  Person:
+    attributes:
+      id:
+        identifier: true
+        range: integer
+  Visit:
+    tree_root: true
+    attributes:
+      visit_id: {}
+      person:
+        range: Person
+      host:
+        range: Person
+        inlined: true
+      score:
+        any_of:
+          - range: integer
+          - range: float
+      rank:
+        exactly_one_of:
+          - range: integer
+          - range: date
+      note:
+        any_of:
+          - range: string
+          - range: date
+  Ticket:
+    attributes:
+      visit_id:
+        range: integer
+"""
+
+
+@pytest.fixture
+def references_schema_path(tmp_path):
+    path = tmp_path / "references.yaml"
+    path.write_text(SCHEMA_WITH_REFERENCES)
+    return str(path)
+
+
+def test_numeric_slots_for_class_and_boolean_ranges(references_schema_path):
+    """Non-inlined class ranges use the identifier's range; any_of/exactly_one_of count if a branch is numeric."""
+    assert _get_numeric_slots(references_schema_path, "Visit") == {"person", "score", "rank"}
+
+
+@pytest.mark.parametrize("target_class", ["Visit", None])
+@pytest.mark.parametrize("loader_cls,delimiter", [(CsvLoader, ","), (TsvLoader, "\t")])
+def test_validate_source_with_bare_loader(
+    loader_cls, delimiter, tmp_file_factory, references_schema_path, target_class
+):
+    """Validator sets up schema-aware coercion for a loader built without schema arguments."""
+    data = "\n".join(
+        (
+            delimiter.join(("visit_id", "person", "score", "rank", "note")),
+            delimiter.join(("22", "5", "7", "2", "12")),
+            delimiter.join(("v2", "6", "7.5", "3", "2024-01-01")),
+        )
+    )
+    f = tmp_file_factory("data", data)
+    validator = Validator(references_schema_path, [JsonschemaValidationPlugin(closed=True)])
+    report = validator.validate_source(loader_cls(f), target_class)
+    assert [r.message for r in report.results] == []
+
+
+def test_validate_source_does_not_change_loader(tmp_file_factory, references_schema_path):
+    """Reusing one loader with different target classes uses each class's own numeric columns."""
+    loader = CsvLoader(tmp_file_factory("data.csv", "visit_id\n22"))
+    validator = Validator(references_schema_path, [JsonschemaValidationPlugin(closed=True)])
+    assert validator.validate_source(loader, "Ticket").results == []
+    assert validator.validate_source(loader, "Visit").results == []
+    assert not loader.has_schema_context
+    assert next(loader.iter_instances()) == {"visit_id": 22}
