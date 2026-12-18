@@ -5,6 +5,7 @@ from textwrap import dedent
 from unittest.mock import MagicMock, patch
 
 import pytest
+from click.testing import CliRunner
 
 from linkml.generators import markdowndatadictgen as mdd_module
 from linkml.generators.markdowndatadictgen import DiagramRenderer, MarkdownDataDictGen, MarkdownTable, SvgCache
@@ -217,6 +218,44 @@ def test_single_erd_option(input_path):
     assert "### Component" not in output, "Should not have component subsections"
 
 
+@pytest.mark.parametrize("separate_erd_components", [True, False])
+@pytest.mark.parametrize(
+    ("erd_exclude_slots", "absent", "present"),
+    [
+        ((), [], ["string id", "string city", "string street"]),
+        (("id",), ["string id"], ["string city", "string street"]),
+        (("id", "city"), ["string id", "string city"], ["string street"]),
+    ],
+)
+def test_erd_exclude_slots_option(input_path, separate_erd_components, erd_exclude_slots, absent, present):
+    """Test that erd_exclude_slots leaves the named slots out of the ERD entities."""
+    schema = str(input_path("connected_components_test.yaml"))
+    gen = MarkdownDataDictGen(
+        schema, separate_erd_components=separate_erd_components, erd_exclude_slots=erd_exclude_slots
+    )
+
+    output = gen.serialize()
+
+    for attribute in absent:
+        assert attribute not in output, f"'{attribute}' should be left out of the ERD entities"
+    for attribute in present:
+        assert attribute in output, f"'{attribute}' should stay in the ERD entities"
+    assert 'Person ||--|o Address : "address"' in output, "Relationships should not be affected"
+    assert "| **[id](#id)** |" in output, "Excluded slots should stay in the class attribute tables"
+
+
+def test_erd_exclude_slots_cli(input_path):
+    """Test that --erd-exclude-slots can be repeated on the command line."""
+    schema = str(input_path("connected_components_test.yaml"))
+
+    result = CliRunner().invoke(mdd_module.cli, [schema, "--erd-exclude-slots", "id", "--erd-exclude-slots", "city"])
+
+    assert result.exit_code == 0, result.output
+    assert "string id" not in result.output
+    assert "string city" not in result.output
+    assert "string street" in result.output
+
+
 def test_class_descendants_have_relationships(input_path):
     """Test the helper method for checking if descendants have relationships."""
     schema = str(input_path("connected_components_test.yaml"))
@@ -385,3 +424,46 @@ def test_erdiagram_generator_is_cached_across_classes(tmp_path):
     # Sanity: the produced markdown still contains the expected ERD/class sections
     assert "## Class Diagram" in output
     assert "Alpha" in output and "Beta" in output and "Gamma" in output
+
+
+def test_diagram_legend_is_optional_and_comes_first(input_path):
+    """The legend appears only on request, before the class diagram."""
+    schema = str(input_path("connected_components_test.yaml"))
+
+    assert "## Diagram Legend" not in MarkdownDataDictGen(schema).serialize()
+
+    output = MarkdownDataDictGen(schema, erd_legend=True).serialize()
+
+    assert output.index("## Diagram Legend") < output.index("## Class Diagram")
+    for meaning in ("Exactly one", "Zero or one", "One or more", "Zero or more"):
+        assert meaning in output
+    # A blank line after the table keeps the diagram out of the table.
+    assert "| Optional, multivalued |\n\n" in output
+    # Without a Kroki server the table describes each shape in words and the class legend stays a Mermaid block.
+    for shape in ("two bars", "circle and bar", "crow's foot and bar", "crow's foot and circle"):
+        assert shape in output
+    assert "Child ..> Mixin" in output
+    # The class diagram legend reads left to right.
+    assert "classDiagram\n    direction LR" in output
+
+
+def test_diagram_legend_table_shows_the_connector_pictures(input_path, tmp_path):
+    """With a Kroki server, each table row shows the picture of its connector."""
+    schema = str(input_path("connected_components_test.yaml"))
+    mock_response = MagicMock()
+    mock_response.read.return_value = b"<svg>mocked</svg>"
+    mock_response.__enter__ = MagicMock(return_value=mock_response)
+    mock_response.__exit__ = MagicMock(return_value=False)
+
+    with patch("urllib.request.urlopen", return_value=mock_response):
+        output = MarkdownDataDictGen(
+            schema, erd_legend=True, kroki_server="https://kroki.example", diagram_dir=str(tmp_path)
+        ).serialize()
+
+    for shape, name in (
+        ("two bars", "exactly_one"),
+        ("circle and bar", "zero_or_one"),
+        ("crow's foot and bar", "one_or_more"),
+        ("crow's foot and circle", "zero_or_more"),
+    ):
+        assert f"![{shape}]({tmp_path.name}/erd_legend_{name}.svg)" in output
