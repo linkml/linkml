@@ -107,20 +107,36 @@ def test_sparql_term(value, expected):
 
 
 @pytest.mark.parametrize(
-    "value", ["ex:a }", "ex:a .", "http://example.org/a>b", "ex:a\nb", "a b", 'ex:"a"', "http://example.org/a\\b"]
+    "value",
+    [
+        "ex:a }",
+        "ex:a .",
+        "http://example.org/a>b",
+        "ex:a\nb",
+        "ex:a\n",
+        "http://example.org/a\n",
+        "a b",
+        'ex:"a"',
+        "http://example.org/a\\b",
+    ],
 )
 def test_sparql_term_rejects_invalid(value):
     with pytest.raises(ValueError):
         sparql_term(value)
 
 
-@pytest.mark.parametrize("value", ["http://example.org/a>", "http://example.org/a b", "relative/path", "http://a/{b}"])
+@pytest.mark.parametrize(
+    "value",
+    ["http://example.org/a>", "http://example.org/a b", "relative/path", "http://a/{b}", "http://example.org/\n"],
+)
 def test_sparql_iri_rejects_invalid(value):
     with pytest.raises(ValueError, match="not a valid IRI"):
         sparql_iri(value)
 
 
-@pytest.mark.parametrize("value,valid", [("ex", True), ("", True), ("my.prefix", True), ("ex:", False), ("e x", False)])
+@pytest.mark.parametrize(
+    "value,valid", [("ex", True), ("", True), ("my.prefix", True), ("ex:", False), ("e x", False), ("ex\n", False)]
+)
 def test_sparql_prefix(value, valid):
     if valid:
         assert sparql_prefix(value) == value
