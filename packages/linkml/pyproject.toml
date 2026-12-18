@@ -103,7 +103,7 @@ dev = [
 ]
 
 pandera = [
-  "pandera>=0.35.0",
+  "pandera>=0.36.0",
   "polars-lts-cpu >= 1.0.0",
   "pandas"
 ]

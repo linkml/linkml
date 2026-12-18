@@ -46,7 +46,7 @@ dependencies = [
     "requests",
     "prefixmaps >=0.1.4",
     "curies>=0.14.6",
-    "pyoxigraph>=0.5.13",
+    "pyoxigraph>=0.5.14",
     "pydantic>=2.14.4,<3.0.0",
 ]
 
