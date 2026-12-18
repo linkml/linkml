@@ -96,9 +96,10 @@ WHERE {
 {% endfor %}
 """
 
-_PREFIX_NAME = re.compile(r"^([A-Za-z][\w.-]*[\w-])?$|^[A-Za-z]$")
-_PREFIXED_NAME = re.compile(r"^([A-Za-z]([\w.-]*[\w-])?)?:([\w:%-]([\w.:%-]*[\w:%-])?)?$")
-_IRI = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:[^\x00-\x20<>\"{}|^`\\]*$")
+# Use these with fullmatch: in Python, "$" also matches before a trailing newline
+_PREFIX_NAME = re.compile(r"([A-Za-z][\w.-]*[\w-])?|[A-Za-z]")
+_PREFIXED_NAME = re.compile(r"([A-Za-z]([\w.-]*[\w-])?)?:([\w:%-]([\w.:%-]*[\w:%-])?)?")
+_IRI = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:[^\x00-\x20<>\"{}|^`\\]*")
 _NAME_FORBIDDEN = re.compile(r"[\x00-\x1f/\\]")
 
 
@@ -107,9 +108,13 @@ def sparql_prefix(prefix: str) -> str:
 
     >>> sparql_prefix("ex")
     'ex'
+    >>> sparql_prefix("ex\\n")
+    Traceback (most recent call last):
+    ...
+    ValueError: 'ex\\n' is not a valid SPARQL prefix name
     """
     prefix = str(prefix)
-    if not _PREFIX_NAME.match(prefix):
+    if not _PREFIX_NAME.fullmatch(prefix):
         raise ValueError(f"{prefix!r} is not a valid SPARQL prefix name")
     return prefix
 
@@ -119,9 +124,13 @@ def sparql_iri(iri: str) -> str:
 
     >>> sparql_iri("http://example.org/")
     'http://example.org/'
+    >>> sparql_iri("http://example.org/\\n")
+    Traceback (most recent call last):
+    ...
+    ValueError: 'http://example.org/\\n' is not a valid IRI for a SPARQL query
     """
     iri = str(iri)
-    if not _IRI.match(iri):
+    if not _IRI.fullmatch(iri):
         raise ValueError(f"{iri!r} is not a valid IRI for a SPARQL query")
     return iri
 
@@ -137,7 +146,7 @@ def sparql_term(uri_or_curie: str) -> str:
     '<http://example.org/Person>'
     """
     value = str(uri_or_curie)
-    if _PREFIXED_NAME.match(value):
+    if _PREFIXED_NAME.fullmatch(value):
         return value
     return f"<{sparql_iri(value)}>"
 
