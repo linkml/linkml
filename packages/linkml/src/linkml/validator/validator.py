@@ -1,3 +1,4 @@
+import copy
 from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import Path
@@ -97,16 +98,16 @@ class Validator:
 
         context = self._context(target_class)
 
-        # Inject schema information into delimited-file loaders so they can
-        # use type-aware coercion (e.g. keep string-ranged columns as strings
-        # instead of auto-converting to numbers).
-        # Skip injection when the loader uses index_slot_name, because then the
-        # CSV/TSV columns belong to a nested class, not the validation target.
+        # Give delimited-file loaders schema-aware coercion for this target class
+        # (e.g. keep string-ranged columns as strings). Work on a copy so the
+        # caller's loader is not changed between calls. Skip index_slot_name
+        # loaders: their columns belong to a nested class, not the target.
         if (
             isinstance(loader, _DelimitedFileLoader)
             and not loader.has_schema_context
             and loader.index_slot_name is None
         ):
+            loader = copy.copy(loader)
             loader.set_schema_context(context.schema_view, context.target_class)
 
         for plugin in self._validation_plugins:
