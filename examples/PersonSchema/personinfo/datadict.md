@@ -145,29 +145,29 @@ Relationship {
     string type
 }
 
-Concept ||--|o CodeSystem : "code system"
+Concept }o--|o CodeSystem : "code system"
 Container ||--}o Organization : "organizations"
 Container ||--}o Person : "persons"
 Container ||--}o Place : "places"
-DiagnosisConcept ||--|o CodeSystem : "code system"
-EmploymentEvent ||--|o Organization : "employed_at"
-FamilialRelationship ||--|o Person : "related_to"
-ImagingProcedureConcept ||--|o CodeSystem : "code system"
-InterPersonalRelationship ||--|o Person : "related_to"
+DiagnosisConcept }o--|o CodeSystem : "code system"
+EmploymentEvent }o--|o Organization : "employed_at"
+FamilialRelationship }o--|o Person : "related_to"
+ImagingProcedureConcept }o--|o CodeSystem : "code system"
+InterPersonalRelationship }o--|o Person : "related_to"
 MedicalEvent ||--|o DiagnosisConcept : "diagnosis"
-MedicalEvent ||--|o Place : "in_location"
 MedicalEvent ||--|o ProcedureConcept : "procedure"
-OperationProcedureConcept ||--|o CodeSystem : "code system"
-Organization ||--|o Place : "founding location"
+MedicalEvent }o--|o Place : "in_location"
+OperationProcedureConcept }o--|o CodeSystem : "code system"
 Organization ||--}o NewsEvent : "has_news_events"
+Organization }o--|o Place : "founding location"
 Person ||--|o Address : "current_address"
 Person ||--}o EmploymentEvent : "has_employment_history"
 Person ||--}o FamilialRelationship : "has_familial_relationships"
 Person ||--}o InterPersonalRelationship : "has_interpersonal_relationships"
 Person ||--}o MedicalEvent : "has_medical_history"
 Person ||--}o NewsEvent : "has_news_events"
-ProcedureConcept ||--|o CodeSystem : "code system"
-Relationship ||--|o Person : "related_to"
+ProcedureConcept }o--|o CodeSystem : "code system"
+Relationship }o--|o Person : "related_to"
 
 ```
 
@@ -244,7 +244,7 @@ Concept {
 
 }
 
-Concept ||--|o CodeSystem : "code system"
+Concept }o--|o CodeSystem : "code system"
 
 ```
 
@@ -293,8 +293,8 @@ Place {
 Container ||--}o Organization : "organizations"
 Container ||--}o Person : "persons"
 Container ||--}o Place : "places"
-Organization ||--|o Place : "founding location"
 Organization ||--}o NewsEvent : "has_news_events"
+Organization }o--|o Place : "founding location"
 Person ||--|o Address : "current_address"
 Person ||--}o EmploymentEvent : "has_employment_history"
 Person ||--}o FamilialRelationship : "has_familial_relationships"
@@ -331,10 +331,10 @@ MedicalEvent {
 
 }
 
-DiagnosisConcept ||--|o CodeSystem : "code system"
+DiagnosisConcept }o--|o CodeSystem : "code system"
 MedicalEvent ||--|o DiagnosisConcept : "diagnosis"
-MedicalEvent ||--|o Place : "in_location"
 MedicalEvent ||--|o ProcedureConcept : "procedure"
+MedicalEvent }o--|o Place : "in_location"
 
 ```
 
@@ -376,9 +376,9 @@ Person {
 
 }
 
-EmploymentEvent ||--|o Organization : "employed_at"
-Organization ||--|o Place : "founding location"
+EmploymentEvent }o--|o Organization : "employed_at"
 Organization ||--}o NewsEvent : "has_news_events"
+Organization }o--|o Place : "founding location"
 Person ||--|o Address : "current_address"
 Person ||--}o EmploymentEvent : "has_employment_history"
 Person ||--}o FamilialRelationship : "has_familial_relationships"
@@ -455,7 +455,7 @@ Person {
 
 }
 
-FamilialRelationship ||--|o Person : "related_to"
+FamilialRelationship }o--|o Person : "related_to"
 Person ||--|o Address : "current_address"
 Person ||--}o EmploymentEvent : "has_employment_history"
 Person ||--}o FamilialRelationship : "has_familial_relationships"
@@ -498,7 +498,7 @@ ImagingProcedureConcept {
 
 }
 
-ImagingProcedureConcept ||--|o CodeSystem : "code system"
+ImagingProcedureConcept }o--|o CodeSystem : "code system"
 
 ```
 
@@ -547,7 +547,7 @@ Person {
 
 }
 
-InterPersonalRelationship ||--|o Person : "related_to"
+InterPersonalRelationship }o--|o Person : "related_to"
 Person ||--|o Address : "current_address"
 Person ||--}o EmploymentEvent : "has_employment_history"
 Person ||--}o FamilialRelationship : "has_familial_relationships"
@@ -599,17 +599,17 @@ ProcedureConcept {
 
 }
 
-DiagnosisConcept ||--|o CodeSystem : "code system"
+DiagnosisConcept }o--|o CodeSystem : "code system"
 MedicalEvent ||--|o DiagnosisConcept : "diagnosis"
-MedicalEvent ||--|o Place : "in_location"
 MedicalEvent ||--|o ProcedureConcept : "procedure"
+MedicalEvent }o--|o Place : "in_location"
 Person ||--|o Address : "current_address"
 Person ||--}o EmploymentEvent : "has_employment_history"
 Person ||--}o FamilialRelationship : "has_familial_relationships"
 Person ||--}o InterPersonalRelationship : "has_interpersonal_relationships"
 Person ||--}o MedicalEvent : "has_medical_history"
 Person ||--}o NewsEvent : "has_news_events"
-ProcedureConcept ||--|o CodeSystem : "code system"
+ProcedureConcept }o--|o CodeSystem : "code system"
 
 ```
 
@@ -723,7 +723,7 @@ OperationProcedureConcept {
 
 }
 
-OperationProcedureConcept ||--|o CodeSystem : "code system"
+OperationProcedureConcept }o--|o CodeSystem : "code system"
 
 ```
 
@@ -770,9 +770,9 @@ Place {
 Container ||--}o Organization : "organizations"
 Container ||--}o Person : "persons"
 Container ||--}o Place : "places"
-EmploymentEvent ||--|o Organization : "employed_at"
-Organization ||--|o Place : "founding location"
+EmploymentEvent }o--|o Organization : "employed_at"
 Organization ||--}o NewsEvent : "has_news_events"
+Organization }o--|o Place : "founding location"
 
 ```
 
@@ -847,19 +847,19 @@ Relationship {
 Container ||--}o Organization : "organizations"
 Container ||--}o Person : "persons"
 Container ||--}o Place : "places"
-EmploymentEvent ||--|o Organization : "employed_at"
-FamilialRelationship ||--|o Person : "related_to"
-InterPersonalRelationship ||--|o Person : "related_to"
+EmploymentEvent }o--|o Organization : "employed_at"
+FamilialRelationship }o--|o Person : "related_to"
+InterPersonalRelationship }o--|o Person : "related_to"
 MedicalEvent ||--|o DiagnosisConcept : "diagnosis"
-MedicalEvent ||--|o Place : "in_location"
 MedicalEvent ||--|o ProcedureConcept : "procedure"
+MedicalEvent }o--|o Place : "in_location"
 Person ||--|o Address : "current_address"
 Person ||--}o EmploymentEvent : "has_employment_history"
 Person ||--}o FamilialRelationship : "has_familial_relationships"
 Person ||--}o InterPersonalRelationship : "has_interpersonal_relationships"
 Person ||--}o MedicalEvent : "has_medical_history"
 Person ||--}o NewsEvent : "has_news_events"
-Relationship ||--|o Person : "related_to"
+Relationship }o--|o Person : "related_to"
 
 ```
 
@@ -925,9 +925,9 @@ WithLocation {
 Container ||--}o Organization : "organizations"
 Container ||--}o Person : "persons"
 Container ||--}o Place : "places"
-Organization ||--|o Place : "founding location"
 Organization ||--}o NewsEvent : "has_news_events"
-WithLocation ||--|o Place : "in_location"
+Organization }o--|o Place : "founding location"
+WithLocation }o--|o Place : "in_location"
 
 ```
 
@@ -970,9 +970,9 @@ ProcedureConcept {
 }
 
 MedicalEvent ||--|o DiagnosisConcept : "diagnosis"
-MedicalEvent ||--|o Place : "in_location"
 MedicalEvent ||--|o ProcedureConcept : "procedure"
-ProcedureConcept ||--|o CodeSystem : "code system"
+MedicalEvent }o--|o Place : "in_location"
+ProcedureConcept }o--|o CodeSystem : "code system"
 
 ```
 
@@ -1022,7 +1022,7 @@ Person ||--}o FamilialRelationship : "has_familial_relationships"
 Person ||--}o InterPersonalRelationship : "has_interpersonal_relationships"
 Person ||--}o MedicalEvent : "has_medical_history"
 Person ||--}o NewsEvent : "has_news_events"
-Relationship ||--|o Person : "related_to"
+Relationship }o--|o Person : "related_to"
 
 ```
 
@@ -1056,7 +1056,7 @@ Concept {
 
 }
 
-Concept ||--|o CodeSystem : "code system"
+Concept }o--|o CodeSystem : "code system"
 
 ```
 
@@ -1135,7 +1135,7 @@ WithLocation {
 
 }
 
-WithLocation ||--|o Place : "in_location"
+WithLocation }o--|o Place : "in_location"
 
 ```
 

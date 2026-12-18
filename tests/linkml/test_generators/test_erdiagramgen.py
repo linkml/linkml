@@ -46,7 +46,7 @@ Person ||--}o MedicalEvent : "has medical history"
 
 FAMILIALRELATIONSHIP2PERSON = remove_whitespace(
     """
-FamilialRelationship ||--|| Person : "related to"
+FamilialRelationship }o--|| Person : "related to"
 """
 )
 
@@ -197,7 +197,7 @@ def test_preserve_names():
     assert "MyClass {" in diagram_default
     assert "AnotherClassName {" in diagram_default
     assert "string my_slot" in diagram_default
-    assert "MyClass ||--" in diagram_default and 'AnotherClassName : "related_object"' in diagram_default
+    assert "MyClass ||--|o" in diagram_default and 'AnotherClassName : "related_object"' in diagram_default
 
     # Test preserve_names behavior (names are preserved)
     gen_preserve = ERDiagramGenerator(schema=schema, preserve_names=True)
@@ -206,7 +206,7 @@ def test_preserve_names():
     assert "My_Class {" in diagram_preserve
     assert "Another_Class_Name {" in diagram_preserve
     assert "string my_slot" in diagram_preserve
-    assert "My_Class ||--" in diagram_preserve and 'Another_Class_Name : "related_object"' in diagram_preserve
+    assert "My_Class ||--|o" in diagram_preserve and 'Another_Class_Name : "related_object"' in diagram_preserve
 
     # Test add_upstream_class method for branch coverage
     gen_test = ERDiagramGenerator(schema=schema, preserve_names=True)
@@ -311,7 +311,7 @@ def test_slot_usage_relationships():
     diagram = gen.serialize()
 
     # The slot_usage override should create a relationship to Organization
-    assert "Person ||--" in diagram
+    assert "Person ||--|o" in diagram
     assert 'Organization : "employer"' in diagram
 
 
@@ -345,7 +345,7 @@ def test_parent_slot_usage_relationships():
     diagram = gen.serialize()
 
     # Person should inherit the slot_usage from BaseEntity and have a relationship to Organization
-    assert "Person ||--" in diagram
+    assert "Person ||--|o" in diagram
     assert 'Organization : "related_org"' in diagram
 
 
@@ -372,3 +372,39 @@ def test_quote_names_mermaid_cannot_parse(preserve_names):
     assert f'"{first}" {{' in diagram
     assert f'"{first}" ||--|o "{second}" : "target"' in diagram
     assert f"\n{first} " not in diagram
+
+
+@pytest.mark.parametrize(
+    "inlined,multivalued,required,expected",
+    [
+        pytest.param(True, False, False, 'Person ||--|o Address : "address"', id="inlined-single-optional"),
+        pytest.param(True, False, True, 'Person ||--|| Address : "address"', id="inlined-single-required"),
+        pytest.param(True, True, False, 'Person ||--}o Address : "address"', id="inlined-multi-optional"),
+        pytest.param(True, True, True, 'Person ||--}| Address : "address"', id="inlined-multi-required"),
+        pytest.param(False, False, False, 'Person }o--|o Address : "address"', id="reference-single-optional"),
+        pytest.param(False, False, True, 'Person }o--|| Address : "address"', id="reference-single-required"),
+        pytest.param(False, True, False, 'Person }o--}o Address : "address"', id="reference-multi-optional"),
+        pytest.param(False, True, True, 'Person }o--}| Address : "address"', id="reference-multi-required"),
+    ],
+)
+def test_owner_side_cardinality(inlined, multivalued, required, expected):
+    """An inlined slot draws its owner as exactly one; a reference by identifier as zero or more."""
+    schema = SchemaDefinition(
+        id="https://example.com/test_schema",
+        name="test_owner_side",
+        classes={
+            "Person": ClassDefinition(name="Person", slots=["address"]),
+            # Without an identifier the range class can only be inlined.
+            "Address": ClassDefinition(name="Address", slots=["street"] if inlined else ["id", "street"]),
+        },
+        slots={
+            "id": SlotDefinition(name="id", range="string", identifier=True),
+            "street": SlotDefinition(name="street", range="string"),
+            "address": SlotDefinition(name="address", range="Address", required=required, multivalued=multivalued),
+        },
+    )
+
+    diagram = ERDiagramGenerator(schema=schema, format="mermaid").serialize()
+
+    relationships = [line for line in diagram.splitlines() if " : " in line]
+    assert relationships == [expected]
