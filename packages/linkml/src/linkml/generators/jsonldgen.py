@@ -174,6 +174,10 @@ class JSONLDGenerator(Generator):
     def visit_subset(self, ss: SubsetDefinition) -> None:
         self._visit(ss)
 
+    def _include_import_context(self, ref: str, context_list: list) -> bool:
+        """Decide whether to append a generated import context reference."""
+        return True
+
     def end_schema(
         self, context: str | list[str] | tuple[str, ...] = [], context_kwargs: dict | None = None, **_
     ) -> str:
@@ -223,7 +227,9 @@ class JSONLDGenerator(Generator):
             context_list = context
 
         for imp in list(self.loaded.values())[1:]:
-            context_list.append(imp[0] + ".context.jsonld")
+            ref = imp[0] + ".context.jsonld"
+            if self._include_import_context(ref, context_list):
+                context_list.append(ref)
 
         # Absolute local filesystem paths must be pre-expressed as file:// URIs.
         # ``Path.as_uri`` handles both POSIX (``/x`` -> ``file:///x``) and bare
