@@ -478,6 +478,33 @@ with permissible values <code class="docutils literal notranslate"><span class="
 </pre></div>
 </div>
 </section>
+<section id="hierarchical-permissible-values">
+<h2>Hierarchical Permissible Values<a class="headerlink" href="#hierarchical-permissible-values" title="Link to this heading">¶</a></h2>
+<p>Permissible values can form a hierarchy using the <a class="reference external" href="https://w3id.org/linkml/is_a">is_a</a> slot.
+This is how you specify a <em>parent</em> for a permissible value: a more specific value points at a more general one in the same enumeration.</p>
+<p>For example, the <a class="reference external" href="https://github.com/biolink/biolink-model/blob/56bb3a024d8c88c0ce75267cc7d0b8a1baf7f88e/biolink-model.yaml#L11885">Biolink Model</a> uses this pattern in <code class="docutils literal notranslate"><span class="pre">DirectionQualifierEnum</span></code>, where <code class="docutils literal notranslate"><span class="pre">upregulated</span></code> is a kind of <code class="docutils literal notranslate"><span class="pre">increased</span></code>, and <code class="docutils literal notranslate"><span class="pre">downregulated</span></code> is a kind of <code class="docutils literal notranslate"><span class="pre">decreased</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">enums</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">DirectionQualifierEnum</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">permissible_values</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">increased</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">upregulated</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">is_a</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">increased</span>
+<span class="w">      </span><span class="nt">decreased</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">downregulated</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">is_a</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">decreased</span>
+</pre></div>
+</div>
+<p>You can retrieve this hierarchy programmatically with <a class="reference internal" href="../developers/schemaview.html"><span class="doc std std-doc">SchemaView</span></a>.
+<code class="docutils literal notranslate"><span class="pre">SchemaView.permissible_value_ancestors</span></code> returns the transitive parent closure of a permissible value. By default the result is reflexive, so the starting value is included:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">linkml_runtime</span><span class="w"> </span><span class="kn">import</span> <span class="n">SchemaView</span>
+
+<span class="n">sv</span> <span class="o">=</span> <span class="n">SchemaView</span><span class="p">(</span><span class="s2">&quot;schema.yaml&quot;</span><span class="p">)</span>
+<span class="n">sv</span><span class="o">.</span><span class="n">permissible_value_ancestors</span><span class="p">(</span><span class="s2">&quot;upregulated&quot;</span><span class="p">,</span> <span class="s2">&quot;DirectionQualifierEnum&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>This returns <code class="docutils literal notranslate"><span class="pre">[&quot;upregulated&quot;,</span> <span class="pre">&quot;increased&quot;]</span></code>.</p>
+<p>Related methods include <code class="docutils literal notranslate"><span class="pre">permissible_value_parents</span></code> for the direct parent, <code class="docutils literal notranslate"><span class="pre">permissible_value_children</span></code> for direct children, and <code class="docutils literal notranslate"><span class="pre">permissible_value_descendants</span></code> for the transitive child closure.</p>
+</section>
 <section id="working-with-enums-in-python">
 <h2>Working with Enums in Python<a class="headerlink" href="#working-with-enums-in-python" title="Link to this heading">¶</a></h2>
 <p>Enumerations are mapped directly to Python enums. See</p>
@@ -638,6 +665,7 @@ vskit<span class="w"> </span>expand<span class="w"> </span>-s<span class="w"> </
 <li><a class="reference internal" href="#">Semantic Enumerations</a><ul>
 <li><a class="reference internal" href="#basic-enums">Basic Enums</a></li>
 <li><a class="reference internal" href="#mapping-permissible-values-to-ontologies">Mapping Permissible Values to Ontologies</a></li>
+<li><a class="reference internal" href="#hierarchical-permissible-values">Hierarchical Permissible Values</a></li>
 <li><a class="reference internal" href="#working-with-enums-in-python">Working with Enums in Python</a></li>
 <li><a class="reference internal" href="#dynamic-enums">Dynamic Enums</a></li>
 <li><a class="reference internal" href="#tooling-to-support-dynamic-enums">Tooling to support dynamic enums</a></li>
