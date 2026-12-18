@@ -84,6 +84,20 @@ Example Output:
         shacl:targetClass <https://w3id.org/linkml/tests/kitchen_sink/Person> .
 
 
+Value Bounds
+^^^^^^^^^^^^
+
+``minimum_value`` and ``maximum_value`` on a slot, on a type or on an ``any_of`` branch become
+``sh:minInclusive`` and ``sh:maxInclusive`` literals typed to compare with the range's values.
+Because SHACL allows at most one ``sh:minInclusive`` and one ``sh:maxInclusive`` per shape
+(`SHACL §4.3.2 <https://www.w3.org/TR/shacl/#MinInclusiveConstraintComponent>`__,
+`§4.3.4 <https://www.w3.org/TR/shacl/#MaxInclusiveConstraintComponent>`__), when a slot and its
+type both set a bound, the generator emits the tighter one (the larger minimum or smaller
+maximum). A bound that SPARQL cannot compare with the range's datatype, or a pair of
+``xsd:dateTime`` or ``xsd:time`` bounds that mixes zoned and zone-less values, is skipped with a
+warning rather than emitting a constraint that rejects every value or picks the wrong bound.
+
+
 Command Line
 ^^^^^^^^^^^^
 
