@@ -1268,6 +1268,7 @@ def test_permissible_value_mixin_attaches_to_permissible_value(mixins_as_express
     else:
         assert (red, RDFS.subClassOf, warm) in g
 
+
 def _ontology_iris(g: Graph) -> set[URIRef]:
     """Return the IRIs declared as owl:Ontology in the graph."""
     return set(g.subjects(RDF.type, OWL.Ontology))
