@@ -262,6 +262,24 @@ def test_python_type_base_must_be_a_name(value):
         PythonGenerator(schema).serialize()
 
 
+@pytest.mark.parametrize("value", ["str(1)", "list[str(1)]", "str or int", "str # text", "str\n"])
+def test_python_type_repr_must_be_a_type_name(value):
+    types = {"MyType": {"uri": "xsd:string", "base": "str", "repr": value}}
+    schema = _small_schema(types=types, classes=_thing(range="MyType"))
+
+    with pytest.raises(ValueError, match="not a valid Python type"):
+        PythonGenerator(schema).serialize()
+
+
+@pytest.mark.parametrize("value", ["os.path import sep; str(1); from os.path", "a b", "a.b(1)", "a\nb"])
+def test_python_imported_from_must_be_a_module_name(value):
+    types = {"MyType": {"uri": "xsd:string", "base": "str", "imported_from": value}}
+    schema = _small_schema(types=types, classes=_thing(range="MyType"))
+
+    with pytest.raises(ValueError, match="not a valid Python name"):
+        PythonGenerator(schema).serialize()
+
+
 @pytest.mark.parametrize("generator", [PydanticGenerator, PythonGenerator])
 @pytest.mark.parametrize("name", ["Kind(str)", "Kind=1", "Kind;", "2Kind", "none"])
 def test_enum_name_must_be_a_python_name(generator, name):
