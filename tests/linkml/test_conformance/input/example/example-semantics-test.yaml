@@ -1,0 +1,81 @@
+title: Example LinkML semantics tests
+catalog: catalog/catalog-manifest.yaml
+tests:
+  basic_loads:
+    category: Core Structure
+    description: A small correct schema loads
+    schema: basic
+    action: {type: LoadAction}
+    assertion: {type: SucceedsAssertion}
+
+  basic_slots_become_attributes:
+    category: Core Structure
+    tags: [derivation]
+    description: Deriving a schema gives each class its slots as attributes, with their ranges
+    schema: basic
+    action: {type: DeriveAction}
+    assertion:
+      type: JsonPointerAssertion
+      path: classes/SomeClass/attributes/some_other_slot/range
+      value: integer
+
+  linkml_prefix_predefined:
+    category: Core Structure
+    tags: [prefixes]
+    description: The linkml prefix is predefined, so a schema can import linkml:types without declaring it
+    schema: prefixes/linkmlPredefined
+    action: {type: LoadAction}
+    assertion: {type: SucceedsAssertion}
+
+  undefined_range_rejected:
+    category: Core Structure
+    description: A slot whose range is not defined makes the schema incorrect
+    schema: undefinedRange
+    action: {type: LoadAction}
+    assertion: {type: FailsAssertion}
+
+  zero_rank_preserved:
+    category: Ordering
+    tags: [rank, derivation]
+    see_also: [https://github.com/linkml/linkml/issues/3845]
+    description: Deriving keeps a rank of 0
+    schema: rank/zeroRank
+    action: {type: DeriveAction}
+    assertion:
+      type: JsonPointerAssertion
+      path: classes/SomeClass/attributes/zero_rank_slot/rank
+      value: 0
+
+  class_to_class_rank_inherited:
+    category: Ordering
+    tags: [rank, derivation]
+    description: A class inherits the ranks of its parent's slots
+    schema: rank/classToClass
+    action: {type: DeriveAction}
+    assertion:
+      type: JsonPointerAssertion
+      path: classes/SomeClass/attributes/second_slot/rank
+      value: 2
+
+  slot_to_class_rank_set:
+    category: Ordering
+    tags: [rank, derivation]
+    description: A rank in slot_usage applies to the class's attribute
+    schema: rank/slotToClass
+    action: {type: DeriveAction}
+    assertion:
+      type: JsonPointerAssertion
+      path: classes/SomeClass/attributes/second_slot/rank
+      value: 2
+
+  slot_to_slot_rank_inherited:
+    category: Ordering
+    tags: [rank, derivation]
+    see_also: [https://github.com/linkml/linkml/issues/3808]
+    description: A slot inherits the rank of its is_a parent. This is the metamodel change under discussion.
+    schema: rank/slotToSlot
+    action: {type: DeriveAction}
+    assertion:
+      type: JsonPointerAssertion
+      path: classes/SomeClass/attributes/second_slot/rank
+      value: 2

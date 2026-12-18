@@ -1,0 +1,79 @@
+schemas:
+  basic:
+    path: positive/basic/schema.yaml
+    kind: positive
+  enumRange:
+    path: positive/enumRange/schema.yaml
+    kind: positive
+    title: Enum range
+  prefixes/linkmlPredefined:
+    path: positive/prefixes/linkmlPredefined/schema.yaml
+    kind: positive
+  rank/classToClass:
+    path: positive/rank/classToClass/schema.yaml
+    kind: positive
+  rank/slotToClass:
+    path: positive/rank/slotToClass/schema.yaml
+    kind: positive
+  rank/slotToSlot:
+    path: positive/rank/slotToSlot/schema.yaml
+    kind: positive
+  rank/zeroRank:
+    path: positive/rank/zeroRank/schema.yaml
+    kind: positive
+  typeRange/float:
+    path: positive/typeRange/float/schema.yaml
+    kind: positive
+    title: Float range
+  undefinedRange:
+    path: negative/undefinedRange/schema.yaml
+    kind: negative
+instances:
+  basic/positive/full:
+    schema: basic
+    kind: positive
+    files:
+    - path: positive/basic/positive/full/data.json
+      format: json
+    - path: positive/basic/positive/full/data.ttl
+      format: turtle
+  basic/negative/missing:
+    schema: basic
+    kind: negative
+    files:
+    - path: positive/basic/negative/missing/data.json
+      format: json
+    - path: positive/basic/negative/missing/data.ttl
+      format: turtle
+  enumRange/positive/known:
+    schema: enumRange
+    kind: positive
+    files:
+    - path: positive/enumRange/positive/known/data.json
+      format: json
+    - path: positive/enumRange/positive/known/data.ttl
+      format: turtle
+  enumRange/negative/unknown:
+    schema: enumRange
+    kind: negative
+    files:
+    - path: positive/enumRange/negative/unknown/data.json
+      format: json
+    - path: positive/enumRange/negative/unknown/data.ttl
+      format: turtle
+  typeRange/float/positive/decimal:
+    schema: typeRange/float
+    kind: positive
+    files:
+    - path: positive/typeRange/float/positive/decimal/data.json
+      format: json
+    - path: positive/typeRange/float/positive/decimal/data.ttl
+      format: turtle
+  typeRange/float/negative/numericString:
+    schema: typeRange/float
+    kind: negative
+    files:
+    - path: positive/typeRange/float/negative/numericString/data.json
+      format: json
+    - path: positive/typeRange/float/negative/numericString/data.ttl
+      format: turtle

@@ -1,0 +1,4 @@
+@prefix : <https://example.org/enumRange/> .
+
+[] a :SomeClass ;
+    :color "red" .

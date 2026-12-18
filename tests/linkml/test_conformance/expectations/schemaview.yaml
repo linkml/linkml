@@ -1,0 +1,10 @@
+framework: schemaview
+entries:
+  - suite: ../input/example/example-semantics-test.yaml
+    test: undefined_range_rejected
+    reason: SchemaView loads and derives schemas with undefined ranges. linkml-lint reports it as an error.
+
+  - suite: ../input/example/example-semantics-test.yaml
+    test: slot_to_slot_rank_inherited
+    reason: SchemaView does not inherit rank from an is_a parent slot
+    see_also: [https://github.com/linkml/linkml/issues/3808]

@@ -1,0 +1,122 @@
+id: https://w3id.org/linkml/tests/semantics
+name: test-semantics
+title: LinkML semantics tests
+description: |-
+  Tests that check how an implementation understands a LinkML schema: whether the schema is valid, and what it looks
+  like once derived. Each test picks a schema from the catalog, runs an action on it, and checks an assertion about
+  the result.
+license: https://creativecommons.org/publicdomain/zero/1.0/
+version: 0.1.0
+
+prefixes:
+  linkml: https://w3id.org/linkml/
+  semantics: https://w3id.org/linkml/tests/semantics/
+default_prefix: semantics
+default_range: string
+
+imports:
+  - linkml:types
+  - test-catalog-schema
+
+classes:
+  Manifest:
+    tree_root: true
+    description: A manifest of semantics tests
+    slots:
+      - title
+      - description
+    attributes:
+      catalog:
+        description: Path to the catalog manifest the tests take their schemas from
+        required: true
+      tests:
+        description: The test definitions
+        range: Test
+        multivalued: true
+        inlined: true
+
+  Test:
+    description: Run an action on a schema, then check an assertion about the result
+    slots:
+      - name
+      - title
+      - description
+      - category
+      - tags
+      - see_also
+    attributes:
+      schema:
+        description: The catalog schema to test
+        range: Schema
+        required: true
+      action:
+        description: What to do with the schema
+        range: Action
+        required: true
+        inlined: true
+      assertion:
+        description: What must be true about the action's result
+        range: Assertion
+        required: true
+        inlined: true
+
+  Action:
+    description: Something an implementation does with a schema that produces a result
+    abstract: true
+    slots:
+      - type
+
+  LoadAction:
+    is_a: Action
+    description: Load the schema. The result is the loaded schema as YAML.
+
+  DeriveAction:
+    is_a: Action
+    description: |-
+      Derive the schema the way the specification describes: resolve imports, inheritance and slot usage, and give
+      every class its induced attributes. The result is the derived schema as YAML. Implementations do this with their
+      LinkML-to-LinkML generator.
+
+  Assertion:
+    description: A check on the result of an action
+    abstract: true
+    slots:
+      - type
+
+  SucceedsAssertion:
+    is_a: Assertion
+    description: The action finishes without errors
+
+  FailsAssertion:
+    is_a: Assertion
+    description: The action reports an error. Used to check that negative schemas are rejected.
+
+  JsonPointerAssertion:
+    is_a: Assertion
+    description: The value found at a JSON pointer into the result equals the expected value
+    attributes:
+      path:
+        description: JSON pointer, written without the leading `/`
+        required: true
+      value:
+        description: The expected value
+        range: Any
+        required: true
+
+  StringAssertion:
+    is_a: Assertion
+    description: The result contains every one of the given strings
+    attributes:
+      includes:
+        description: Strings that must appear in the result
+        multivalued: true
+        required: true
+
+  Any:
+    description: Any value
+    class_uri: linkml:Any
+
+slots:
+  type:
+    designates_type: true
+    range: string

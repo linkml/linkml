@@ -1,0 +1,17 @@
+id: https://example.org/typeRange/float/
+name: float
+title: Float range
+description: A slot with range float accepts decimal numbers only
+
+prefixes:
+  linkml: https://w3id.org/linkml/
+
+imports:
+  - linkml:types
+
+classes:
+  SomeClass:
+    tree_root: true
+    attributes:
+      value:
+        range: float
