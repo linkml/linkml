@@ -58,6 +58,37 @@ An example of translating the personinfo schema is shown below.
         )
     }
 
+Abstract Classes
+^^^^^^^^^^^^^^^^
+
+By default (``--enforce-abstract``), ``gen-shex`` emits ShEx 2.1 shape
+expressions forbidding direct instantiation of classes marked ``abstract: true``
+(moving the class's structural triple expression to ``<Class>_struct`` so
+descendants' ``&<Class>_tes`` references remain valid):
+
+* **2+ direct subtypes** (``is_a``, ``mixins``, or ``apply_to``):
+  ``<Class> ( @<Child1> OR @<Child2> ... )``
+* **1 direct subtype:** ``<Class> ( @<Child> AND { } )`` (``ShapeOr`` requires
+  at least two operands in ShEx 2.1 ``ShExJ`` and ``ShapeDecl`` is ShEx 2.2-only;
+  ``AND { }`` is semantically identical to ``@<Child>`` and stays positive so
+  recursive schemas remain stratified per W3C ShEx 2.1 §5.2)
+* **0 subtypes:** ``<Class> NOT ( { } )`` (unsatisfiable ShEx 2.1 shape with no
+  outgoing shape references; logs an info message)
+
+Pass ``--no-enforce-abstract`` for extensible base schemas whose abstract
+classes are meant to be subclassed externally. Abstract classes mapped to
+unconstrained top classes (``linkml:Any``, ``owl:Thing``, or ``rdfs:Resource``)
+are left unconstrained (including under ``--metauris``).
+
+Note that ``gen-shex`` emits ``rdf:type [ <Class> ] ?`` (optional, ``min=0``)
+on classes that lack an ``identifier: true`` slot, and ``rdf:type . *`` on
+slot-less root classes. Consequently, when a concrete subtype has neither an
+``identifier`` slot nor any required slot, a node carrying only
+``rdf:type <Abstract>`` still satisfies that concrete subtype shape under
+ShEx 2.1 semantics; direct abstract instances are rejected whenever concrete
+subtypes require ``rdf:type`` (via an ``identifier`` slot) or a required slot,
+and 0-subtype abstract classes are always rejected via ``NOT ( { } )``.
+
 Docs
 ----
 

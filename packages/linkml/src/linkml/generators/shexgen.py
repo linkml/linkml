@@ -1,15 +1,16 @@
 """Generate ShEx definition of a model"""
 
+import logging
 import os
 import urllib.parse as urlparse
 from dataclasses import dataclass, field
 
 import click
 from jsonasobj import as_json as as_json_1
-from rdflib import OWL, RDF, Graph, Namespace, URIRef
+from rdflib import OWL, RDF, RDFS, Graph, Namespace, URIRef
 from ShExJSG import ShExC
 from ShExJSG.SchemaWithContext import Schema
-from ShExJSG.ShExJ import IRIREF, EachOf, NodeConstraint, Shape, ShapeOr, TripleConstraint
+from ShExJSG.ShExJ import IRIREF, EachOf, NodeConstraint, Shape, ShapeAnd, ShapeNot, ShapeOr, TripleConstraint
 
 from linkml import METAMODEL_NAMESPACE, METAMODEL_NAMESPACE_NAME
 from linkml._version import __version__
@@ -27,6 +28,8 @@ from linkml_runtime.utils.formatutils import camelcase, sfx
 from linkml_runtime.utils.metamodelcore import URIorCURIE
 from linkml_runtime.utils.rdf_canonicalize import canonicalize_rdf_graph
 from linkml_runtime.utils.rdf_terms import TermKind, type_term
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -51,6 +54,31 @@ class ShExGenerator(Generator):
     list_shapes: list[IRIREF] = field(default_factory=lambda: [])  # Shapes that have been defined as lists
     expand_subproperty_of: bool = True
     """If True, expand subproperty_of to NodeConstraint value lists with slot descendants"""
+    enforce_abstract: bool = True
+    """Emit ShEx 2.1 constraints forbidding direct instantiation of ``abstract: true`` classes.
+
+    When ``True`` (default), each abstract class shape excludes its own structural
+    shape (emitting it under ``<Class>_struct`` so children's ``&<Class>_tes``
+    references stay valid) and requires conformance to a subtype instead:
+
+    * 2+ direct subtypes (``is_a`` / ``mixins`` / ``apply_to``) → ``ShapeOr``
+      (``@<C1> OR @<C2> ...``)
+    * 1 direct subtype → ``ShapeAnd([@<C1>, Shape()])`` (``@<C1> AND { }`` —
+      semantically identical to ``@<C1>``, valid ShEx 2.1 ``ShExJ``/``ShExC``/``ShExR``,
+      and positive/stratification-safe in cyclic schemas per W3C ShEx 2.1 §5.2)
+    * 0 subtypes → ``ShapeNot(Shape())`` (``NOT ( { } )`` — unsatisfiable shape)
+
+    Set to ``False`` (``--no-enforce-abstract``) for extensible base schemas whose
+    abstract classes are intended to be subclassed externally.
+    """
+
+    _UNCONSTRAINED_CLASS_URIS = frozenset(
+        {
+            "https://w3id.org/linkml/Any",
+            str(OWL.Thing),
+            str(RDFS.Resource),
+        }
+    )
 
     def __post_init__(self):
         super().__post_init__()
@@ -120,21 +148,71 @@ class ShExGenerator(Generator):
         )
         self.shape.closed = not (cls.abstract or cls.mixin)
 
-        # If this class has subtypes, define the class as the union of its subtypes and itself (if not abstract)
+        # Collect direct subtypes. For abstract classes, also include mixins and
+        # apply_to targets regardless of enforce_abstract so classes marked both
+        # abstract: true and mixin: true (e.g. linkml:Expression) keep all concrete
+        # subtypes under both --enforce-abstract and --no-enforce-abstract.
+        is_enforced_abstract = bool(cls.abstract) and self.enforce_abstract and not self._is_unconstrained_class(cls)
+        subtype_names: set[str] = set()
         if cls.name in self.synopsis.isarefs:
-            childrenExprs = []
-            for child_classname in sorted(list(self.synopsis.isarefs[cls.name].classrefs)):
-                childrenExprs.append(self._class_or_type_uri(child_classname))
-            if not (cls.mixin or cls.abstract) or len(childrenExprs) == 1:
-                childrenExprs.insert(0, self.shape)
-                self.shapes.append(ShapeOr(id=self._class_or_type_uri(cls), shapeExprs=childrenExprs))
+            subtype_names.update(self.synopsis.isarefs[cls.name].classrefs)
+        if cls.abstract:
+            if cls.name in self.synopsis.mixinrefs:
+                subtype_names.update(self.synopsis.mixinrefs[cls.name].classrefs)
+            if cls.apply_to:
+                subtype_names.update(cls.apply_to)
+        subtype_names.discard(cls.name)
+        children_exprs = [self._class_or_type_uri(name) for name in sorted(subtype_names)]
+
+        cls_uri = self._class_or_type_uri(cls)
+        if is_enforced_abstract:
+            if len(children_exprs) >= 2:
+                self.shapes.append(ShapeOr(id=cls_uri, shapeExprs=children_exprs))
+            elif len(children_exprs) == 1:
+                # ShExJ 2.1 ShapeOr requires >= 2 shapeExprs and has no ShapeDecl;
+                # ShapeAnd([ref, Shape()]) is equivalent to ref, valid ShEx 2.1, and
+                # positive (stratification-safe in cyclic schemas, ShEx 2.1 §5.2).
+                self.shapes.append(ShapeAnd(id=cls_uri, shapeExprs=[children_exprs[0], Shape()]))
             else:
-                self.shapes.append(ShapeOr(id=self._class_or_type_uri(cls), shapeExprs=childrenExprs))
+                logger.info(
+                    "Abstract class '%s' has no subtypes; emitting NOT ( { } ) to "
+                    "forbid direct instantiation. Use --no-enforce-abstract for extensible base schemas.",
+                    cls.name,
+                )
+                self.shapes.append(ShapeNot(id=cls_uri, shapeExpr=Shape()))
+            self.shape.id = self._class_or_type_uri(cls, "_struct")
+            self.shapes.append(self.shape)
+        elif children_exprs:
+            if cls.mixin and not cls.abstract and len(children_exprs) >= 2:
+                self.shapes.append(ShapeOr(id=cls_uri, shapeExprs=children_exprs))
                 self.shape.id = self._class_or_type_uri(cls, "_struct")
                 self.shapes.append(self.shape)
+            else:
+                children_exprs.insert(0, self.shape)
+                self.shapes.append(ShapeOr(id=cls_uri, shapeExprs=children_exprs))
         else:
-            self.shape.id = self._class_or_type_uri(cls)
+            self.shape.id = cls_uri
             self.shapes.append(self.shape)
+
+    def _is_unconstrained_class(self, cls: ClassDefinition) -> bool:
+        """Return ``True`` if *cls* maps to ``linkml:Any``, ``owl:Thing``, or ``rdfs:Resource``.
+
+        >>> from linkml_runtime.utils.schema_builder import SchemaBuilder
+        >>> sb = SchemaBuilder()
+        >>> _ = sb.add_class("AnyCls", abstract=True, class_uri="linkml:Any")
+        >>> _ = sb.add_class("Normal", abstract=True)
+        >>> _ = sb.add_defaults()
+        >>> gen = ShExGenerator(sb.schema)
+        >>> gen._is_unconstrained_class(gen.schema.classes["AnyCls"])
+        True
+        >>> gen._is_unconstrained_class(gen.schema.classes["Normal"])
+        False
+        """
+        candidates = (cls.class_uri, (self._declared_class_uris or {}).get(cls.name))
+        return any(
+            uri is not None and str(self.namespaces.uri_for(uri)) in self._UNCONSTRAINED_CLASS_URIS
+            for uri in candidates
+        )
 
     def visit_class_slot(
         self,
@@ -261,6 +339,16 @@ class ShExGenerator(Generator):
     show_default=True,
     help="If --expand-subproperty-of (default), slots with subproperty_of will generate NodeConstraint "
     "values containing all slot descendants. Use --no-expand-subproperty-of to disable this behavior.",
+)
+@click.option(
+    "--enforce-abstract/--no-enforce-abstract",
+    default=True,
+    show_default=True,
+    help=(
+        "Emit ShEx 2.1 constraints forbidding direct instantiation of abstract classes "
+        "(ShapeOr / ShapeAnd over direct subtypes, or NOT ( { } ) when none exist). "
+        "Use --no-enforce-abstract for extensible schemas subclassed externally."
+    ),
 )
 @click.option(
     "--diff-stable/--no-diff-stable",

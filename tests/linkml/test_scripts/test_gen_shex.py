@@ -16,6 +16,44 @@ def test_help():
     runner = CliRunner()
     result = runner.invoke(cli, "--help")
     assert "Generate a ShEx Schema for a  LinkML model" in result.output
+    assert "--enforce-abstract" in result.output
+    assert "--no-enforce-abstract" in result.output
+
+
+def test_cli_enforce_abstract_flag(tmp_path):
+    """CLI emits ShEx abstract constraints by default and suppresses them with --no-enforce-abstract."""
+    schema_path = tmp_path / "abs_shex_cli.yaml"
+    schema_path.write_text(
+        """
+id: http://example.org/abscli
+name: abscli
+prefixes:
+  ex: http://example.org/abscli/
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_prefix: ex
+classes:
+  Abs1:
+    abstract: true
+  B1:
+    is_a: Abs1
+  Abs0:
+    abstract: true
+""",
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+
+    default_res = runner.invoke(cli, [str(schema_path)])
+    assert default_res.exit_code == 0, default_res.output
+    assert "@<B1> AND { }" in default_res.output
+    assert "<Abs0> NOT ( { } )" in default_res.output
+
+    disabled_res = runner.invoke(cli, ["--no-enforce-abstract", str(schema_path)])
+    assert disabled_res.exit_code == 0, disabled_res.output
+    assert "AND { }" not in disabled_res.output
+    assert "NOT ( { } )" not in disabled_res.output
 
 
 @pytest.mark.parametrize(

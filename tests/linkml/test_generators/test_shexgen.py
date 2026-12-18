@@ -332,3 +332,311 @@ classes:
         "https://example.org/directly_causes",
     }
     assert set(values_found) == expected_uris
+
+
+# ---------------------------------------------------------------------------
+# Abstract class enforcement (ShapeOr / ShapeAnd([child, Shape()]) / ShapeNot(Shape()))
+# ---------------------------------------------------------------------------
+
+_ABSTRACT_SHEX_SCHEMA = """
+id: http://example.org/shexabs
+name: shexabs
+prefixes:
+  ex: http://example.org/shexabs/
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_prefix: ex
+classes:
+  Abs2:
+    abstract: true
+    attributes:
+      id:
+        identifier: true
+  A1:
+    is_a: Abs2
+  A2:
+    is_a: Abs2
+  Abs1:
+    abstract: true
+    attributes:
+      id:
+        identifier: true
+  B1:
+    is_a: Abs1
+  GrandAbs:
+    abstract: true
+    attributes:
+      id:
+        identifier: true
+  MidAbs:
+    is_a: GrandAbs
+    abstract: true
+  Leaf:
+    is_a: MidAbs
+  Abs0:
+    abstract: true
+    attributes:
+      id:
+        identifier: true
+  DeadParent:
+    abstract: true
+  DeadChild:
+    is_a: DeadParent
+    abstract: true
+  ConcreteParent:
+    attributes:
+      id:
+        identifier: true
+  ConcreteChild:
+    is_a: ConcreteParent
+  PureMixin1:
+    mixin: true
+  PureMixinChild:
+    is_a: PureMixin1
+    mixin: true
+  PureMixin0:
+    mixin: true
+"""
+
+
+def _shapes_by_id(shex_json: str) -> dict[str, dict]:
+    return {s["id"]: s for s in json.loads(shex_json)["shapes"] if isinstance(s, dict) and "id" in s}
+
+
+def test_abstract_class_shex_structure_across_formats(caplog):
+    """Abstract classes emit ShapeOr (2+), ShapeAnd([ref, {}]) (1), and ShapeNot({}) (0) across ShExJ/ShExC/ShExR."""
+    import logging
+
+    from pyshexc.parser_impl.generate_shexj import parse as parse_shexc
+
+    ex = "http://example.org/shexabs/"
+    with caplog.at_level(logging.INFO, logger="linkml.generators.shexgen"):
+        shex_json = ShExGenerator(_ABSTRACT_SHEX_SCHEMA, format="json").serialize()
+
+    shapes = _shapes_by_id(shex_json)
+
+    # 2+ subtypes: ShapeOr over subtype refs + _struct
+    assert shapes[f"{ex}Abs2"] == {
+        "type": "ShapeOr",
+        "id": f"{ex}Abs2",
+        "shapeExprs": [f"{ex}A1", f"{ex}A2"],
+    }
+    assert f"{ex}Abs2_struct" in shapes
+
+    # 1 subtype: ShapeAnd([child_ref, {}]) + _struct (no inline self.shape disjunct!)
+    assert shapes[f"{ex}Abs1"] == {
+        "type": "ShapeAnd",
+        "id": f"{ex}Abs1",
+        "shapeExprs": [f"{ex}B1", {"type": "Shape"}],
+    }
+    assert f"{ex}Abs1_struct" in shapes
+
+    # 0 subtypes: ShapeNot({}) + _struct, with info log pointing to --no-enforce-abstract
+    assert shapes[f"{ex}Abs0"] == {
+        "type": "ShapeNot",
+        "id": f"{ex}Abs0",
+        "shapeExpr": {"type": "Shape"},
+    }
+    assert f"{ex}Abs0_struct" in shapes
+    assert any("Abs0" in m and "--no-enforce-abstract" in m for m in caplog.messages)
+
+    # Concrete parent still includes its own Shape inside ShapeOr.
+    assert shapes[f"{ex}ConcreteParent"]["type"] == "ShapeOr"
+    assert isinstance(shapes[f"{ex}ConcreteParent"]["shapeExprs"][0], dict)
+    assert shapes[f"{ex}ConcreteParent"]["shapeExprs"][1] == f"{ex}ConcreteChild"
+
+    # Pure mixins remain unchanged.
+    assert shapes[f"{ex}PureMixin1"]["type"] == "ShapeOr"
+    assert isinstance(shapes[f"{ex}PureMixin1"]["shapeExprs"][0], dict)
+    assert shapes[f"{ex}PureMixin0"]["type"] == "Shape"
+
+    # ShExC round-trips through pyshexc cleanly.
+    shex_c = ShExGenerator(_ABSTRACT_SHEX_SCHEMA, format="shex").serialize()
+    assert "@<B1> AND { }" in shex_c
+    assert "<Abs0> NOT ( { } )" in shex_c
+    assert parse_shexc(shex_c) is not None
+
+
+@pytest.mark.network
+def test_abstract_class_shex_rdf_roundtrip():
+    """Abstract ShEx shapes (ShapeOr, ShapeAnd, ShapeNot) serialize cleanly to ShExR RDF Turtle."""
+    from rdflib import Graph
+
+    shex_rdf = ShExGenerator(_ABSTRACT_SHEX_SCHEMA, format="rdf").serialize()
+    g = Graph().parse(data=shex_rdf, format="turtle")
+    assert len(g) > 0
+
+
+@pytest.mark.parametrize(
+    "start_cls,inst_cls,expected",
+    [
+        # 2+ subtypes
+        ("Abs2", "Abs2", False),
+        ("Abs2", "A1", True),
+        ("Abs2", "A2", True),
+        # 1 subtype (regression for ASCS-eV/linkml#81)
+        ("Abs1", "Abs1", False),
+        ("Abs1", "B1", True),
+        # Multi-level 1-child abstract chain
+        ("GrandAbs", "GrandAbs", False),
+        ("GrandAbs", "MidAbs", False),
+        ("GrandAbs", "Leaf", True),
+        ("MidAbs", "MidAbs", False),
+        ("MidAbs", "Leaf", True),
+        # 0 subtypes & abstract-only subtree
+        ("Abs0", "Abs0", False),
+        ("DeadParent", "DeadParent", False),
+        ("DeadParent", "DeadChild", False),
+        ("DeadChild", "DeadChild", False),
+        # Concrete parent remains directly instantiable
+        ("ConcreteParent", "ConcreteParent", True),
+        ("ConcreteParent", "ConcreteChild", True),
+    ],
+)
+def test_abstract_class_pyshex_end_to_end(start_cls, inst_cls, expected):
+    """End-to-end pyshex evaluation rejects direct abstract instances and accepts concrete subtypes."""
+    from rdflib import RDF, Graph, URIRef
+
+    ex = "http://example.org/shexabs/"
+    shex_c = ShExGenerator(_ABSTRACT_SHEX_SCHEMA, format="shex").serialize()
+    dg = Graph()
+    dg.add((URIRef(f"{ex}x"), RDF.type, URIRef(f"{ex}{inst_cls}")))
+    ok, reason = evaluate(dg, shex_c, focus=URIRef(f"{ex}x"), start=f"{ex}{start_cls}")
+    assert ok is expected, f"start={start_cls} inst={inst_cls} expected={expected}, reason={reason}"
+
+
+def test_abstract_mixin_includes_mixin_and_apply_to_subtypes():
+    """An abstract+mixin class includes is_a, mixins, and apply_to subtypes under both enforce_abstract modes."""
+    from rdflib import RDF, Graph, URIRef
+
+    schema_yaml = """
+id: http://example.org/absmix
+name: absmix
+prefixes:
+  ex: http://example.org/absmix/
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_prefix: ex
+classes:
+  Expression:
+    abstract: true
+    mixin: true
+    attributes:
+      id:
+        identifier: true
+    apply_to:
+      - AppliedExpr
+  EnumExpr:
+    is_a: Expression
+  PathExpr:
+    mixins:
+      - Expression
+  AppliedExpr: {}
+"""
+    ex = "http://example.org/absmix/"
+    shapes_on = _shapes_by_id(ShExGenerator(schema_yaml, format="json", enforce_abstract=True).serialize())
+    assert shapes_on[f"{ex}Expression"] == {
+        "type": "ShapeOr",
+        "id": f"{ex}Expression",
+        "shapeExprs": [f"{ex}AppliedExpr", f"{ex}EnumExpr", f"{ex}PathExpr"],
+    }
+
+    # enforce_abstract=False must keep all is_a, mixins, and apply_to subtypes alongside self.shape.
+    shapes_off = _shapes_by_id(ShExGenerator(schema_yaml, format="json", enforce_abstract=False).serialize())
+    expr_off = shapes_off[f"{ex}Expression"]
+    assert expr_off["type"] == "ShapeOr"
+    assert isinstance(expr_off["shapeExprs"][0], dict)
+    assert expr_off["shapeExprs"][1:] == [f"{ex}AppliedExpr", f"{ex}EnumExpr", f"{ex}PathExpr"]
+
+    shex_off = ShExGenerator(schema_yaml, format="shex", enforce_abstract=False).serialize()
+    for inst in ("Expression", "EnumExpr", "PathExpr", "AppliedExpr"):
+        dg = Graph()
+        dg.add((URIRef(f"{ex}x"), RDF.type, URIRef(f"{ex}{inst}")))
+        ok, reason = evaluate(dg, shex_off, focus=URIRef(f"{ex}x"), start=f"{ex}Expression")
+        assert ok, f"enforce_abstract=False should accept {inst}: {reason}"
+
+
+def test_no_enforce_abstract_allows_direct_instantiation(caplog):
+    """enforce_abstract=False preserves direct instantiation for 0-, 1-, and 2+-child abstract classes."""
+    import logging
+
+    from rdflib import RDF, Graph, URIRef
+
+    schema_yaml = """
+id: http://example.org/noenf
+name: noenf
+prefixes:
+  ex: http://example.org/noenf/
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_prefix: ex
+classes:
+  Abs0:
+    abstract: true
+    attributes:
+      id:
+        identifier: true
+  Abs1:
+    abstract: true
+    attributes:
+      id:
+        identifier: true
+  B1:
+    is_a: Abs1
+  AbsMix2:
+    abstract: true
+    mixin: true
+    attributes:
+      id:
+        identifier: true
+  M1:
+    is_a: AbsMix2
+  M2:
+    is_a: AbsMix2
+"""
+    ex = "http://example.org/noenf/"
+    with caplog.at_level(logging.INFO, logger="linkml.generators.shexgen"):
+        shex_json = ShExGenerator(schema_yaml, format="json", enforce_abstract=False).serialize()
+    assert not any("has no subtypes" in m for m in caplog.messages)
+
+    shapes = _shapes_by_id(shex_json)
+    assert shapes[f"{ex}Abs0"]["type"] == "Shape"
+    assert shapes[f"{ex}Abs1"]["type"] == "ShapeOr"
+    assert isinstance(shapes[f"{ex}Abs1"]["shapeExprs"][0], dict)
+    assert shapes[f"{ex}AbsMix2"]["type"] == "ShapeOr"
+    assert isinstance(shapes[f"{ex}AbsMix2"]["shapeExprs"][0], dict)
+
+    shex_c = ShExGenerator(schema_yaml, format="shex", enforce_abstract=False).serialize()
+    for cls_name in ("Abs0", "Abs1", "AbsMix2"):
+        dg = Graph()
+        dg.add((URIRef(f"{ex}x"), RDF.type, URIRef(f"{ex}{cls_name}")))
+        ok, reason = evaluate(dg, shex_c, focus=URIRef(f"{ex}x"), start=f"{ex}{cls_name}")
+        assert ok, f"Direct {cls_name} must conform under enforce_abstract=False: {reason}"
+
+
+@pytest.mark.parametrize("useuris", [True, False])
+@pytest.mark.parametrize("top_uri", ["linkml:Any", "owl:Thing", "rdfs:Resource"])
+def test_abstract_unconstrained_top_class_uri_not_enforced(top_uri, useuris):
+    """Abstract classes mapped to linkml:Any, owl:Thing, or rdfs:Resource stay unconstrained."""
+    schema_yaml = f"""
+id: http://example.org/top
+name: top
+prefixes:
+  ex: http://example.org/top/
+  linkml: https://w3id.org/linkml/
+  owl: http://www.w3.org/2002/07/owl#
+  rdfs: http://www.w3.org/2000/01/rdf-schema#
+imports:
+  - linkml:types
+default_prefix: ex
+classes:
+  TopAbs:
+    abstract: true
+    class_uri: {top_uri}
+"""
+    ex = "http://example.org/top/"
+    shapes = _shapes_by_id(ShExGenerator(schema_yaml, format="json", useuris=useuris).serialize())
+    assert shapes[f"{ex}TopAbs"]["type"] == "Shape"
