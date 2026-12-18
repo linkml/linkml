@@ -70,6 +70,41 @@ Mapping
 
 .. note:: The current default settings for ``metaclasses`` and ``type-objects`` may change in the future
 
+Datatype restrictions and value bounds
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``minimum_value``, ``maximum_value``, ``equals_number``, and ``pattern`` become
+OWL 2 datatype restrictions (`OWL 2 §7.5
+<https://www.w3.org/TR/owl2-syntax/#Datatype_Restrictions>`__) whose
+``owl:onDatatype`` is the built-in OWL 2 datatype resolved from the slot or
+type range (following ``typeof`` for custom types and slot inheritance for
+``slot_usage``, ``any_of``, and ``slot_conditions``):
+
+* **Real / decimal / integer types** (`OWL 2 §4.1
+  <https://www.w3.org/TR/owl2-syntax/#Real_Numbers.2C_Decimal_Numbers.2C_and_Integers>`__):
+  ``owl:onDatatype`` keeps the range datatype (for example ``xsd:decimal`` or
+  ``xsd:integer``), and ``xsd:minInclusive`` / ``xsd:maxInclusive`` facet
+  literals use that datatype without exponent notation (falling back to
+  ``xsd:integer`` or ``xsd:decimal`` when a bound lies outside a narrower
+  subtype such as ``0`` on ``xsd:positiveInteger`` or ``0.5`` on ``xsd:integer``).
+* **Floating-point types** (`OWL 2 §4.2
+  <https://www.w3.org/TR/owl2-syntax/#Floating-Point_Numbers>`__):
+  ``xsd:float`` and ``xsd:double`` are disjoint from ``owl:real`` and from each
+  other, so facet literals carry the exact ``xsd:float`` or ``xsd:double``
+  datatype of ``owl:onDatatype``.
+* **Time instants** (`OWL 2 §4.7
+  <https://www.w3.org/TR/owl2-syntax/#Time_Instants>`__): ``xsd:dateTime`` and
+  ``xsd:dateTimeStamp`` (with required timezone) carry matching facet literals.
+  Datatypes outside the OWL 2 datatype map (such as ``xsd:date`` or ``xsd:time``)
+  and unsupported facet combinations (such as numeric bounds on ``xsd:string``
+  or ``xsd:pattern`` on numeric types) are skipped with a warning rather than
+  emitting an empty intersection or an invalid OWL 2 DL restriction.
+* **Pattern facets** (`OWL 2 §4.3
+  <https://www.w3.org/TR/owl2-syntax/#Strings>`__, `§4.6
+  <https://www.w3.org/TR/owl2-syntax/#IRIs>`__): emitted on string datatypes
+  and ``xsd:anyURI`` (for literal URI types such as ``typeof: string`` with
+  ``uri: xsd:anyURI``).
+
 Annotation values
 ^^^^^^^^^^^^^^^^^
 

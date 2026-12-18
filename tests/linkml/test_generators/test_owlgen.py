@@ -8,7 +8,7 @@ from rdflib.collection import Collection
 from rdflib.namespace import OWL, RDF, XSD
 
 from linkml import METAMODEL_CONTEXT_URI
-from linkml.generators.owlgen import MetadataProfile, OwlSchemaGenerator
+from linkml.generators.owlgen import MetadataProfile, OwlSchemaGenerator, owl_facet_restriction
 from linkml_runtime.linkml_model import SlotDefinition
 from linkml_runtime.linkml_model.meta import (
     AnonymousClassExpression,
@@ -1266,3 +1266,664 @@ def test_cli_ontology_uri_suffix(kitchen_sink_path, args: list[str], expected_su
     g = Graph()
     g.parse(data=result.output, format="turtle")
     assert _ontology_iris(g) == {URIRef(f"https://w3id.org/linkml/tests/kitchen_sink{expected_suffix}")}
+
+
+# ---------------------------------------------------------------------------
+# Datatype restrictions (owl:onDatatype + facet literals per OWL 2 §4 & §7.5)
+# ---------------------------------------------------------------------------
+
+
+def _datatype_restrictions(g: Graph) -> list[tuple[URIRef, list[tuple[URIRef, Literal]]]]:
+    """Return every ``(owl:onDatatype, [(facet_prop, facet_literal), ...])`` restriction in *g*."""
+    results: list[tuple[URIRef, list[tuple[URIRef, Literal]]]] = []
+    for dr in g.subjects(OWL.onDatatype, None):
+        dt = g.value(dr, OWL.onDatatype)
+        wr = g.value(dr, OWL.withRestrictions)
+        facets: list[tuple[URIRef, Literal]] = []
+        if wr is not None:
+            for item in Collection(g, wr):
+                for p, o in g.predicate_objects(item):
+                    facets.append((p, o))
+        results.append((dt, facets))
+    return results
+
+
+@pytest.mark.parametrize(
+    "slot_range,slot_kwargs,expected_dt,expected_facets",
+    [
+        # decimal with int bound, negative float bound, scientific-notation float, and equals_number
+        ("decimal", {"minimum_value": 0}, XSD.decimal, [(XSD.minInclusive, "0", XSD.decimal)]),
+        ("decimal", {"minimum_value": -273.15}, XSD.decimal, [(XSD.minInclusive, "-273.15", XSD.decimal)]),
+        ("decimal", {"minimum_value": 1e-07}, XSD.decimal, [(XSD.minInclusive, "0.0000001", XSD.decimal)]),
+        (
+            "decimal",
+            {"equals_number": 5},
+            XSD.decimal,
+            [(XSD.minInclusive, "5", XSD.decimal), (XSD.maxInclusive, "5", XSD.decimal)],
+        ),
+        # float and double keep exact datatype on both owl:onDatatype and facet literal
+        ("float", {"minimum_value": 0}, XSD.float, [(XSD.minInclusive, 0.0, XSD.float)]),
+        ("float", {"minimum_value": -273.15}, XSD.float, [(XSD.minInclusive, -273.15, XSD.float)]),
+        ("double", {"minimum_value": 0}, XSD.double, [(XSD.minInclusive, 0.0, XSD.double)]),
+        ("double", {"maximum_value": 100.5}, XSD.double, [(XSD.maxInclusive, 100.5, XSD.double)]),
+        # integer with integral and fractional bounds
+        ("integer", {"minimum_value": 0}, XSD.integer, [(XSD.minInclusive, "0", XSD.integer)]),
+        ("integer", {"minimum_value": 0.5}, XSD.integer, [(XSD.minInclusive, "0.5", XSD.decimal)]),
+        # dateTime with and without timezone
+        (
+            "datetime",
+            {"minimum_value": "2000-01-01T00:00:00Z"},
+            XSD.dateTime,
+            [(XSD.minInclusive, "2000-01-01T00:00:00+00:00", XSD.dateTime)],
+        ),
+        (
+            "datetime",
+            {"minimum_value": "2000-01-01T00:00:00"},
+            XSD.dateTime,
+            [(XSD.minInclusive, "2000-01-01T00:00:00", XSD.dateTime)],
+        ),
+    ],
+)
+def test_datatype_restriction_matches_slot_range(slot_range, slot_kwargs, expected_dt, expected_facets):
+    """owl:onDatatype and facet literals follow the slot range datatype, not the bound's Python type."""
+    sb = SchemaBuilder(id="http://example.org/bounds", name="bounds")
+    sb.add_prefix("ex", "http://example.org/bounds/")
+    sb.schema.default_prefix = "ex"
+    sb.add_slot("val", range=slot_range, **slot_kwargs)
+    sb.add_class("C", slots=["val"])
+    sb.add_defaults()
+
+    g = _owl_graph(sb)
+    restrictions = _datatype_restrictions(g)
+    assert restrictions, f"Expected datatype restriction for {slot_range} {slot_kwargs}"
+    # Both rdfs:range on the property and owl:allValuesFrom on class C carry the same restriction.
+    actual = {
+        (dt, p, float(lit.value) if lit.datatype in (XSD.float, XSD.double) else str(lit), lit.datatype)
+        for dt, facets in restrictions
+        for p, lit in facets
+    }
+    expected = {(expected_dt, p, val, lit_dt) for p, val, lit_dt in expected_facets}
+    assert actual == expected
+
+
+def test_datatype_restriction_bounded_integer_subtypes_and_datetimestamp(caplog):
+    """Bounded XSD integer subtypes fall back to xsd:integer for out-of-range bounds; dateTimeStamp requires TZ."""
+    schema_yaml = """
+id: http://example.org/subtypes
+name: subtypes
+prefixes:
+  ex: http://example.org/subtypes/
+  xsd: http://www.w3.org/2001/XMLSchema#
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+imports:
+  - linkml:types
+types:
+  PosInt:
+    typeof: integer
+    uri: xsd:positiveInteger
+  LongInt:
+    typeof: integer
+    uri: xsd:long
+  Stamp:
+    typeof: datetime
+    uri: xsd:dateTimeStamp
+  FilePath:
+    typeof: string
+    uri: xsd:anyURI
+  ImageLink:
+    typeof: uri
+slots:
+  pos_in:
+    range: PosInt
+    minimum_value: 1
+  pos_out:
+    range: PosInt
+    minimum_value: 0
+  long_out:
+    range: LongInt
+    maximum_value: 9223372036854775808
+  stamp_ok:
+    range: Stamp
+    minimum_value: "2020-01-01T00:00:00Z"
+  stamp_bad:
+    range: Stamp
+    minimum_value: "2020-01-01T00:00:00"
+  file_path:
+    range: FilePath
+    pattern: "[a-z]+\\\\.txt"
+  img_link:
+    range: ImageLink
+    pattern: "https://.*"
+"""
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.owlgen"):
+        gen = OwlSchemaGenerator(schema_yaml, mergeimports=False, metaclasses=False, type_objects=False)
+        g = Graph().parse(data=gen.serialize(), format="turtle")
+
+    by_slot: dict[str, list[tuple[URIRef, URIRef, str, URIRef | None]]] = {}
+    ex = Namespace("http://example.org/subtypes/")
+    for name in ("pos_in", "pos_out", "long_out", "stamp_ok", "stamp_bad", "file_path", "img_link"):
+        slot_uri = ex[name]
+        # Walk blank-node graph reachable from slot rdfs:range
+        seen: set = set()
+        stack = list(g.objects(slot_uri, RDFS.range))
+        found: list[tuple[URIRef, URIRef, str, URIRef | None]] = []
+        while stack:
+            node = stack.pop()
+            if node in seen:
+                continue
+            seen.add(node)
+            dt = g.value(node, OWL.onDatatype)
+            wr = g.value(node, OWL.withRestrictions)
+            if dt is not None and wr is not None:
+                for item in Collection(g, wr):
+                    for p, o in g.predicate_objects(item):
+                        found.append((dt, p, str(o), o.datatype))
+            for _, obj in g.predicate_objects(node):
+                if isinstance(obj, BNode):
+                    stack.append(obj)
+        by_slot[name] = found
+
+    assert by_slot["pos_in"] == [(XSD.positiveInteger, XSD.minInclusive, "1", XSD.positiveInteger)]
+    assert by_slot["pos_out"] == [(XSD.positiveInteger, XSD.minInclusive, "0", XSD.integer)]
+    assert by_slot["long_out"] == [(XSD.long, XSD.maxInclusive, "9223372036854775808", XSD.integer)]
+    assert by_slot["stamp_ok"] == [(XSD.dateTimeStamp, XSD.minInclusive, "2020-01-01T00:00:00Z", XSD.dateTimeStamp)]
+    assert by_slot["stamp_bad"] == []
+    assert by_slot["file_path"] == [(XSD.anyURI, XSD.pattern, r"[a-z]+\.txt", None)]
+    assert by_slot["img_link"] == []
+    assert any("stamp_bad" in m for m in caplog.messages)
+
+
+def test_datatype_restriction_custom_types_and_inherited_ranges():
+    """Custom TypeDefinitions, slot_usage, is_a slots, any_of, and rule conditions use built-in owl:onDatatype."""
+    schema_yaml = """
+id: http://example.org/custom
+name: custom
+prefixes:
+  ex: http://example.org/custom/
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+imports:
+  - linkml:types
+types:
+  Percentage:
+    typeof: decimal
+    minimum_value: 0
+    maximum_value: 100
+  SubPercentage:
+    typeof: Percentage
+    minimum_value: 50
+slots:
+  base_dec:
+    range: decimal
+  child_dec:
+    is_a: base_dec
+    minimum_value: 0
+  share:
+    range: Percentage
+    minimum_value: 10
+  split_dec:
+    range: decimal
+    any_of:
+      - maximum_value: 5
+      - minimum_value: 10
+classes:
+  Item:
+    slots:
+      - base_dec
+      - child_dec
+      - share
+      - split_dec
+    slot_usage:
+      base_dec:
+        maximum_value: 99
+    rules:
+      - preconditions:
+          slot_conditions:
+            base_dec:
+              minimum_value: 1
+        postconditions:
+          slot_conditions:
+            share:
+              maximum_value: 80
+"""
+    gen = OwlSchemaGenerator(schema_yaml, mergeimports=False, metaclasses=False, type_objects=False)
+    g = Graph().parse(data=gen.serialize(), format="turtle")
+    restrictions = _datatype_restrictions(g)
+    assert len(restrictions) >= 8
+    # Every single datatype restriction must target built-in xsd:decimal, never ex:Percentage or xsd:integer.
+    for dt, facets in restrictions:
+        assert dt == XSD.decimal, f"Expected owl:onDatatype xsd:decimal, got {dt} ({facets})"
+        for _, lit in facets:
+            assert lit.datatype == XSD.decimal, f"Expected xsd:decimal facet literal, got {lit!r}"
+
+
+def test_unsupported_owl2_datatype_facets_are_skipped_with_warning(caplog):
+    """Unsupported OWL 2 datatype/facet pairs (date/string/enum bounds, numeric patterns) are skipped."""
+    schema_yaml = """
+id: http://example.org/unsup
+name: unsup
+prefixes:
+  ex: http://example.org/unsup/
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+imports:
+  - linkml:types
+enums:
+  Color:
+    permissible_values:
+      RED:
+slots:
+  d_bound:
+    range: date
+    minimum_value: "2000-01-01"
+  s_bound:
+    range: string
+    minimum_value: 1
+  i_pat:
+    range: integer
+    pattern: "[0-9]+"
+  e_bound:
+    range: Color
+    minimum_value: 0
+"""
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.owlgen"):
+        gen = OwlSchemaGenerator(schema_yaml, mergeimports=False, metaclasses=False, type_objects=False)
+        g = Graph().parse(data=gen.serialize(), format="turtle")
+
+    assert _datatype_restrictions(g) == []
+    for name in ("d_bound", "s_bound", "i_pat", "e_bound"):
+        assert any(name in m for m in caplog.messages), f"Expected warning for skipped facet on {name}"
+
+
+def test_personinfo_decimal_bounds_use_xsd_decimal():
+    """Regression: personinfo.yaml decimal slots (score, min_salary) emit xsd:decimal, not xsd:float/xsd:double."""
+    gen = OwlSchemaGenerator(_input_path("personinfo.yaml"), mergeimports=False, metaclasses=False, type_objects=False)
+    g = Graph().parse(data=gen.serialize(), format="turtle")
+    restrictions = _datatype_restrictions(g)
+    # personinfo.yaml has only integer and decimal bounded slots, so xsd:float/xsd:double must not appear.
+    on_datatypes = {dt for dt, _ in restrictions}
+    assert XSD.float not in on_datatypes
+    assert XSD.double not in on_datatypes
+    assert XSD.decimal in on_datatypes
+    assert XSD.integer in on_datatypes
+    for dt, facets in restrictions:
+        for pred, lit in facets:
+            if pred in (XSD.minInclusive, XSD.maxInclusive):
+                assert lit.datatype == dt, f"Facet literal datatype {lit.datatype} mismatches owl:onDatatype {dt}"
+
+
+def test_pattern_on_non_literal_ranges_does_not_leak_xsd_string():
+    """pattern on Enum, Class, or node-valued URI ranges (including is_a/any_of/all_members/has_member) is skipped."""
+    assert owl_facet_restriction(XSD.pattern, "[A-Z]+", None) is None
+
+    schema_yaml = """
+id: http://example.org/nonlitpat
+name: nonlitpat
+prefixes:
+  ex: http://example.org/nonlitpat/
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+imports:
+  - linkml:types
+types:
+  ImageLink:
+    typeof: uri
+enums:
+  Color:
+    permissible_values:
+      RED:
+      BLUE:
+classes:
+  Org: {}
+  Doc:
+    slots:
+      - color
+      - base_link
+      - child_link
+      - anyof_link
+      - allmem_link
+      - hasmem_link
+      - org
+      - child_org
+      - anyof_org
+      - hasmem_org
+slots:
+  color:
+    range: Color
+    pattern: "RED|BLUE"
+  base_link:
+    range: ImageLink
+  child_link:
+    is_a: base_link
+    pattern: "https://child.*"
+  anyof_link:
+    range: ImageLink
+    any_of:
+      - pattern: "https://anyof.*"
+  allmem_link:
+    range: ImageLink
+    multivalued: true
+    all_members:
+      pattern: "https://allmem.*"
+  hasmem_link:
+    range: ImageLink
+    multivalued: true
+    has_member:
+      pattern: "https://hasmem.*"
+  org:
+    range: Org
+  child_org:
+    is_a: org
+    pattern: "ORG-child-.*"
+  anyof_org:
+    range: Org
+    any_of:
+      - pattern: "ORG-anyof-.*"
+  hasmem_org:
+    range: Org
+    multivalued: true
+    has_member:
+      pattern: "ORG-hasmem-.*"
+"""
+    gen = OwlSchemaGenerator(schema_yaml, mergeimports=False, metaclasses=False, type_objects=False)
+    g = Graph().parse(data=gen.serialize(), format="turtle")
+    assert _datatype_restrictions(g) == []
+
+
+def test_custom_type_with_custom_uri_and_builtin_uri_guard():
+    """Custom types with typeof + uri resolve built-in datatypes; built-in uri types skip equivalentClass."""
+    schema_yaml = """
+id: http://example.org/customuri
+name: customuri
+prefixes:
+  ex: http://example.org/customuri/
+  xsd: http://www.w3.org/2001/XMLSchema#
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+imports:
+  - linkml:types
+types:
+  Percentage:
+    typeof: decimal
+    uri: ex:PercentType
+    minimum_value: 0
+    maximum_value: 100
+  FilePath:
+    typeof: string
+    uri: xsd:anyURI
+slots:
+  pct:
+    range: Percentage
+    minimum_value: 10
+  file_path:
+    range: FilePath
+    pattern: "[a-z]+\\\\.txt"
+classes:
+  Record:
+    slots: [pct, file_path]
+"""
+    gen = OwlSchemaGenerator(schema_yaml, mergeimports=False, metaclasses=False, type_objects=False)
+    g = Graph().parse(data=gen.serialize(), format="turtle")
+    ex = Namespace("http://example.org/customuri/")
+
+    # OWL 2 §9.4 forbids owl:equivalentClass on built-in datatypes such as xsd:anyURI.
+    assert list(g.objects(XSD.anyURI, OWL.equivalentClass)) == []
+    # ex:PercentType is a custom datatype URI and gets its equivalentClass with xsd:decimal bounds.
+    assert list(g.objects(ex.PercentType, OWL.equivalentClass))
+
+    restrictions = _datatype_restrictions(g)
+    on_datatypes = {dt for dt, _ in restrictions}
+    assert on_datatypes == {XSD.decimal, XSD.anyURI}
+    decimal_bounds = {
+        (p, str(lit), lit.datatype) for dt, facets in restrictions if dt == XSD.decimal for p, lit in facets
+    }
+    assert (XSD.minInclusive, "0", XSD.decimal) in decimal_bounds
+    assert (XSD.maxInclusive, "100", XSD.decimal) in decimal_bounds
+    assert (XSD.minInclusive, "10", XSD.decimal) in decimal_bounds
+
+
+def test_nested_boolean_slot_expressions_propagate_branch_range():
+    """Nested all_of/any_of/all_members slot expressions inherit the enclosing branch's range."""
+    schema_yaml = """
+id: http://example.org/nested
+name: nested
+prefixes:
+  ex: http://example.org/nested/
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+default_range: string
+imports:
+  - linkml:types
+slots:
+  poly:
+    any_of:
+      - range: decimal
+        all_of:
+          - minimum_value: 0
+          - maximum_value: 100
+  readings:
+    multivalued: true
+    all_members:
+      range: float
+      any_of:
+        - minimum_value: 0.5
+classes:
+  C:
+    slots: [poly, readings]
+"""
+    gen = OwlSchemaGenerator(schema_yaml, mergeimports=False, metaclasses=False, type_objects=False)
+    g = Graph().parse(data=gen.serialize(), format="turtle")
+    restrictions = _datatype_restrictions(g)
+    actual = {
+        (dt, p, float(lit.value) if dt == XSD.float else str(lit), lit.datatype)
+        for dt, facets in restrictions
+        for p, lit in facets
+    }
+    assert actual == {
+        (XSD.decimal, XSD.minInclusive, "0", XSD.decimal),
+        (XSD.decimal, XSD.maxInclusive, "100", XSD.decimal),
+        (XSD.float, XSD.minInclusive, 0.5, XSD.float),
+    }
+
+
+def test_rules_class_expressions_attribute_inheritance_and_slot_usage_fallback():
+    """Rules/any_of keep class context; attribute is_a/mixins resolve range; skipped slot_usage keeps slot range."""
+    schema_yaml = """
+id: http://example.org/ctx
+name: ctx
+prefixes:
+  ex: http://example.org/ctx/
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+default_range: string
+imports:
+  - linkml:types
+slots:
+  untyped_slot: {}
+  metric:
+    range: decimal
+  age:
+    range: integer
+    required: true
+  parent_dec:
+    range: decimal
+  mixin_dec:
+    range: decimal
+    mixin: true
+classes:
+  Item:
+    slots: [untyped_slot, metric]
+    attributes:
+      val:
+        range: float
+        required: true
+      attr_isa:
+        is_a: parent_dec
+        minimum_value: 0
+      attr_mixin:
+        mixins: [mixin_dec]
+        minimum_value: 1
+    slot_usage:
+      untyped_slot:
+        range: decimal
+      metric:
+        range: float
+    any_of:
+      - slot_conditions:
+          val:
+            minimum_value: 0.5
+    rules:
+      - preconditions:
+          slot_conditions:
+            metric:
+              minimum_value: 1.5
+        postconditions:
+          slot_conditions:
+            untyped_slot:
+              minimum_value: 2
+  Other:
+    attributes:
+      val:
+        range: integer
+  Person:
+    slots: [age]
+  Adult:
+    is_a: Person
+    slot_usage:
+      age:
+        pattern: "[0-9]+"
+"""
+    gen = OwlSchemaGenerator(
+        schema_yaml,
+        mergeimports=False,
+        metaclasses=False,
+        type_objects=False,
+        skip_vacuous_min_zero_cardinality_axioms=True,
+        skip_vacuous_local_range_axioms=True,
+        consolidate_cardinality_axioms=True,
+    )
+    g = Graph().parse(data=gen.serialize(), format="turtle")
+    restrictions = _datatype_restrictions(g)
+    actual = {
+        (dt, p, float(lit.value) if dt == XSD.float else str(lit), lit.datatype)
+        for dt, facets in restrictions
+        for p, lit in facets
+    }
+    assert actual == {
+        (XSD.decimal, XSD.minInclusive, "0", XSD.decimal),
+        (XSD.decimal, XSD.minInclusive, "1", XSD.decimal),
+        (XSD.decimal, XSD.minInclusive, "2", XSD.decimal),
+        (XSD.float, XSD.minInclusive, 0.5, XSD.float),
+        (XSD.float, XSD.minInclusive, 1.5, XSD.float),
+    }
+    # Adult's skipped pattern on integer slot `age` must not fall back to default_range (xsd:string).
+    ex = Namespace("http://example.org/ctx/")
+    for sc in g.objects(ex.Adult, RDFS.subClassOf):
+        if g.value(sc, OWL.onProperty) == ex.age:
+            assert g.value(sc, OWL.allValuesFrom) != XSD.string
+
+
+@pytest.mark.parametrize(
+    "facet,value,datatype",
+    [
+        # Overflowing IEEE 754 binary64 and binary32 bounds must not emit malformed lowercase "inf" or overflow silently
+        (XSD.maxInclusive, "1e400", XSD.double),
+        (XSD.maxInclusive, "-1e400", XSD.double),
+        (XSD.maxInclusive, 10**400, XSD.double),
+        (XSD.maxInclusive, "1e40", XSD.float),
+        (XSD.maxInclusive, "1e400", XSD.float),
+        (XSD.maxInclusive, -(10**400), XSD.float),
+        # Huge integer exponent must not raise ValueError from Python's int_max_str_digits limit
+        (XSD.maxInclusive, "1e5000", XSD.integer),
+        # Trailing newline, negative zero year, and leading-zero >4-digit year violate XSD 1.1 dateTime lexical space
+        (XSD.minInclusive, "2020-01-01T00:00:00Z\n", XSD.dateTime),
+        (XSD.minInclusive, "-0000-01-01T00:00:00Z", XSD.dateTime),
+        (XSD.minInclusive, "00001-01-01T00:00:00Z", XSD.dateTime),
+        (XSD.minInclusive, "2020-01-01T00:00:00Z\n", XSD.dateTimeStamp),
+        (XSD.minInclusive, "-0000-01-01T00:00:00Z", XSD.dateTimeStamp),
+        (XSD.minInclusive, "00001-01-01T00:00:00Z", XSD.dateTimeStamp),
+    ],
+)
+def test_owl_facet_restriction_rejects_non_finite_floats_huge_ints_and_malformed_datetimes(facet, value, datatype):
+    assert owl_facet_restriction(facet, value, datatype) is None
+
+
+def test_equals_string_on_top_level_slot_and_linkml_any_uses_oneof():
+    """Top-level string equals_string with regex metachars and linkml:Any equals_string preserve owl:oneOf."""
+    schema_yaml = """
+id: http://example.org/eqstr
+name: eqstr
+prefixes:
+  ex: http://example.org/eqstr/
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+imports:
+  - linkml:types
+classes:
+  Any:
+    class_uri: linkml:Any
+  C:
+    slots: [a_slot]
+slots:
+  code:
+    range: string
+    equals_string: "A[B"
+  a_slot:
+    range: Any
+    equals_string: "foo"
+"""
+    gen = OwlSchemaGenerator(schema_yaml, mergeimports=False, metaclasses=False, type_objects=False)
+    ttl = gen.serialize()
+    g = Graph().parse(data=ttl, format="turtle")
+    assert _datatype_restrictions(g) == []
+    assert any(g.triples((None, OWL.oneOf, None)))
+    assert "<foo>" not in ttl
+
+
+def test_add_constraints_direct_call_resolves_range_datatype():
+    """Calling add_constraints(slot, is_literal=True) without range_datatype still resolves the slot range."""
+    schema_yaml = """
+id: http://example.org/direct
+name: direct
+prefixes:
+  ex: http://example.org/direct/
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+imports:
+  - linkml:types
+slots:
+  s:
+    range: decimal
+    minimum_value: 0
+"""
+    gen = OwlSchemaGenerator(schema_yaml, mergeimports=False, metaclasses=False, type_objects=False)
+    gen.as_graph()
+    slot = gen.schemaview.get_slot("s")
+    exprs, owltypes = gen.add_constraints(slot, is_literal=True)
+    assert len(exprs) == 1
+    assert owltypes == {RDFS.Literal}
+    assert gen.graph.value(exprs[0], OWL.onDatatype) == XSD.decimal
+
+
+def test_undeclared_slot_in_class_expression_does_not_crash():
+    """A slot_conditions entry naming an undeclared slot falls back cleanly instead of raising ValueError."""
+    schema_yaml = """
+id: http://example.org/undecl
+name: undecl
+prefixes:
+  ex: http://example.org/undecl/
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+imports:
+  - linkml:types
+classes:
+  Thing:
+    any_of:
+      - slot_conditions:
+          nope:
+            required: true
+"""
+    gen = OwlSchemaGenerator(schema_yaml, mergeimports=False, metaclasses=False, type_objects=False)
+    g = Graph().parse(data=gen.serialize(), format="turtle")
+    assert len(g) > 0
