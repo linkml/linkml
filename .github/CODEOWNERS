@@ -50,6 +50,17 @@
 /tests/linkml/test_generators/input/openapi/             @Silvanoc @noelmcloughlin
 /tests/linkml/test_scripts/test_gen_openapi.py           @Silvanoc @noelmcloughlin
 
+# neo4jontologygen:
+#
+# EXPERIMENT: delegated self-contained area, see
+# docs/maintainers/codeowners.md#experiment-delegating-self-contained-areas
+# Wrapper around ohi LinkML: https://github.com/NeverBlink-OSS/ohi
+
+/docs/generators/neo4j-ontology.rst                                @Ostrzyciel @niegrzybkowski
+/packages/linkml/src/linkml/generators/neo4jontologygen.py         @Ostrzyciel @niegrzybkowski
+/tests/linkml/test_generators/test_neo4jontologygen.py             @Ostrzyciel @niegrzybkowski
+/tests/linkml/test_generators/input/neo4j_ontology_model.yaml      @Ostrzyciel @niegrzybkowski
+
 # ossiegen:
 #
 # EXPERIMENT: delegated self-contained area, see
