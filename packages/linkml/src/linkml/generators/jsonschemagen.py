@@ -939,7 +939,14 @@ class JsonSchemaGenerator(Generator, LifecycleMixin):
                     else:
                         prop = JsonSchema.array_of(JsonSchema.ref_for(reference), include_null, required=slot.required)
                 else:
-                    prop = JsonSchema.ref_for(reference, required=slot.required or not include_null)
+                    if not (
+                        slot_is_boolean
+                        and slot.range in self.schemaview.all_classes()
+                        and self.is_class_unconstrained(self.schemaview.get_class(slot.range))
+                    ):
+                        prop = JsonSchema.ref_for(
+                            reference, required=slot.required or slot_is_boolean or not include_null
+                        )
 
             else:
                 if not slot_is_boolean or slot.range != self.schemaview.schema.default_range:
@@ -952,7 +959,8 @@ class JsonSchemaGenerator(Generator, LifecycleMixin):
                         # for multivalued slots, nullability applies to the array (via array_of
                         # below), not to the individual elements
                         prop = JsonSchema.ref_for(
-                            reference, required=slot.required or slot_is_multivalued or not include_null
+                            reference,
+                            required=slot.required or slot_is_multivalued or slot_is_boolean or not include_null,
                         )
                     elif typ and fmt is None:
                         prop = JsonSchema({"type": typ})
@@ -996,8 +1004,6 @@ class JsonSchemaGenerator(Generator, LifecycleMixin):
             bool_subschema["anyOf"] = _deduplicate_subschemas(
                 [self._subschema_for_boolean_member(slot, s) for s in slot.any_of]
             )
-            if not slot.required and not prop.is_array and include_null:
-                bool_subschema["anyOf"].append({"type": "null"})
 
         if slot.all_of is not None and len(slot.all_of) > 0:
             bool_subschema["allOf"] = _deduplicate_subschemas(
@@ -1024,7 +1030,22 @@ class JsonSchemaGenerator(Generator, LifecycleMixin):
                     prop["type"] = ["array", "null"]
                 prop["items"].update(bool_subschema)
             else:
-                prop.update(bool_subschema)
+                if "allOf" in prop and "allOf" in bool_subschema:
+                    prop["allOf"] = [*prop["allOf"], *bool_subschema.pop("allOf")]
+                if not slot.required and include_null:
+                    # Keep property annotations at the top level while allowing null
+                    # alongside all range/boolean constraints (allOf/oneOf/not/type/ref).
+                    metadata = {k: prop.pop(k) for k in ("description", "title", "readOnly") if k in prop}
+                    if not prop and list(bool_subschema) == ["anyOf"]:
+                        prop.update(bool_subschema)
+                        if {"type": "null"} not in prop["anyOf"]:
+                            prop["anyOf"].append({"type": "null"})
+                    else:
+                        prop.update(bool_subschema)
+                        prop = JsonSchema({"anyOf": [prop, {"type": "null"}]})
+                    prop.update(metadata)
+                else:
+                    prop.update(bool_subschema)
 
         if slot.examples:
             prop.add_keyword(

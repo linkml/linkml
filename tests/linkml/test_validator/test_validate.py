@@ -80,3 +80,59 @@ def test_not_a_valid_schema():
         assert False, "Expected an exception due to invalid schema, but none was raised"
     except Exception:
         pass  # This is expected
+
+
+def test_validate_optional_boolean_expressions_accept_null():
+    """linkml.validator.validate must accept null for optional slots with boolean expressions (#4367)."""
+    schema = yaml.safe_load("""
+id: test
+name: test
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_range: string
+slots:
+  pitch:
+    any_of:
+      - equals_string: fastball
+      - equals_string: slider
+  speed:
+    range: integer
+    any_of:
+      - equals_number: 90
+      - equals_number: 95
+  innings:
+    range: integer
+    all_of:
+      - minimum_value: 1
+  hand:
+    all_of:
+      - equals_string: right
+  result:
+    exactly_one_of:
+      - range: string
+      - range: integer
+  banned:
+    none_of:
+      - pattern: "^bad"
+classes:
+  Test:
+    slots:
+      - pitch
+      - speed
+      - innings
+      - hand
+      - result
+      - banned
+""")
+    instance = {
+        "pitch": None,
+        "speed": None,
+        "innings": None,
+        "hand": None,
+        "result": None,
+        "banned": None,
+    }
+    report = validate(instance, schema, target_class="Test")
+    assert report.results == []
