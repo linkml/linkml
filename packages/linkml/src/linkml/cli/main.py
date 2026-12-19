@@ -24,6 +24,7 @@ from linkml.generators.jsonldgen import cli as gen_jsonld
 from linkml.generators.jsonschemagen import cli as gen_json_schema
 from linkml.generators.linkmlgen import cli as gen_linkml
 from linkml.generators.namespacegen import cli as gen_namespaces
+from linkml.generators.neo4jontologygen import cli as gen_neo4j_ontology
 from linkml.generators.openapigen import cli as gen_openapi
 from linkml.generators.ossiegen import cli as gen_ossie
 from linkml.generators.owlgen import cli as gen_owl
@@ -110,6 +111,7 @@ generate.add_command(gen_jsonld, name="jsonld")
 generate.add_command(gen_json_schema, name="json-schema")
 generate.add_command(gen_doc, name="doc")
 generate.add_command(gen_namespaces, name="namespaces")
+generate.add_command(gen_neo4j_ontology, name="neo4j-ontology")
 generate.add_command(gen_openapi, name="openapi")
 generate.add_command(gen_ossie, name="ossie")
 generate.add_command(gen_owl, name="owl")

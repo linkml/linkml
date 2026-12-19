@@ -98,6 +98,7 @@ Generators specific to database frameworks, including SQL and graph databases.
    sqlvalidation
    bigquery
    typedb
+   neo4j-ontology
 
 Others
 ------
