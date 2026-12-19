@@ -62,11 +62,24 @@ What gets generated
 The full mapping is described in the `ohi LinkML documentation
 <https://linkml.ohi.dev/docs/generators/ossie/>`_.
 
-Limitations
------------
+Imports
+-------
 
-The schema has to be a path to a local file. ohi LinkML reads it and resolves its imports
-from disk itself, so a URL or an already-parsed ``SchemaDefinition`` is refused.
+ohi LinkML resolves the imports of the schema itself, and never downloads them. Imports have to
+be local files, or the ``linkml:`` schemas, which come with ohi LinkML. To import a schema that is
+published at a URL, save a copy of it, and point the import to the copy with ``--importmap``:
+
+.. code-block:: bash
+
+   gen-ossie --importmap importmap.json personinfo.yaml
+
+.. code-block:: json
+
+   {"https://example.org/core": "vendor/core"}
+
+Locations in an import map file are relative to the file. In an import map given to
+``OssieGenerator`` as a dict, they are relative to ``base_dir``, or else to the directory of the
+schema being generated.
 
 Docs
 ----
@@ -89,4 +102,13 @@ Code
 .. currentmodule:: linkml.generators.common.ohi
 
 .. autoclass:: OhiBackedGenerator
-    :members: ohi_schema, generatorversion, close
+    :members: schema, ohi_schema, source, generatorversion, close
+
+.. autoclass:: SchemaSource
+    :members:
+
+.. autofunction:: schema_source
+
+.. autofunction:: ohi_import_options
+
+.. autofunction:: merge_include
