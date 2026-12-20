@@ -25,7 +25,6 @@ exclude-newer-span = "P7D"
 
 [options.exclude-newer-package]
 neverblink-linkml = false
-pytest-xdist = "2026-12-12T00:00:00Z"
 
 [manifest]
 members = [
