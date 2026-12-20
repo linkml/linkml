@@ -71,6 +71,7 @@
 /packages/linkml/src/linkml/generators/scalagen.py                 @Ostrzyciel @niegrzybkowski
 /tests/linkml/test_generators/test_scalagen.py                     @Ostrzyciel @niegrzybkowski
 /tests/linkml/test_generators/input/scala_model.yaml               @Ostrzyciel @niegrzybkowski
+/.github/workflows/scalagen-integration.yaml                       @Ostrzyciel @niegrzybkowski
 
 # Shared machinery for ohi LinkML backed generators:
 

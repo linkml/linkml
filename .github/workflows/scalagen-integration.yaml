@@ -1,0 +1,34 @@
+# .github/workflows/scalagen-integration.yaml
+name: Scala Generator Integration Tests
+concurrency:
+  # Cancel superseded runs on the same PR. github.ref is refs/pull/<n>/merge,
+  # so each PR is its own group and never cancels another's runs.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+on:
+  pull_request:
+    paths:
+      - 'packages/linkml/src/linkml/generators/scalagen.py'
+      - 'packages/linkml/src/linkml/generators/common/ohi.py'
+      # Has the neverblink-linkml version. A new ohi LinkML version can generate different code.
+      - 'packages/linkml/pyproject.toml'
+      - 'tests/linkml/test_generators/test_scalagen.py'
+      - 'tests/linkml/test_generators/input/scala_model.yaml'
+      - '.github/workflows/scalagen-integration.yaml'
+  workflow_dispatch:
+
+jobs:
+  test_scalagen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: VirtusLab/scala-cli-setup@v1.19.0
+      # The test is skipped if scala-cli is missing, so fail here instead.
+      - run: scala-cli version
+      - run: uv sync
+      - run: uv run pytest tests/linkml/test_generators/test_scalagen.py -m integration -v
