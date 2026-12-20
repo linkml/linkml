@@ -4,8 +4,10 @@ These cover schema loading, reuse and release.
 """
 
 import builtins
+import io
 import json
 import logging
+import os
 from dataclasses import dataclass
 from io import TextIOBase
 from pathlib import Path
@@ -18,6 +20,7 @@ from linkml.generators.common.ohi import (
     OhiBackedGenerator,
     bindings,
     build_info,
+    ohi_import_options,
 )
 from linkml.generators.jsonschemagen import JsonSchemaGenerator
 from linkml.generators.yamlgen import YAMLGenerator
@@ -211,12 +214,42 @@ def test_importmap_file_is_relative_to_its_own_directory(project):
         assert "concept: Unit" in _concepts(generator)
 
 
+def test_importmap_file_without_a_directory_part_is_relative_to_it(project, monkeypatch):
+    """``importmap.json`` in the current directory, the same as a map in any other directory.
+
+    ohi LinkML gets the locations joined to the map's directory, so it doesn't matter how it
+    resolves a relative one.
+    """
+    (project / "importmap.json").write_text(json.dumps({"units:": "deps/units/"}))
+    monkeypatch.chdir(project)
+    import_map, _ = ohi_import_options("importmap.json", project / "model", project / "model")
+    assert import_map == {"units:": str(project / "deps" / "units") + os.sep}
+    generator = _CountingGenerator(str(project / "model" / "measures.yaml"), importmap="importmap.json")
+    assert "concept: Unit" in _concepts(generator)
+
+
 def test_importmap_as_an_open_file_like_the_cli_passes_it(project):
     """``--importmap`` is a ``click.File``, so the generator gets an open file."""
     (project / "importmap.json").write_text(json.dumps({"units:core": "../deps/units/core"}))
     with (project / "importmap.json").open() as stream:
         generator = _CountingGenerator(str(project / "model" / "measures.yaml"), importmap=stream)
         assert "concept: Unit" in _concepts(generator)
+
+
+def test_importmap_open_file_can_be_closed_before_generating(project):
+    (project / "importmap.json").write_text(json.dumps({"units:core": "../deps/units/core"}))
+    with (project / "importmap.json").open() as stream:
+        generator = _CountingGenerator(str(project / "model" / "measures.yaml"), importmap=stream)
+    assert "concept: Unit" in _concepts(generator)
+
+
+def test_importmap_open_file_already_read_by_another_generator(project):
+    """The file is read from the start, as LinkML-Python's ``parse_import_map`` does."""
+    (project / "importmap.json").write_text(json.dumps({"units:core": "../deps/units/core"}))
+    with (project / "importmap.json").open() as stream:
+        other = JsonSchemaGenerator(str(project / "model" / "measures.yaml"), importmap=stream)
+        other.serialize()
+        assert "concept: Unit" in _concepts(_CountingGenerator(other))
 
 
 def test_importmap_with_a_schema_in_memory(project):
@@ -300,6 +333,15 @@ SCHEMA_FORMS = {
     "Generator using SchemaView": lambda path: JsonSchemaGenerator(str(path)),
     "Generator using SchemaLoader": lambda path: YAMLGenerator(str(path)),
     "Generator using SchemaLoader, without mergeimports": lambda path: YAMLGenerator(str(path), mergeimports=False),
+    # SchemaLoader keeps only the name of the schema's file, so its directory has to be given.
+    "SchemaDefinition from SchemaLoader, with base_dir": lambda path: {
+        "schema": YAMLGenerator(str(path)).schema,
+        "base_dir": str(path.parent),
+    },
+    "SchemaDefinition from SchemaLoader without mergeimports, with base_dir": lambda path: {
+        "schema": YAMLGenerator(str(path), mergeimports=False).schema,
+        "base_dir": str(path.parent),
+    },
     "ohi LinkML backed generator": lambda path: _CountingGenerator(str(path)),
     "YAML text with base_dir": lambda path: {"schema": path.read_text(), "base_dir": str(path.parent)},
     "dict with base_dir": lambda path: {"schema": yaml.safe_load(path.read_text()), "base_dir": str(path.parent)},
@@ -359,6 +401,29 @@ def test_another_generators_import_options_are_used(project):
     assert "concept: Unit" in _concepts(_CountingGenerator(other))
 
 
+@pytest.mark.parametrize("stream", ["StringIO", "closed file"])
+def test_another_ohi_generator_made_from_a_stream(project, stream):
+    """The other generator has read the stream already, so what it read is used."""
+    schema = project / "model" / "measures.yaml"
+    if stream == "StringIO":
+        other = _CountingGenerator(
+            io.StringIO(schema.read_text()), base_dir=str(project), importmap={"units:": "deps/units/"}
+        )
+    else:
+        with schema.open() as file:
+            other = _CountingGenerator(file, importmap={"units:": "../deps/units/"})
+    assert "concept: Unit" in _concepts(_CountingGenerator(other))
+
+
+@pytest.mark.parametrize("mergeimports", [True, None, False])
+def test_mergeimports_false_is_ignored_with_a_warning(relative_project, mergeimports, caplog):
+    with caplog.at_level(logging.WARNING):
+        output = _concepts(_CountingGenerator(str(relative_project), mergeimports=mergeimports))
+    assert "concept: Unit" in output
+    warned = [record for record in caplog.records if "mergeimports" in record.getMessage()]
+    assert bool(warned) == (mergeimports is False)
+
+
 def test_a_url_is_refused():
     with pytest.raises(ValueError, match="never downloads"):
         _CountingGenerator("https://example.org/schema.yaml")
@@ -398,6 +463,11 @@ def test_include_does_not_change_the_given_schemas(relative_project):
     _concepts(_CountingGenerator(schema, include=included))
     assert "Extra" not in schema.classes
     assert included.classes["Measure"].description.startswith("Not merged")
+
+
+def test_another_ohi_generators_include_is_kept(relative_project):
+    other = _CountingGenerator(str(relative_project), include=EXTRA_SCHEMA)
+    assert "concept: Extra" in _concepts(_CountingGenerator(other))
 
 
 def test_include_from_a_url_is_refused(relative_project):

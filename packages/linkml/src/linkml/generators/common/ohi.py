@@ -68,10 +68,11 @@ def ohi_import_options(
 ) -> tuple[dict[str, str], dict[str, str]]:
     """Turn a LinkML-Python import map into ohi LinkML's import options.
 
-    The map is read with LinkML-Python's own ``parse_import_map``, so it takes the same forms, and
-    relative locations are resolved the same way: against the directory of the map file when the
-    map is a path, otherwise against ``base``. Each schema the map holds in memory, as a dict, is
-    handed over as text, under a path in ``schema_directory`` named by :data:`IN_MEMORY_IMPORT_NAME`.
+    The map is read with LinkML-Python's own ``parse_import_map``, so it takes the same forms.
+    Relative locations are resolved against the directory of the map file when the map is a path,
+    also one without a directory part, otherwise against ``base``. Each schema the map holds in
+    memory, as a dict, is handed over as text, under a path in ``schema_directory`` named by
+    :data:`IN_MEMORY_IMPORT_NAME`.
 
     >>> import_map, imports = ohi_import_options(
     ...     {"units:": "deps/units", "https://example.org/core": "/shared/core"}, "/models", "/models/schema"
@@ -96,7 +97,12 @@ def ohi_import_options(
     """
     if importmap is None:
         return {}, {}
-    entries = parse_import_map(str(importmap) if isinstance(importmap, Path) else importmap, str(base))
+    if isinstance(importmap, Path) or (isinstance(importmap, str) and not is_import_map_text(importmap)):
+        # parse_import_map joins the locations to the map's directory only when the path has one.
+        path = Path(importmap).absolute()
+        entries = parse_import_map(path.read_text(), str(path.parent))
+    else:
+        entries = parse_import_map(importmap, str(base))
     import_map: dict[str, str] = {}
     imports: dict[str, str] = {}
     for index, (key, location) in enumerate(entries.items()):
@@ -106,6 +112,18 @@ def ohi_import_options(
             location = in_memory
         import_map[key] = location
     return import_map, imports
+
+
+def is_import_map_text(text: str) -> bool:
+    """Check if an import map is JSON or YAML text, and not a path, as ``parse_import_map`` tells.
+
+    >>> is_import_map_text('{"units:": "deps/units/"}'), is_import_map_text("config/importmap.json")
+    (True, False)
+
+    :param text: the import map, as text.
+    :return: whether it's JSON or YAML text.
+    """
+    return text.strip().startswith("{") or any(character in text for character in "\n\r ")
 
 
 def is_url(text: str) -> bool:
@@ -160,12 +178,17 @@ def schema_source(schema: SchemaInput, base_dir: str | Path | None) -> SchemaSou
         location = schema.schema_location
         if location and not is_url(str(location)) and Path(location).is_file():
             return schema_source(Path(location), base_dir)
-        return schema_source(without_imported_elements(schema.schema), base_dir)
+        return schema_source(schema.schema, base_dir)
+    if isinstance(schema, OhiBackedGenerator):
+        # Its schema may be a file that it has already read.
+        return schema.source
     if isinstance(schema, GeneratorBase):
         return schema_source(schema.schema, base_dir)
     if isinstance(schema, SchemaView):
         return schema_source(schema.schema, base_dir)
     if isinstance(schema, SchemaDefinition):
+        if has_imported_elements(schema):
+            schema = without_imported_elements(schema)
         source_file = str(schema.source_file or "")
         text = yaml_dumper.dumps(schema)
         if source_file and not is_url(source_file) and Path(source_file).is_file():
@@ -193,6 +216,25 @@ def schema_source(schema: SchemaInput, base_dir: str | Path | None) -> SchemaSou
             raise FileNotFoundError(f"no such schema file: {schema}")
         return SchemaSource(location, None, location.parent)
     raise TypeError(f"can't read a schema from a {type(schema).__name__}")
+
+
+def has_imported_elements(schema: SchemaDefinition) -> bool:
+    """Check if a schema holds copies of the elements of its imports, as ``SchemaLoader`` leaves it.
+
+    ``SchemaView.merge_imports`` copies them in too, but empties the imports, so they are the
+    schema's own from then on.
+
+    >>> has_imported_elements(SchemaDefinition(id="https://example.org/s", name="s", imports=["linkml:types"]))
+    False
+
+    :param schema: the schema.
+    :return: whether it has imports, and elements whose ``from_schema`` is another schema.
+    """
+    return bool(schema.imports) and any(
+        element.from_schema not in (None, schema.id)
+        for kind in SCHEMA_ELEMENTS
+        for element in getattr(schema, kind).values()
+    )
 
 
 def without_imported_elements(schema: SchemaDefinition) -> SchemaDefinition:
@@ -300,6 +342,9 @@ class OhiBackedGenerator(GeneratorBase, metaclass=ABCMeta):
       :class:`~linkml_runtime.SchemaView`,
     - another generator, whose schema, :attr:`base_dir` and :attr:`importmap` are used.
 
+    A schema that ``SchemaLoader`` made holds copies of the elements of its imports. These are left
+    out, as ohi LinkML reads the imports itself.
+
     The relative imports of a schema that has a file, including a ``SchemaDefinition`` with a
     ``source_file``, are read from the file's directory. Changes to it in memory are kept. The
     relative imports of a schema without a file are read from :attr:`base_dir`, or else from the
@@ -327,7 +372,7 @@ class OhiBackedGenerator(GeneratorBase, metaclass=ABCMeta):
     """Logging level, 0 is minimum."""
 
     mergeimports: bool | None = True
-    """Legacy option, always assumed to be True."""
+    """Legacy option, always assumed to be True. False is ignored, with a warning."""
 
     source_file_date: str | None = None
     """Modification date of the input source file."""
@@ -363,7 +408,8 @@ class OhiBackedGenerator(GeneratorBase, metaclass=ABCMeta):
 
     Relative locations are relative to the directory of the map file when the map is given as a
     path. Otherwise, including the open file that ``--importmap`` passes, they are relative to
-    :attr:`base_dir`, or else to the directory of :attr:`schema`. LinkML-Python uses the directory
+    :attr:`base_dir`, or else to the directory of :attr:`schema`. An open file is read when the
+    generator is made, so it can be closed before generating. LinkML-Python uses the directory
     of the importing schema instead of the last one. The two differ only when a schema in another
     directory uses the same import map entry.
     """
@@ -386,10 +432,18 @@ class OhiBackedGenerator(GeneratorBase, metaclass=ABCMeta):
         if not self.logger:
             self.logger = logger
         self._init_common()
+        if self.mergeimports is False:
+            self.logger.warning("mergeimports=False has no effect: ohi LinkML always reads the imported elements too.")
         if isinstance(self.schema, GeneratorBase):
             # As in LinkML-Python, the other generator's import options apply, unless these are set.
             self.base_dir = self.base_dir or self.schema.base_dir
             self.importmap = self.importmap if self.importmap is not None else self.schema.importmap
+        if isinstance(self.importmap, TextIOBase):
+            # Read now, as the file may be closed before the schema is loaded. Rewound first, as
+            # parse_import_map does, in case another generator has read it already.
+            if self.importmap.seekable():
+                self.importmap.seek(0)
+            self.importmap = self.importmap.read()
         if isinstance(self.schema, TextIOBase):
             # An open file can be read only once, and may be closed before the schema is loaded.
             self._source = schema_source(self.schema, self.base_dir)

@@ -77,9 +77,13 @@ published at a URL, save a copy of it, and point the import to the copy with ``-
 
    {"https://example.org/core": "vendor/core"}
 
-Locations in an import map file are relative to the file. In an import map given to
-``OssieGenerator`` as a dict, they are relative to ``base_dir``, or else to the directory of the
-schema being generated.
+As with the other generators, the locations in an import map given with ``--importmap`` are
+relative to ``--base-dir``, or else to the directory of the schema being generated, not to the map
+file. The same goes for an import map given to ``OssieGenerator`` as a dict or an open file. Only a
+map given to ``OssieGenerator`` as a path has its locations relative to the map file.
+
+The imported elements are always part of the output, so ``--no-mergeimports`` has no effect. To
+skip the elements that are not used by the classes of the schema, use ``--pruning-mode schema``.
 
 Docs
 ----
