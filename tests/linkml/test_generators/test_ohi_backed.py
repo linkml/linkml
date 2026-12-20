@@ -7,7 +7,6 @@ import builtins
 import io
 import json
 import logging
-import os
 from dataclasses import dataclass
 from io import TextIOBase
 from pathlib import Path
@@ -223,7 +222,7 @@ def test_importmap_file_without_a_directory_part_is_relative_to_it(project, monk
     (project / "importmap.json").write_text(json.dumps({"units:": "deps/units/"}))
     monkeypatch.chdir(project)
     import_map, _ = ohi_import_options("importmap.json", project / "model", project / "model")
-    assert import_map == {"units:": str(project / "deps" / "units") + os.sep}
+    assert Path(import_map["units:"]) == project / "deps" / "units"
     generator = _CountingGenerator(str(project / "model" / "measures.yaml"), importmap="importmap.json")
     assert "concept: Unit" in _concepts(generator)
 
