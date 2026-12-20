@@ -19,7 +19,7 @@ from typing import Any, ClassVar
 
 import click
 
-from linkml.generators.common.ohi import PRUNING_MODES, OhiBackedGenerator, print_versions
+from linkml.generators.common.ohi import PRUNING_MODES, OhiBackedGenerator, check_tree_root, print_versions
 from linkml.utils.generator import shared_arguments
 
 DATA_PACKAGE = "datapackage.json"
@@ -103,12 +103,16 @@ class FrictionlessGenerator(OhiBackedGenerator):
     """Which classes become tables. One of :data:`~linkml.generators.common.ohi.PRUNING_MODES`."""
 
     tree_root: str | None = None
-    """Class to prune from instead of the schema's own ``tree_root``. Only valid with
+    """Class to prune from instead of the schema's own ``tree_root``. Only allowed with
     ``pruning_mode="tree_root"``."""
 
     skip_classes_without_identifier: bool = False
     """Leave out the tables of classes with no identifier. Such a table has no primary key, so no
     other table can refer to it. The tree root always gets a table."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        check_tree_root(self.pruning_mode, self.tree_root)
 
     def as_files(self) -> dict[str, str]:
         """Generate the data package as separate files.
@@ -179,7 +183,10 @@ class FrictionlessGenerator(OhiBackedGenerator):
     "schema - only the classes reachable from the classes defined in the root schema. "
     "skip - all classes.",
 )
-@click.option("--tree-root", help="Tree root class name to use instead of the schema-defined tree_root.")
+@click.option(
+    "--tree-root",
+    help="Tree root class name to use instead of the schema-defined tree_root. Needs --pruning-mode tree_root.",
+)
 @click.option(
     "--skip-classes-without-identifier",
     is_flag=True,

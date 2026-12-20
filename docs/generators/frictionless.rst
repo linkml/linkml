@@ -4,9 +4,10 @@ Frictionless
 Overview
 --------
 
-The Frictionless generator writes a `Frictionless Data Package <https://datapackage.org/>`_ for
-tabular data, for example in the CSV format. Each class becomes a table, described by its own `Table Schema
-<https://datapackage.org/standard/table-schema/>`_, and references between classes become foreign
+The Frictionless generator writes a `Frictionless Data Package
+<https://specs.frictionlessdata.io/data-package/>`_ (v1) for tabular data, for example in the CSV
+format. Each class becomes a table, described by its own `Table Schema
+<https://specs.frictionlessdata.io/table-schema/>`_, and references between classes become foreign
 keys between the tables. Tools such as `frictionless-py <https://framework.frictionlessdata.io/>`_
 can then check CSV files against the package.
 
@@ -53,15 +54,19 @@ What gets generated
      - Frictionless
    * - Schema
      - Data package
-   * - Class that is not abstract
+   * - Class that is not abstract and not a mixin
      - Table: a resource in ``datapackage.json``, with its Table Schema. With
        ``--skip-classes-without-identifier``, only the classes with an identifier
+   * - Mixin
+     - No table. Its slots become fields of the tables of the classes that use it
    * - Slot with a type or enum range
      - Field of each table that uses it
-   * - ``identifier``
+   * - ``identifier`` or ``key``
      - ``primaryKey``
    * - Slot referring to another class
-     - Field holding the other row's identifier, with a ``foreignKeys`` entry for the other table
+     - Field holding the other row's identifier, with a ``foreignKeys`` entry for the other table.
+       No foreign key if the other class has concrete subclasses, because the row may be in the
+       table of a subclass
    * - Slot with an inlined class range
      - ``object`` field, or ``array`` field when inlined as a list
    * - ``multivalued`` slot
@@ -79,18 +84,32 @@ The full mapping is described in the `ohi LinkML documentation
 Choosing the tables
 ^^^^^^^^^^^^^^^^^^^
 
-By default, every class that is not abstract gets a table, including the ones from imported
-schemas. ``--pruning-mode schema`` keeps only the classes reachable from the classes of the root
-schema, and ``--pruning-mode tree_root`` only those reachable from the tree root class (or the
-class given by ``--tree-root``). ``--skip-classes-without-identifier`` also skips the classes
-with no identifier, whose tables have no primary key, so no other table can refer to them. The
-tree root always gets a table.
+By default, every class that is not abstract and not a mixin gets a table, including the ones
+from imported schemas. ``--pruning-mode schema`` keeps only the classes reachable from the classes
+of the root schema, and ``--pruning-mode tree_root`` only those reachable from the tree root class
+(or the class given by ``--tree-root``, which needs ``--pruning-mode tree_root``).
+``--skip-classes-without-identifier`` also skips the classes with no identifier, whose tables have
+no primary key, so no other table can refer to them. The tree root always gets a table.
+
+CSV files
+^^^^^^^^^
+
+The columns are ordered by ``rank``, then by name. Frictionless matches columns by position, so
+the CSV files must use the same order.
+
+An ``array`` or ``object`` field holds JSON in the cell, for example ``["Bob", "Bobby"]`` for a
+``multivalued`` slot.
 
 Limitations
 -----------
 
-The schema has to be a path to a local file. ohi LinkML reads it and resolves its imports
-from disk itself, so a URL or an already-parsed ``SchemaDefinition`` is refused.
+The schema has to be a path to a local file, or the schema itself as YAML text. ohi LinkML reads
+it and resolves its imports from disk itself, so a URL or an already-parsed ``SchemaDefinition``
+is refused.
+
+``any_of`` is not used to pick the type of a field. For example, a slot with ``any_of``
+``integer`` and an enum, and no ``range`` of its own, becomes a ``string`` field without the
+``enum`` constraint.
 
 Docs
 ----

@@ -92,6 +92,20 @@ def test_pruning_mode_drops_unreachable_tables(pruning_mode, tree_root, kept):
         assert tables(generator.as_dict()) == kept
 
 
+@pytest.mark.parametrize("pruning_mode", ["skip", "schema"])
+def test_tree_root_without_tree_root_pruning_is_refused(pruning_mode):
+    """ohi LinkML would ignore ``tree_root`` with these pruning modes, so it is refused instead."""
+    with pytest.raises(ValueError, match="tree_root is only used with pruning_mode 'tree_root'"):
+        FrictionlessGenerator(str(SCHEMA), pruning_mode=pruning_mode, tree_root="Person")
+
+
+def test_cli_tree_root_without_tree_root_pruning_is_refused():
+    """``--tree-root`` alone is an error, not ignored."""
+    result = CliRunner().invoke(cli, [str(SCHEMA), "--tree-root", "Person"])
+    assert result.exit_code != 0
+    assert "tree_root is only used with pruning_mode 'tree_root'" in str(result.exception)
+
+
 def test_skip_classes_without_identifier(package):
     """``--skip-classes-without-identifier`` drops the tables with no primary key, except the tree root."""
     with FrictionlessGenerator(str(SCHEMA), skip_classes_without_identifier=True) as generator:
