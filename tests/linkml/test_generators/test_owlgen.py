@@ -1269,6 +1269,33 @@ def test_permissible_value_mixin_attaches_to_permissible_value(mixins_as_express
         assert (red, RDFS.subClassOf, warm) in g
 
 
+@pytest.mark.parametrize("predicate", ["rdfs:domain", "rdfs:range"])
+@pytest.mark.parametrize("value", ["Person", "test_schema:Person", "http://example.org/test-schema/Person"])
+def test_domain_and_range_annotations_are_iris(predicate: str, value: str) -> None:
+    """An ``rdfs:domain`` or ``rdfs:range`` set through ``annotations`` is an IRI, not a literal (#3545)."""
+    sb = SchemaBuilder()
+    sb.add_class("Person")
+    sb.add_slot("name", annotations={predicate: value})
+    sb.add_defaults()
+    sb.add_prefix("rdfs", str(RDFS))
+    g = _owl_graph(sb)
+    rdfs_predicate = RDFS.domain if predicate == "rdfs:domain" else RDFS.range
+    assert (EX.name, rdfs_predicate, EX.Person) in g
+    assert not any(isinstance(o, Literal) for o in g.objects(EX.name, rdfs_predicate))
+
+
+def test_unresolvable_domain_annotation_stays_literal_with_warning(caplog) -> None:
+    """An ``rdfs:domain`` annotation that names no class, CURIE or IRI is kept as a literal and logged."""
+    sb = SchemaBuilder()
+    sb.add_slot("name", annotations={"rdfs:domain": "Nowhere"})
+    sb.add_defaults()
+    sb.add_prefix("rdfs", str(RDFS))
+    with caplog.at_level(logging.WARNING):
+        g = _owl_graph(sb)
+    assert (EX.name, RDFS.domain, Literal("Nowhere")) in g
+    assert "'Nowhere' is neither a class, an IRI nor a CURIE" in caplog.text
+
+
 def _ontology_iris(g: Graph) -> set[URIRef]:
     """Return the IRIs declared as owl:Ontology in the graph."""
     return set(g.subjects(RDF.type, OWL.Ontology))
