@@ -11,14 +11,14 @@ from typing import Any
 
 import click
 from jsonasobj2 import JsonObj, as_json
-from rdflib import SKOS, XSD, Namespace
+from rdflib import RDF, SKOS, XSD, Namespace
 
 from linkml._version import __version__
 from linkml.utils.deprecation import XSD_ANYURI_AS_IRI_OPTION, deprecated_fields, deprecation_warning
 from linkml.utils.generator import Generator, shared_arguments
 from linkml_runtime.linkml_model.meta import ClassDefinition, EnumDefinition, SlotDefinition
 from linkml_runtime.utils.formatutils import camelcase, underscore
-from linkml_runtime.utils.rdf_terms import type_term
+from linkml_runtime.utils.rdf_terms import TermKind, type_term
 from linkml_runtime.utils.schemaview import SchemaView
 
 ENUM_CONTEXT = {
@@ -70,6 +70,8 @@ class ContextGenerator(Generator):
     _local_slots: set | None = field(default=None, repr=False)
     _external_classes: set | None = field(default=None, repr=False)
     _external_slots: set | None = field(default=None, repr=False)
+    _source_view: SchemaView | None = field(default=None, repr=False)
+    _source_schema: Any = field(default=None, init=False, repr=False)
     use_curies: bool = False
     """If true, use class_uri/slot_uri CURIEs as class and non-identifier slot
     context keys. Identifier slots retain their slot-name key and map to ``@id``.
@@ -86,6 +88,7 @@ class ContextGenerator(Generator):
     frame_root: str | None = None
 
     def __post_init__(self) -> None:
+        self._source_schema = self.schema
         if self.xsd_anyuri_as_iri is not None:
             deprecation_warning(XSD_ANYURI_AS_IRI_OPTION, stack_level=4)
         super().__post_init__()
@@ -359,6 +362,19 @@ class ContextGenerator(Generator):
         if self.exclude_external_imports and slot.name in self._external_slots:
             return
 
+        # SchemaLoader materializes attributes as additional slots. A shadowing
+        # attribute is represented by its class-scoped definition instead, so it
+        # must not overwrite the top-level rdf:type term.
+        global_slot = self.schema.slots.get(aliased_slot_name)
+        if (
+            slot.name != aliased_slot_name
+            and global_slot is not None
+            and self._slot_uri_is_rdf_type(global_slot)
+            and slot.owner in self.schema.classes
+            and aliased_slot_name in self.schema.classes[slot.owner].attributes
+        ):
+            return
+
         if slot.identifier:
             slot_def = "@id"
         else:
@@ -406,13 +422,20 @@ class ContextGenerator(Generator):
                     else:
                         slot_def["@container"] = "@set"
 
-                self._build_element_id(slot_def, slot.slot_uri)
-                self.add_mappings(slot)
+                # Only scalar IRI values can safely use the JSON-LD @type keyword.
+                if self._is_type_alias(slot, slot.range):
+                    container = slot_def.get("@container")
+                    slot_def = {"@id": "@type"}
+                    # JSON-LD only permits @set as a container on an @type alias.
+                    if container == "@set":
+                        slot_def["@container"] = container
+                else:
+                    self._build_element_id(slot_def, slot.slot_uri)
+                    self.add_mappings(slot)
+
         if slot_def:
-            if slot.identifier:
-                # Identifier slots map to the JSON-LD @id keyword. The context key
-                # must be the slot *name* (the term used in instance data), not a
-                # CURIE — even when --use-curies is enabled.
+            if slot.identifier or self._is_type_alias(slot, slot.range):
+                # Keyword aliases must use a term rather than a compact IRI.
                 key = underscore(aliased_slot_name)
             elif self.use_curies:
                 key = self._curie(slot)
@@ -454,6 +477,22 @@ class ContextGenerator(Generator):
             return None
         return view.induced_type(type_name).uri
 
+    def _slot_uri_is_rdf_type(self, slot: SlotDefinition) -> bool:
+        """Return whether the slot predicate resolves to rdf:type."""
+        if not slot.slot_uri:
+            return False
+        slot_uri = self.namespaces.uri_for(slot.slot_uri)
+        return slot_uri == RDF.type
+
+    def _is_type_alias(self, slot: SlotDefinition, range_name: str | None) -> bool:
+        """Whether the slot has an unambiguous scalar IRI-valued rdf:type range."""
+        return bool(
+            self._slot_uri_is_rdf_type(slot)
+            and not slot.any_of
+            and range_name in self.schema.types
+            and type_term(self.type_schemaview(), range_name).kind == TermKind.IRI
+        )
+
     def _build_scoped_context(self, cls: ClassDefinition) -> dict:
         """Build a scoped JSON-LD context for class-level slot range overrides.
 
@@ -464,26 +503,65 @@ class ContextGenerator(Generator):
         """
         scoped: dict = {}
 
-        def _add_if_type_differs(slot_name: str, override_range: str) -> None:
+        def _add_if_type_differs(slot_name: str, override_range: str, attribute: bool = False) -> None:
             """Add a scoped entry if the override's @type differs from the global slot's @type."""
             global_slot = self.schema.slots[slot_name]
+            effective_slot = global_slot
+            effective_uri = global_slot.slot_uri
+            if attribute and self._slot_uri_is_rdf_type(global_slot):
+                if self._source_view is None:
+                    self._source_view = SchemaView(
+                        self._source_schema, importmap=self.importmap, base_dir=self.base_dir
+                    )
+                effective_slot = self._source_view.induced_slot(slot_name, cls.name)
+                effective_uri = self._source_view.get_uri(effective_slot)
             global_type = self._resolve_slot_type(global_slot.range) if global_slot.range else None
             override_type = self._resolve_slot_type(override_range)
-            if override_type == global_type:
+            global_alias = self._is_type_alias(global_slot, global_slot.range)
+            different_predicate = (
+                attribute
+                and self._slot_uri_is_rdf_type(global_slot)
+                and (self.namespaces.uri_for(effective_uri) != self.namespaces.uri_for(global_slot.slot_uri))
+            )
+            # Shadowing attributes have their own effective predicate and thus
+            # their own CURIE key; a compact IRI cannot map to another IRI.
+            curie_key = self.use_curies and not global_slot.identifier and (not global_alias or different_predicate)
+            override_alias = self._is_type_alias(effective_slot, override_range) and not curie_key
+            if (
+                override_type == global_type
+                and override_alias == global_alias
+                and effective_uri == global_slot.slot_uri
+            ):
                 return
             entry: dict = {}
-            self._build_element_id(entry, global_slot.slot_uri)
-            if override_type is not None:
-                entry["@type"] = override_type
-            if self.use_curies and not global_slot.identifier:
-                scoped[self._curie(global_slot)] = entry
+            if override_alias:
+                entry["@id"] = "@type"
+            else:
+                if curie_key and different_predicate:
+                    # A short default-vocabulary term may itself be an alias.
+                    entry["@id"] = str(self.namespaces.uri_for(effective_uri))
+                else:
+                    self._build_element_id(entry, effective_uri)
+                if override_type is not None:
+                    entry["@type"] = override_type
+            if self._slot_uri_is_rdf_type(global_slot) and self.fix_multivalue_containers and global_slot.multivalued:
+                if global_slot.inlined and not global_slot.inlined_as_list:
+                    if not override_alias:
+                        entry["@container"] = "@index"
+                else:
+                    entry["@container"] = "@set"
+            if curie_key:
+                scoped_key = (
+                    self._source_view.get_curie(effective_slot) if different_predicate else self._curie(global_slot)
+                )
+                scoped[scoped_key] = entry
             else:
                 scoped[underscore(slot_name)] = entry
 
         # Check attributes that shadow global slots
         for attr_name, attr in cls.attributes.items():
             if attr.range and attr_name in self.schema.slots:
-                _add_if_type_differs(attr_name, attr.range)
+                _add_if_type_differs(attr_name, attr.range, attribute=True)
 
         # Check slot_usage overrides
         for usage_name, usage in cls.slot_usage.items():

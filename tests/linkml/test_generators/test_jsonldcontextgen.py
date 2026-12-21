@@ -1,9 +1,11 @@
 import json
 import re
 import textwrap
+from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
+from pydantic import BaseModel
 from rdflib import OWL, RDF, XSD, Graph, Literal, URIRef
 
 from linkml.generators import ContextGenerator, JSONLDGenerator, OwlSchemaGenerator
@@ -11,6 +13,9 @@ from linkml.generators.jsonldcontextgen import ContextGenerator as FrameContextG
 from linkml.generators.jsonldcontextgen import cli as jsonld_context_cli
 from linkml.generators.owlgen import cli as owl_cli
 from linkml.utils.deprecation import EMITTED, XSD_ANYURI_AS_IRI_OPTION
+from linkml_runtime.dumpers import yaml_dumper
+from linkml_runtime.dumpers.rdflib_dumper import RDFLibDumper
+from linkml_runtime.utils.schemaview import SchemaView
 from tests.linkml.utils.compare_jsonld_context import CompareJsonldContext
 from tests.linkml.utils.validate_jsonld_context import RdfExpectations
 
@@ -57,6 +62,69 @@ def test_expected_rdf(input_path, schema):
     output = JSONLDGenerator(schema_path).serialize()
     rdf_expects = RdfExpectations(schema_path, json.loads(output))
     rdf_expects.check_expectations()
+
+
+@pytest.mark.parametrize("fix_multivalue_containers", [True, False])
+def test_multivalued_rdf_type_slot_preserves_rdf_triples(tmp_path, fix_multivalue_containers):
+    """A multivalued rdf:type slot should expand to the same RDF types with either container policy.
+    This is a regression test for issue #4057."""
+    schema_file = tmp_path / "rdf_type_roundtrip.yaml"
+    schema_file.write_text(
+        textwrap.dedent(
+            """\
+            id: https://example.org/rdf-type-roundtrip
+            name: rdf-type-roundtrip
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              ex: https://example.org/rdf-type-roundtrip/
+              rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+            imports:
+              - linkml:types
+            default_prefix: ex
+            default_range: string
+            classes:
+              MyClass:
+                attributes:
+                  type_field:
+                    range: uriorcurie
+                    multivalued: true
+                    slot_uri: rdf:type
+            """
+        ),
+        encoding="utf-8",
+    )
+    context = json.loads(
+        ContextGenerator(
+            str(schema_file),
+            mergeimports=True,
+            fix_multivalue_containers=fix_multivalue_containers,
+        ).serialize()
+    )["@context"]
+    expected_context_entry = {"@id": "@type"}
+    if fix_multivalue_containers:
+        expected_context_entry["@container"] = "@set"
+    assert context["type_field"] == expected_context_entry
+
+    subject = URIRef("https://example.org/instance")
+    expected_types = {
+        URIRef("https://example.org/Person"),
+        URIRef("https://example.org/Agent"),
+    }
+    document = {
+        "@context": context,
+        "@id": str(subject),
+        "type_field": [str(type_iri) for type_iri in expected_types],
+    }
+
+    graph = Graph().parse(data=json.dumps(document), format="json-ld")
+
+    # The @type alias must emit one rdf:type triple per value, regardless of
+    # whether the context opts into @container: @set.
+    assert set(graph.objects(subject, RDF.type)) == expected_types
+
+    # Verify the RDF graph survives serialization and parsing unchanged.
+    round_tripped_graph = Graph().parse(data=graph.serialize(format="turtle"), format="turtle")
+    assert graph.isomorphic(round_tripped_graph)
 
 
 def test_emit_frame_inline_rules(tmp_path):
@@ -1548,3 +1616,497 @@ def test_identifier_context_round_trips_to_rdf(tmp_path, use_curies):
 
     ex = "https://example.org/identifier-test/"
     assert set(graph) == {(URIRef(ex + "thing1"), URIRef(ex + "name"), Literal("n"))}
+
+
+@pytest.mark.parametrize("use_curies", [True, False])
+@pytest.mark.parametrize("fix_multivalue_containers", [True, False])
+def test_any_slot_with_rdf_type_uri_aliases_type(tmp_path, use_curies, fix_multivalue_containers):
+    """IRI-valued rdf:type slots alias @type, including non-designators and lists."""
+    schema_file = tmp_path / "rdf_type_uri.yaml"
+    schema_file.write_text(
+        textwrap.dedent(
+            """            id: https://example.org/rdf-type-uri-test
+            name: rdf-type-uri-test
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              ex: https://example.org/rdf-type-uri-test/
+              rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+            imports:
+              - linkml:types
+            default_prefix: ex
+            default_range: string
+            classes:
+              MyClass:
+                attributes:
+                  id:
+                    identifier: true
+                    range: uriorcurie
+
+                  type_field:
+                    range: uriorcurie
+                    slot_uri: rdf:type
+                    description: "Not a designator, just happens to use rdf:type as its predicate"
+
+                  multi_type_field:
+                    range: uriorcurie
+                    multivalued: true
+                    slot_uri: rdf:type
+                    description: "Multivalued slot with rdf:type URI"
+            """
+        )
+    )
+    generator = ContextGenerator(
+        str(schema_file),
+        mergeimports=True,
+        use_curies=use_curies,
+        fix_multivalue_containers=fix_multivalue_containers,
+    )
+    ctx = json.loads(generator.serialize())["@context"]
+
+    # Single-valued slot with slot_uri=rdf:type should map to @type keyword
+    assert ctx.get("type_field") == {"@id": "@type"}, (
+        "Slot with slot_uri=rdf:type should map to @type keyword (not slot name key)"
+    )
+
+    # Multivalued slots should follow the same container option as other slots.
+    expected_multi_type_field = {"@id": "@type"}
+    if fix_multivalue_containers:
+        expected_multi_type_field["@container"] = "@set"
+    assert ctx.get("multi_type_field") == expected_multi_type_field
+
+    # Verify no CURIE alias is used for these slots (use slot name instead)
+    assert "rdf:type" not in ctx, "Should not emit rdf:type as a context key"
+
+
+@pytest.mark.parametrize("use_curies", [True, False])
+@pytest.mark.parametrize("fix_multivalue_containers", [True, False])
+@pytest.mark.parametrize("multivalued", [True, False])
+def test_imported_rdf_type_slot_preserves_rdf_triples(
+    tmp_path: Path, use_curies: bool, fix_multivalue_containers: bool, multivalued: bool
+) -> None:
+    """An inherited slot and its RDF prefix from an imported schema retain @type semantics."""
+    imported_schema = Path(__file__).parents[1] / "test_prefixes" / "input" / "prefixtest.yaml"
+    # Vary cardinality in a test-local copy without redefining the imported RDF mapping.
+    imported_view = SchemaView(str(imported_schema))
+    imported_slot = imported_view.get_slot("type")
+    imported_slot.multivalued = multivalued
+    yaml_dumper.dump(imported_view.schema, to_file=str(tmp_path / "base.yaml"))
+    schema_file = tmp_path / "derived.yaml"
+    schema_file.write_text(
+        textwrap.dedent(
+            """\
+            id: https://example.org/derived
+            name: derived
+            prefixes:
+              ex: https://example.org/derived/
+            imports:
+              - base
+            default_prefix: ex
+            classes:
+              Base:
+                slots:
+                  - type
+              Derived:
+                is_a: Base
+            """
+        ),
+        encoding="utf-8",
+    )
+    # The predicate and RDF prefix come only from the imported fixture's type slot.
+    view = SchemaView(str(schema_file))
+    assert "type" not in view.all_slots(imports=False)
+    assert "rdf" not in view.schema.prefixes
+    slot = view.induced_slot("type", "Derived")
+    assert slot.slot_uri == "rdf:type"
+    assert bool(slot.multivalued) == multivalued
+
+    context = json.loads(
+        ContextGenerator(
+            str(schema_file),
+            mergeimports=True,
+            use_curies=use_curies,
+            fix_multivalue_containers=fix_multivalue_containers,
+        ).serialize()
+    )["@context"]
+    expected_entry = {"@id": "@type"}
+    if multivalued and fix_multivalue_containers:
+        expected_entry["@container"] = "@set"
+    assert context["type"] == expected_entry
+    assert "rdf:type" not in context
+
+    subject = URIRef("https://example.org/instance")
+    types = ["ex:Person", "ex:Agent"] if multivalued else ["ex:Person"]
+    document = {
+        "@context": context,
+        "@id": str(subject),
+        "type": types if multivalued else types[0],
+    }
+    graph = Graph().parse(data=json.dumps(document), format="json-ld")
+    assert set(graph) == {
+        (subject, RDF.type, URIRef(f"https://example.org/derived/{type_name.split(':')[1]}")) for type_name in types
+    }
+
+
+@pytest.mark.parametrize("use_curies", [True, False])
+@pytest.mark.parametrize("fix_multivalue_containers", [True, False])
+def test_inlined_rdf_type_slot_never_uses_index(tmp_path, use_curies, fix_multivalue_containers):
+    """An inlined multivalued type alias must remain valid JSON-LD and produce RDF types."""
+    schema_file = tmp_path / "inlined_type.yaml"
+    schema_file.write_text(
+        textwrap.dedent(
+            """\
+            id: https://example.org/inlined-type
+            name: inlined-type
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              ex: https://example.org/inlined-type/
+              rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+            imports:
+              - linkml:types
+            default_prefix: ex
+            classes:
+              MyClass:
+                attributes:
+                  types:
+                    range: uriorcurie
+                    slot_uri: rdf:type
+                    multivalued: true
+                    inlined: true
+                    inlined_as_list: false
+            """
+        )
+    )
+    context = json.loads(
+        ContextGenerator(
+            str(schema_file),
+            mergeimports=True,
+            use_curies=use_curies,
+            fix_multivalue_containers=fix_multivalue_containers,
+        ).serialize()
+    )["@context"]
+    assert context["types"] == {"@id": "@type"}
+    subject = URIRef("https://example.org/instance")
+    document = {"@context": context, "@id": str(subject), "types": ["ex:Person", "ex:Agent"]}
+    graph = Graph().parse(data=json.dumps(document), format="json-ld")
+    assert set(graph) == {
+        (subject, RDF.type, URIRef(f"https://example.org/inlined-type/{name}")) for name in ("Person", "Agent")
+    }
+
+
+@pytest.mark.parametrize("use_curies", [True, False])
+@pytest.mark.parametrize("range_name", ["uriorcurie", "string"])
+def test_rdf_type_values_match_dumper(tmp_path: Path, use_curies: bool, range_name: str) -> None:
+    """The JSON-LD predicate and object agree with RDFLibDumper for nodes and literals."""
+    schema_file = tmp_path / "rdf_type_values.yaml"
+    schema_file.write_text(
+        textwrap.dedent(
+            f"""\
+            id: https://example.org/type-values
+            name: type-values
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              ex: https://example.org/type-values/
+              rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+            imports: [linkml:types]
+            default_prefix: ex
+            classes:
+              MyClass:
+                attributes:
+                  id:
+                    identifier: true
+                    range: uriorcurie
+                  kind:
+                    range: {range_name}
+                    slot_uri: rdf:type
+                    designates_type: true
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    class MyClass(BaseModel):
+        """Minimal instance for the real RDF dumper."""
+
+        id: str
+        kind: str
+
+    value = "ex:Person"
+    subject = URIRef("https://example.org/type-values/instance")
+    obj = URIRef("https://example.org/type-values/Person") if range_name == "uriorcurie" else Literal(value)
+    expected = {(subject, RDF.type, obj)}
+    dumped = RDFLibDumper().as_rdf_graph(MyClass(id="ex:instance", kind=value), SchemaView(str(schema_file)))
+    context = json.loads(ContextGenerator(str(schema_file), mergeimports=True, use_curies=use_curies).serialize())[
+        "@context"
+    ]
+    key = "rdf:type" if use_curies and range_name == "string" else "kind"
+    assert context[key] == ({"@id": "@type"} if range_name == "uriorcurie" else {"@id": "rdf:type"})
+    parsed = Graph().parse(data=json.dumps({"@context": context, "id": "ex:instance", key: value}), format="json-ld")
+    assert set(dumped) == expected
+    assert set(parsed) == expected
+
+
+@pytest.mark.parametrize("use_curies", [True, False])
+def test_rdf_type_default_string_range_matches_dumper(tmp_path: Path, use_curies: bool) -> None:
+    """An rdf:type attribute inherits a literal string range from the schema default."""
+    schema_file = tmp_path / "default_string_type.yaml"
+    schema_file.write_text(
+        textwrap.dedent(
+            """\
+            id: https://example.org/default-string-type
+            name: default-string-type
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              ex: https://example.org/default-string-type/
+              rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+            imports: [linkml:types]
+            default_prefix: ex
+            default_range: string
+            classes:
+              MyClass:
+                attributes:
+                  id:
+                    identifier: true
+                    range: uriorcurie
+                  kind:
+                    slot_uri: rdf:type
+                    designates_type: true
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    class MyClass(BaseModel):
+        """Minimal instance for the real RDF dumper."""
+
+        id: str
+        kind: str
+
+    view = SchemaView(str(schema_file))
+    assert view.induced_slot("kind", "MyClass").range == "string"
+    subject = URIRef("https://example.org/default-string-type/instance")
+    expected = {(subject, RDF.type, Literal("ex:Person"))}
+    dumped = RDFLibDumper().as_rdf_graph(MyClass(id="ex:instance", kind="ex:Person"), view)
+    context = json.loads(ContextGenerator(str(schema_file), mergeimports=True, use_curies=use_curies).serialize())[
+        "@context"
+    ]
+    key = "rdf:type" if use_curies else "kind"
+    assert context[key] == {"@id": "rdf:type"}
+    document = {"@context": context, "id": "ex:instance", key: "ex:Person"}
+    parsed = Graph().parse(data=json.dumps(document), format="json-ld")
+    assert set(dumped) == expected
+    assert set(parsed) == expected
+
+
+@pytest.mark.parametrize("use_curies", [True, False])
+@pytest.mark.parametrize("range_name", ["string", "MissingRange", "TextURI", "MyEnum", "MyClass"])
+def test_non_scalar_iri_rdf_type_ranges_are_not_aliases(tmp_path: Path, use_curies: bool, range_name: str) -> None:
+    """Unknown, literal, enum and object ranges do not imply a scalar IRI."""
+    schema_file = tmp_path / "other_type_ranges.yaml"
+    schema_file.write_text(
+        textwrap.dedent(
+            f"""\
+            id: https://example.org/other-type-ranges
+            name: other-type-ranges
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              ex: https://example.org/other-type-ranges/
+              rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+            imports: [linkml:types]
+            default_prefix: ex
+            types:
+              TextURI:
+                typeof: string
+                uri: xsd:anyURI
+            enums:
+              MyEnum:
+                permissible_values:
+                  value: {{}}
+            classes:
+              MyClass:
+                attributes:
+                  kind:
+                    slot_uri: rdf:type
+                    range: {range_name}
+            """
+        ),
+        encoding="utf-8",
+    )
+    if range_name == "MissingRange":
+        # SchemaLoader rejects an unknown range before any context can be emitted.
+        with pytest.raises(ValueError, match="unrecognized range"):
+            ContextGenerator(str(schema_file), mergeimports=True, use_curies=use_curies)
+        return
+    context = json.loads(ContextGenerator(str(schema_file), mergeimports=True, use_curies=use_curies).serialize())[
+        "@context"
+    ]
+    key = "rdf:type" if use_curies else "kind"
+    assert context[key]["@id"] == "rdf:type"
+
+
+@pytest.mark.parametrize("use_curies", [True, False])
+def test_iri_and_literal_rdf_type_terms_coexist(tmp_path: Path, use_curies: bool) -> None:
+    """An IRI keyword alias and a literal predicate term coexist without overwriting."""
+    schema_file = tmp_path / "coexisting_type_terms.yaml"
+    schema_file.write_text(
+        textwrap.dedent(
+            """\
+            id: https://example.org/type-terms
+            name: type-terms
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              ex: https://example.org/type-terms/
+              rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+            imports: [linkml:types]
+            default_prefix: ex
+            slots:
+              node_type:
+                slot_uri: rdf:type
+                range: uriorcurie
+              text_type:
+                slot_uri: rdf:type
+                range: string
+            classes:
+              MyClass:
+                slots: [node_type, text_type]
+            """
+        ),
+        encoding="utf-8",
+    )
+    context = json.loads(ContextGenerator(str(schema_file), mergeimports=True, use_curies=use_curies).serialize())[
+        "@context"
+    ]
+    literal_key = "rdf:type" if use_curies else "text_type"
+    assert context["node_type"] == {"@id": "@type"}
+    assert context[literal_key] == {"@id": "rdf:type"}
+    subject = URIRef("https://example.org/type-terms/instance")
+    document = {"@context": context, "@id": str(subject), "node_type": "ex:Person", literal_key: "person"}
+    graph = Graph().parse(data=json.dumps(document), format="json-ld")
+    assert set(graph) == {
+        (subject, RDF.type, URIRef("https://example.org/type-terms/Person")),
+        (subject, RDF.type, Literal("person")),
+    }
+
+
+@pytest.mark.parametrize("use_curies", [True, False])
+@pytest.mark.parametrize("override_mechanism", ["attributes", "attributes_explicit", "slot_usage"])
+@pytest.mark.parametrize("global_range,override_range", [("uriorcurie", "string"), ("string", "uriorcurie")])
+def test_scoped_rdf_type_range_matches_dumper(
+    tmp_path: Path, use_curies: bool, override_mechanism: str, global_range: str, override_range: str
+) -> None:
+    """Class range overrides redefine the same term and preserve actual RDF output."""
+    schema_file = tmp_path / "scoped_type.yaml"
+    mechanism = "attributes" if override_mechanism == "attributes_explicit" else override_mechanism
+    explicit_uri = "slot_uri: rdf:type" if override_mechanism == "attributes_explicit" else ""
+    schema_file.write_text(
+        textwrap.dedent(
+            f"""\
+            id: https://example.org/scoped-type
+            name: scoped-type
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              ex: https://example.org/scoped-type/
+              rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+            imports: [linkml:types]
+            default_prefix: ex
+            slots:
+              id:
+                identifier: true
+                range: uriorcurie
+              kind:
+                slot_uri: rdf:type
+                range: {global_range}
+            classes:
+              MyClass:
+                slots: [id, kind]
+                {mechanism}:
+                  kind:
+                    range: {override_range}
+                    {explicit_uri}
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    class MyClass(BaseModel):
+        """Minimal instance for the real RDF dumper."""
+
+        id: str
+        kind: str
+
+    subject = URIRef("https://example.org/scoped-type/instance")
+    value = "ex:Person"
+    obj = URIRef("https://example.org/scoped-type/Person") if override_range == "uriorcurie" else Literal(value)
+    predicate = URIRef("https://example.org/scoped-type/kind") if override_mechanism == "attributes" else RDF.type
+    expected = {(subject, predicate, obj), (subject, RDF.type, URIRef("https://example.org/scoped-type/MyClass"))}
+    dumped = RDFLibDumper().as_rdf_graph(MyClass(id="ex:instance", kind=value), SchemaView(str(schema_file)))
+    context = json.loads(ContextGenerator(str(schema_file), mergeimports=True, use_curies=use_curies).serialize())[
+        "@context"
+    ]
+    class_key = "ex:MyClass" if use_curies else "MyClass"
+    key = "rdf:type" if use_curies and global_range == "string" else "kind"
+    assert context[key] == ({"@id": "@type"} if global_range == "uriorcurie" else {"@id": "rdf:type"})
+    if override_mechanism == "attributes":
+        scoped_entry = {"@id": "https://example.org/scoped-type/kind" if use_curies else "kind"}
+        if override_range == "uriorcurie":
+            scoped_entry["@type"] = "@id"
+    else:
+        scoped_entry = (
+            {"@id": "rdf:type", "@type": "@id"}
+            if override_range == "uriorcurie" and key == "rdf:type"
+            else {"@id": "@type"}
+            if override_range == "uriorcurie"
+            else {"@id": "rdf:type"}
+        )
+    scoped_key = "ex:kind" if use_curies and override_mechanism == "attributes" else key
+    assert context[class_key]["@context"][scoped_key] == scoped_entry
+    document = {"@context": context, "@type": class_key, "id": "ex:instance", scoped_key: value}
+    parsed = Graph().parse(data=json.dumps(document), format="json-ld")
+    assert set(dumped) == expected
+    assert set(parsed) == expected
+
+
+@pytest.mark.parametrize("use_curies", [True, False])
+def test_slot_with_custom_uri_not_rdf_type(tmp_path, use_curies):
+    """A slot with custom slot_uri (not rdf:type) should NOT map to @type keyword.
+
+    This test verifies that the @type keyword is only used when slot_uri
+    is explicitly rdf:type, not for other URIs.
+    """
+    schema_file = tmp_path / "custom_slot_uri.yaml"
+    schema_file.write_text(
+        textwrap.dedent(
+            """            id: https://example.org/custom-uri-test
+            name: custom-uri-test
+            prefixes:
+              linkml: https://w3id.org/linkml/
+              ex: https://example.org/custom-uri-test/
+              custom: https://example.org/custom/
+            imports:
+              - linkml:types
+            default_prefix: ex
+            default_range: string
+            classes:
+              MyClass:
+                attributes:
+                  id:
+                    identifier: true
+                    range: uriorcurie
+
+                  type_designator:
+                    range: uriorcurie
+                    slot_uri: custom:myTypeSlot
+                    designates_type: true
+                    description: "Designator-like slot but with custom slot_uri"
+            """
+        )
+    )
+    generator = ContextGenerator(str(schema_file), mergeimports=True, use_curies=use_curies)
+    ctx = json.loads(generator.serialize())["@context"]
+
+    # Determine the expected key based on use_curies setting
+    if use_curies:
+        expected_key = "custom:myTypeSlot"
+    else:
+        expected_key = "type_designator"
+
+    assert ctx[expected_key] == {"@id": "custom:myTypeSlot", "@type": "@id"}
