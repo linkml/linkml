@@ -1,0 +1,5 @@
+@prefix : <https://example.org/basic/> .
+
+[] a :SomeClass ;
+    :some_other_slot 123 ;
+    :some_slot "some value" .

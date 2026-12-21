@@ -1,0 +1,13 @@
+id: https://example.org/negative/undefinedRange/
+name: undefinedRange
+description: The range of a slot names a class that does not exist
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+classes:
+  SomeClass:
+    tree_root: true
+    attributes:
+      some_slot:
+        range: MissingClass

@@ -1,0 +1,21 @@
+id: https://example.org/rank/zero/
+name: zero
+
+prefixes:
+  linkml: https://w3id.org/linkml/
+  zero: https://example.org/rank/zero/
+default_prefix: zero
+
+imports:
+  - linkml:types
+
+slots:
+  zero_rank_slot:
+    range: string
+    rank: 0
+
+classes:
+  SomeClass:
+    tree_root: true
+    slots:
+      - zero_rank_slot
