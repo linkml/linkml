@@ -1,3 +1,5 @@
+import re
+
 from linkml.generators.common.ifabsent_processor import IfAbsentProcessor
 from linkml_runtime.linkml_model import (
     ClassDefinition,
@@ -5,6 +7,16 @@ from linkml_runtime.linkml_model import (
     SlotDefinition,
 )
 from linkml_runtime.utils.namespaces import META_URI
+
+_NUMBER = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
+_INTEGER = re.compile(r"^[+-]?\d+$")
+
+
+def _number(default_value: str, pattern: re.Pattern, slot: SlotDefinition) -> str:
+    """Return a numeric ifabsent value as written, after checking that it is a plain number."""
+    if not pattern.match(default_value.strip()):
+        raise ValueError(f"The ifabsent value `{slot.ifabsent}` of the `{slot.name}` slot is not a valid number")
+    return default_value.strip()
 
 
 class PythonIfAbsentProcessor(IfAbsentProcessor):
@@ -47,16 +59,16 @@ class PythonIfAbsentProcessor(IfAbsentProcessor):
         return "False"
 
     def map_integer_default_value(self, default_value: str, slot: SlotDefinition, cls: ClassDefinition):
-        return default_value
+        return _number(default_value, _INTEGER, slot)
 
     def map_float_default_value(self, default_value: str, slot: SlotDefinition, cls: ClassDefinition):
-        return default_value
+        return _number(default_value, _NUMBER, slot)
 
     def map_double_default_value(self, default_value: str, slot: SlotDefinition, cls: ClassDefinition):
-        return default_value
+        return _number(default_value, _NUMBER, slot)
 
     def map_decimal_default_value(self, default_value: str, slot: SlotDefinition, cls: ClassDefinition):
-        return default_value
+        return _number(default_value, _NUMBER, slot)
 
     def map_time_default_value(self, hour: str, minutes: str, seconds: str, slot: SlotDefinition, cls: ClassDefinition):
         return f"time({int(hour)}, {int(minutes)}, {int(seconds)})"
@@ -102,7 +114,7 @@ class PythonIfAbsentProcessor(IfAbsentProcessor):
     def map_enum_default_value(
         self, enum_name: EnumDefinitionName, permissible_value_name: str, slot: SlotDefinition, cls: ClassDefinition
     ):
-        return f"'{permissible_value_name}'"
+        return repr(str(permissible_value_name))
 
     def map_nc_name_default_value(self, default_value: str, slot: SlotDefinition, cls: ClassDefinition):
         raise NotImplementedError()
