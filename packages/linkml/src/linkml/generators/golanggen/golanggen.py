@@ -155,6 +155,7 @@ class GolangGenerator(OOCodeGenerator):
 
     This generator creates idiomatic Go structs with JSON tags from LinkML class definitions.
     It supports:
+
     - Struct generation from classes
     - Const blocks from enums
     - Inheritance via struct embedding
@@ -770,6 +771,8 @@ def cli(
     Generate Golang structs from a LinkML schema.
 
     This generator produces idiomatic Go code with:
+
+    \b
     - Structs for classes
     - Const blocks for enums
     - JSON tags for serialization
