@@ -1041,18 +1041,6 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
         own ``globals()``.
 
         @return: the helper definition, or "" if no generated class has enum slots
-
-        NOTE: Python style wants 2 blank lines before a top-level ``def``. The code
-        below only gets that right sometimes. If no class in this module has an
-        identifier/key slot, ``gen_references()`` prints nothing and we get 2 blank
-        lines, which is correct. If some class does have one, ``gen_references()``
-        prints a small class just above, and we only get 1 blank line.
-
-        This is a pre-existing issue - it does not break anything, and generated files
-        are not run through the ``ruff`` auto-formatter. The very next join in this
-        same method, from ``gen_references()`` into ``@dataclass``, has the same kind
-        of mismatch. Fixing it here would mean this method has to know what
-        ``gen_references()`` printed, just to get a blank line right. Just flagging it.
         """
         if not any(self.enum_slots_for(cls) for cls in self.schema.classes.values() if not cls.imported_from):
             return ""
@@ -1099,7 +1087,7 @@ def {self.enum_coercion_helper}(cls: type, name: str, value: Any) -> Any:
             f"    _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {{{mapping}}}\n"
             "\n"
             "    def __setattr__(self, name: str, value: Any) -> None:\n"
-            f"        super().__setattr__(name, {self.enum_coercion_helper}(type(self), name, value))\n"
+            f"        super().__setattr__(name, {self.enum_coercion_helper}(__class__, name, value))\n"
         )
 
     # sort classes such that if C is a child of P then C appears after P in the list

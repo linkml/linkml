@@ -1550,7 +1550,7 @@ class PredicateMapping(YAMLRoot):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False), "causal_mechanism_qualifier": ("CausalMechanismQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -3178,7 +3178,7 @@ class RetrievalSource(InformationContentEntity):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"resource_role": ("ResourceRoleEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 class PhysicalEssenceOrOccurrent(YAMLRoot):
@@ -3772,7 +3772,7 @@ class ChemicalEntity(NamedThing):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"available_from": ("DrugAvailabilityEnum", True)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -3810,7 +3810,7 @@ class MolecularEntity(ChemicalEntity):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"available_from": ("DrugAvailabilityEnum", True)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -3847,7 +3847,7 @@ class SmallMolecule(MolecularEntity):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"available_from": ("DrugAvailabilityEnum", True)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -3891,7 +3891,7 @@ class ChemicalMixture(ChemicalEntity):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"available_from": ("DrugAvailabilityEnum", True), "highest_FDA_approval_status": ("ApprovalStatusEnum", False), "drug_regulatory_status_world_wide": ("ApprovalStatusEnum", False), "routes_of_delivery": ("DrugDeliveryEnum", True)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -3940,7 +3940,7 @@ class NucleicAcidEntity(MolecularEntity):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"available_from": ("DrugAvailabilityEnum", True)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -4077,7 +4077,7 @@ class MolecularMixture(ChemicalMixture):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"available_from": ("DrugAvailabilityEnum", True), "highest_FDA_approval_status": ("ApprovalStatusEnum", False), "drug_regulatory_status_world_wide": ("ApprovalStatusEnum", False), "routes_of_delivery": ("DrugDeliveryEnum", True)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -4112,7 +4112,7 @@ class ComplexMolecularMixture(ChemicalMixture):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"available_from": ("DrugAvailabilityEnum", True), "highest_FDA_approval_status": ("ApprovalStatusEnum", False), "drug_regulatory_status_world_wide": ("ApprovalStatusEnum", False), "routes_of_delivery": ("DrugDeliveryEnum", True)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -4343,7 +4343,7 @@ class ProcessedMaterial(ChemicalMixture):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"available_from": ("DrugAvailabilityEnum", True), "highest_FDA_approval_status": ("ApprovalStatusEnum", False), "drug_regulatory_status_world_wide": ("ApprovalStatusEnum", False), "routes_of_delivery": ("DrugDeliveryEnum", True)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -4377,7 +4377,7 @@ class Drug(MolecularMixture):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"available_from": ("DrugAvailabilityEnum", True), "highest_FDA_approval_status": ("ApprovalStatusEnum", False), "drug_regulatory_status_world_wide": ("ApprovalStatusEnum", False), "routes_of_delivery": ("DrugDeliveryEnum", True)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -4408,7 +4408,7 @@ class EnvironmentalFoodContaminant(ChemicalEntity):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"available_from": ("DrugAvailabilityEnum", True)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -4439,7 +4439,7 @@ class FoodAdditive(ChemicalEntity):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"available_from": ("DrugAvailabilityEnum", True)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -4473,7 +4473,7 @@ class Food(ChemicalMixture):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"available_from": ("DrugAvailabilityEnum", True), "highest_FDA_approval_status": ("ApprovalStatusEnum", False), "drug_regulatory_status_world_wide": ("ApprovalStatusEnum", False), "routes_of_delivery": ("DrugDeliveryEnum", True)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -7594,7 +7594,7 @@ class Association(Entity):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -7642,7 +7642,7 @@ class ChemicalEntityAssessesNamedThingAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -7698,7 +7698,7 @@ class ContributorAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -7749,7 +7749,7 @@ class GenotypeToGenotypePartAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -7801,7 +7801,7 @@ class GenotypeToGeneAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -7852,7 +7852,7 @@ class GenotypeToVariantAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -7894,7 +7894,7 @@ class GeneToGeneAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -7946,7 +7946,7 @@ class GeneToGeneHomologyAssociation(GeneToGeneAssociation):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -7999,7 +7999,7 @@ class GeneToGeneFamilyAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -8090,7 +8090,7 @@ class GeneToGeneCoexpressionAssociation(GeneToGeneAssociation):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -8132,7 +8132,7 @@ class PairwiseGeneToGeneInteraction(GeneToGeneAssociation):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -8187,7 +8187,7 @@ class PairwiseMolecularInteraction(PairwiseGeneToGeneInteraction):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -8274,7 +8274,7 @@ class CellLineToDiseaseOrPhenotypicFeatureAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -8466,7 +8466,7 @@ class ChemicalToChemicalAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -8510,7 +8510,7 @@ class ReactionToParticipantAssociation(ChemicalToChemicalAssociation):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "reaction_direction": ("ReactionDirectionEnum", False), "reaction_side": ("ReactionSideEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -8548,7 +8548,7 @@ class ReactionToCatalystAssociation(ReactionToParticipantAssociation):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "reaction_direction": ("ReactionDirectionEnum", False), "reaction_side": ("ReactionSideEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -8606,7 +8606,7 @@ class ChemicalToChemicalDerivationAssociation(ChemicalToChemicalAssociation):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -8658,7 +8658,7 @@ class ChemicalToDiseaseOrPhenotypicFeatureAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -8733,7 +8733,7 @@ class ChemicalOrDrugOrTreatmentToDiseaseOrPhenotypicFeatureAssociation(Associati
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "FDA_adverse_event_level": ("FDAIDAAdverseEventEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -8785,7 +8785,7 @@ class ChemicalOrDrugOrTreatmentSideEffectDiseaseOrPhenotypicFeatureAssociation(C
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "FDA_adverse_event_level": ("FDAIDAAdverseEventEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -8836,7 +8836,7 @@ class GeneToPathwayAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -8887,7 +8887,7 @@ class MolecularActivityToPathwayAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -8938,7 +8938,7 @@ class ChemicalToPathwayAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -9006,7 +9006,7 @@ class NamedThingAssociatedWithLikelihoodOfNamedThingAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -9076,7 +9076,7 @@ class ChemicalGeneInteractionAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_form_or_variant_qualifier": ("ChemicalOrGeneOrGeneProductFormOrVariantEnum", False), "subject_part_qualifier": ("GeneOrGeneProductOrChemicalPartQualifierEnum", False), "subject_derivative_qualifier": ("ChemicalEntityDerivativeEnum", False), "object_form_or_variant_qualifier": ("ChemicalOrGeneOrGeneProductFormOrVariantEnum", False), "object_part_qualifier": ("GeneOrGeneProductOrChemicalPartQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -9145,7 +9145,7 @@ class GeneRegulatesGeneAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "object_aspect_qualifier": ("GeneOrGeneProductOrChemicalEntityAspectEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -9196,7 +9196,7 @@ class ProcessRegulatesProcessAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -9278,7 +9278,7 @@ class ChemicalAffectsGeneAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_form_or_variant_qualifier": ("ChemicalOrGeneOrGeneProductFormOrVariantEnum", False), "subject_part_qualifier": ("GeneOrGeneProductOrChemicalPartQualifierEnum", False), "subject_derivative_qualifier": ("ChemicalEntityDerivativeEnum", False), "subject_aspect_qualifier": ("GeneOrGeneProductOrChemicalEntityAspectEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_form_or_variant_qualifier": ("ChemicalOrGeneOrGeneProductFormOrVariantEnum", False), "object_part_qualifier": ("GeneOrGeneProductOrChemicalPartQualifierEnum", False), "object_aspect_qualifier": ("GeneOrGeneProductOrChemicalEntityAspectEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False), "causal_mechanism_qualifier": ("CausalMechanismQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -9364,7 +9364,7 @@ class GeneAffectsChemicalAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_form_or_variant_qualifier": ("ChemicalOrGeneOrGeneProductFormOrVariantEnum", False), "subject_part_qualifier": ("GeneOrGeneProductOrChemicalPartQualifierEnum", False), "subject_aspect_qualifier": ("GeneOrGeneProductOrChemicalEntityAspectEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_form_or_variant_qualifier": ("ChemicalOrGeneOrGeneProductFormOrVariantEnum", False), "object_part_qualifier": ("GeneOrGeneProductOrChemicalPartQualifierEnum", False), "object_aspect_qualifier": ("GeneOrGeneProductOrChemicalEntityAspectEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False), "object_derivative_qualifier": ("ChemicalEntityDerivativeEnum", False), "causal_mechanism_qualifier": ("CausalMechanismQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -9415,7 +9415,7 @@ class DrugToGeneAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -9501,7 +9501,7 @@ class MaterialSampleDerivationAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -9552,7 +9552,7 @@ class MaterialSampleToDiseaseOrPhenotypicFeatureAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -9670,7 +9670,7 @@ class DiseaseToExposureEventAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -9764,7 +9764,7 @@ class ExposureEventToOutcomeAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -9846,7 +9846,7 @@ class EntityToFeatureOrDiseaseQualifiersMixin(FrequencyQualifierMixin):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -9885,7 +9885,7 @@ class FeatureOrDiseaseQualifiersToEntityMixin(FrequencyQualifierMixin):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -9958,7 +9958,7 @@ class EntityToPhenotypicFeatureAssociationMixin(EntityToFeatureOrDiseaseQualifie
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -10005,7 +10005,7 @@ class PhenotypicFeatureToEntityAssociationMixin(FeatureOrDiseaseQualifiersToEnti
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -10095,7 +10095,7 @@ class PhenotypicFeatureToPhenotypicFeatureAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -10151,7 +10151,7 @@ class InformationContentEntityToNamedThingAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -10181,7 +10181,7 @@ class EntityToDiseaseAssociationMixin(EntityToFeatureOrDiseaseQualifiersMixin):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -10265,7 +10265,7 @@ class DiseaseOrPhenotypicFeatureToLocationAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -10316,7 +10316,7 @@ class DiseaseOrPhenotypicFeatureToGeneticInheritanceAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -10470,7 +10470,7 @@ class GenotypeToPhenotypicFeatureAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -10560,7 +10560,7 @@ class ExposureEventToPhenotypicFeatureAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -10670,7 +10670,7 @@ class DiseaseToPhenotypicFeatureAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -10760,7 +10760,7 @@ class CaseToPhenotypicFeatureAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -10850,7 +10850,7 @@ class BehaviorToBehavioralFeatureAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -10997,7 +10997,7 @@ class GeneToDiseaseOrPhenotypicFeatureAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_aspect_qualifier": ("GeneOrGeneProductOrChemicalEntityAspectEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -11073,7 +11073,7 @@ class GeneToPhenotypicFeatureAssociation(GeneToDiseaseOrPhenotypicFeatureAssocia
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_aspect_qualifier": ("GeneOrGeneProductOrChemicalEntityAspectEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -11133,7 +11133,7 @@ class GeneToDiseaseAssociation(GeneToDiseaseOrPhenotypicFeatureAssociation):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_aspect_qualifier": ("GeneOrGeneProductOrChemicalEntityAspectEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -11193,7 +11193,7 @@ class CausalGeneToDiseaseAssociation(GeneToDiseaseAssociation):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_aspect_qualifier": ("GeneOrGeneProductOrChemicalEntityAspectEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -11253,7 +11253,7 @@ class CorrelatedGeneToDiseaseAssociation(GeneToDiseaseAssociation):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_aspect_qualifier": ("GeneOrGeneProductOrChemicalEntityAspectEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -11317,7 +11317,7 @@ class DruggableGeneToDiseaseAssociation(GeneToDiseaseAssociation):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_aspect_qualifier": ("GeneOrGeneProductOrChemicalEntityAspectEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False), "has_evidence": ("DruggableGeneCategoryEnum", True)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -11391,7 +11391,7 @@ class PhenotypicFeatureToDiseaseAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -11443,7 +11443,7 @@ class VariantToGeneAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -11500,7 +11500,7 @@ class VariantToGeneExpressionAssociation(VariantToGeneAssociation):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -11571,7 +11571,7 @@ class VariantToPopulationAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -11622,7 +11622,7 @@ class PopulationToPopulationAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -11708,7 +11708,7 @@ class VariantToPhenotypicFeatureAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -11778,7 +11778,7 @@ class VariantToDiseaseAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -11848,7 +11848,7 @@ class GenotypeToDiseaseAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -11940,7 +11940,7 @@ class GeneAsAModelOfDiseaseAssociation(GeneToDiseaseAssociation):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_aspect_qualifier": ("GeneOrGeneProductOrChemicalEntityAspectEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12000,7 +12000,7 @@ class VariantAsAModelOfDiseaseAssociation(VariantToDiseaseAssociation):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12060,7 +12060,7 @@ class GenotypeAsAModelOfDiseaseAssociation(GenotypeToDiseaseAssociation):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12130,7 +12130,7 @@ class CellLineAsAModelOfDiseaseAssociation(CellLineToDiseaseOrPhenotypicFeatureA
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12200,7 +12200,7 @@ class OrganismalEntityAsAModelOfDiseaseAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12243,7 +12243,7 @@ class OrganismToOrganismAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12286,7 +12286,7 @@ class TaxonToTaxonAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12338,7 +12338,7 @@ class GeneHasVariantThatContributesToDiseaseAssociation(GeneToDiseaseAssociation
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "subject_aspect_qualifier": ("GeneOrGeneProductOrChemicalEntityAspectEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False), "subject_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12397,7 +12397,7 @@ class GeneToExpressionSiteAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12439,7 +12439,7 @@ class SequenceVariantModulatesTreatmentAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12486,7 +12486,7 @@ class FunctionalAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12577,7 +12577,7 @@ class MacromolecularMachineToMolecularActivityAssociation(FunctionalAssociation)
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12629,7 +12629,7 @@ class MacromolecularMachineToBiologicalProcessAssociation(FunctionalAssociation)
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12681,7 +12681,7 @@ class MacromolecularMachineToCellularComponentAssociation(FunctionalAssociation)
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12728,7 +12728,7 @@ class MolecularActivityToChemicalEntityAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12775,7 +12775,7 @@ class MolecularActivityToMolecularActivityAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12818,7 +12818,7 @@ class GeneToGoTermAssociation(FunctionalAssociation):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12853,7 +12853,7 @@ class EntityToDiseaseAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "clinical_approval_status": ("ClinicalApprovalStatusEnum", False), "max_research_phase": ("ResearchPhaseEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12888,7 +12888,7 @@ class EntityToPhenotypicFeatureAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "clinical_approval_status": ("ClinicalApprovalStatusEnum", False), "max_research_phase": ("ResearchPhaseEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12924,7 +12924,7 @@ class SequenceAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -12987,7 +12987,7 @@ class GenomicSequenceLocalization(SequenceAssociation):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "genome_build": ("StrandEnum", False), "strand": ("StrandEnum", False), "phase": ("PhaseEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -13033,7 +13033,7 @@ class SequenceFeatureRelationship(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -13079,7 +13079,7 @@ class TranscriptToGeneRelationship(SequenceFeatureRelationship):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -13130,7 +13130,7 @@ class GeneToGeneProductRelationship(SequenceFeatureRelationship):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -13176,7 +13176,7 @@ class ExonToTranscriptRelationship(SequenceFeatureRelationship):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -13228,7 +13228,7 @@ class ChemicalEntityOrGeneOrGeneProductRegulatesGeneAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False), "object_direction_qualifier": ("DirectionQualifierEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -13266,7 +13266,7 @@ class AnatomicalEntityToAnatomicalEntityAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -13319,7 +13319,7 @@ class AnatomicalEntityToAnatomicalEntityPartOfAssociation(AnatomicalEntityToAnat
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -13372,7 +13372,7 @@ class AnatomicalEntityToAnatomicalEntityOntogenicAssociation(AnatomicalEntityToA
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -13453,7 +13453,7 @@ class OrganismTaxonToOrganismTaxonAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -13504,7 +13504,7 @@ class OrganismTaxonToOrganismTaxonSpecialization(OrganismTaxonToOrganismTaxonAss
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -13561,7 +13561,7 @@ class OrganismTaxonToOrganismTaxonInteraction(OrganismTaxonToOrganismTaxonAssoci
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 @dataclass(repr=False)
@@ -13604,7 +13604,7 @@ class OrganismTaxonToEnvironmentAssociation(Association):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"knowledge_level": ("KnowledgeLevelEnum", False), "agent_type": ("AgentTypeEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 # Enumerations

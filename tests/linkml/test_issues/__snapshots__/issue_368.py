@@ -101,7 +101,7 @@ class SampleClass(ParentClass):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"slot_1": ("SampleEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(type(self), name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
 
 
 # Enumerations

@@ -68,6 +68,8 @@ def test_base_class_setattr_with_no_defn() -> None:
 
 
 # ---------------------------------------------------------------------------
+# PermissibleValue -> EnumDefinitionImpl promotion
+# ---------------------------------------------------------------------------
 
 
 def test_member_is_enum_instance_not_permissible_value() -> None:

@@ -6,6 +6,7 @@ enum-ranged slot after construction (not only during ``__init__``).
 """
 
 import dataclasses
+import importlib
 
 import pytest
 from jsonasobj2 import JsonObj
@@ -236,9 +237,7 @@ def test_no_runtime_import_for_coercion(mod) -> None:
     """The helper is emitted into the module, so generated code needs no new runtime symbol."""
     src = PythonGenerator(SCHEMA).serialize()
     assert "def _coerce_enum_slot(" in src
-    assert "import _coerce_enum_slot" not in src and "coerce_enum_slot," not in src.split("class ")[0].replace(
-        "def _coerce_enum_slot", ""
-    )
+    assert "_coerce_enum_slot" not in src.split("def _coerce_enum_slot(")[0]
 
 
 def test_mixin_class_gets_the_hook(mod) -> None:
@@ -265,3 +264,86 @@ def test_construction_still_coerces_and_validates(mod) -> None:
     assert mod.Person(roles=None).roles == []
     with pytest.raises(ValueError, match="Unknown VitalStatus enumeration code"):
         mod.Person(status="BOGUS")
+
+
+BASE_SCHEMA = """
+id: http://example.org/enum-setattr-base
+name: base
+imports:
+  - linkml:types
+prefixes:
+  linkml: https://w3id.org/linkml/
+  x: http://example.org/
+default_prefix: x
+default_range: string
+classes:
+  Person:
+    attributes:
+      status:
+        range: VitalStatus
+enums:
+  VitalStatus:
+    permissible_values:
+      ALIVE:
+      DEAD:
+"""
+
+CHILD_SCHEMA = """
+id: http://example.org/enum-setattr-child
+name: child
+imports:
+  - linkml:types
+  - base
+prefixes:
+  linkml: https://w3id.org/linkml/
+  x: http://example.org/
+default_prefix: x
+default_range: string
+classes:
+  Employee:
+    is_a: Person
+    attributes:
+      color:
+        range: Color
+enums:
+  Color:
+    permissible_values:
+      RED:
+      BLUE:
+"""
+
+
+def test_subclass_in_another_module_coerces_its_own_and_inherited_slots(tmp_path, monkeypatch) -> None:
+    """Each class's hook uses its own mapping and its own module's enums.
+
+    ``Employee`` (child module) adds ``color: Color`` to ``Person`` (base module).
+    ``Person``'s hook also runs for an ``Employee``, and must not look up ``Color``
+    in the base module, where it does not exist.
+    """
+    pkg = tmp_path / "enum_setattr_pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    for name, schema in (("base", BASE_SCHEMA), ("child", CHILD_SCHEMA)):
+        (tmp_path / f"{name}.yaml").write_text(schema)
+    for name in ("base", "child"):
+        src = PythonGenerator(str(tmp_path / f"{name}.yaml"), mergeimports=False).serialize()
+        (pkg / f"{name}.py").write_text(src)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    base = importlib.import_module("enum_setattr_pkg.base")
+    child = importlib.import_module("enum_setattr_pkg.child")
+
+    e = child.Employee(status="ALIVE", color="RED")
+    assert isinstance(e.status, base.VitalStatus)
+    assert isinstance(e.color, child.Color)
+    e.status = "DEAD"
+    e.color = "BLUE"
+    assert e.status == base.VitalStatus.DEAD
+    assert e.color == child.Color.BLUE
+
+    class Mine(child.Employee):
+        pass
+
+    m = Mine(status="ALIVE", color="RED")
+    assert isinstance(m.status, base.VitalStatus)
+    assert isinstance(m.color, child.Color)
+    assert isinstance(base.Person(status="DEAD").status, base.VitalStatus)
