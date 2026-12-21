@@ -1,0 +1,69 @@
+id: https://example.org/moviegraph
+name: moviegraph
+title: Movie graph
+description: Test schema for the Neo4j ontology generator.
+prefixes:
+  linkml: https://w3id.org/linkml/
+  mg: https://example.org/moviegraph/
+default_prefix: mg
+default_range: string
+imports:
+  - linkml:types
+  # Any schema with a class of its own will do.
+  # Used to test that imported classes get nodes too.
+  - core
+
+classes:
+  NamedThing:
+    abstract: true
+    slots:
+      - uid
+      - full_name
+
+  Person:
+    is_a: NamedThing
+    attributes:
+      born:
+        # Only the first type is used, with a warning.
+        any_of:
+          - range: date
+          - range: integer
+      directed:
+        range: Movie
+        multivalued: true
+
+  Movie:
+    is_a: NamedThing
+    attributes:
+      released:
+        range: integer
+        alias: releaseYear
+      genre:
+        range: Genre
+
+  ActedIn:
+    description: A person acting in a movie, with the roles they played.
+    represents_relationship: true
+    attributes:
+      actor:
+        range: Person
+        required: true
+        relational_role: SUBJECT
+      movie:
+        range: Movie
+        required: true
+        relational_role: OBJECT
+      roles:
+        multivalued: true
+
+slots:
+  uid:
+    identifier: true
+  full_name:
+    required: true
+
+enums:
+  Genre:
+    permissible_values:
+      drama:
+      comedy:

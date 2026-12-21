@@ -7,6 +7,7 @@ from linkml.generators.javagen import JavaGenerator
 from linkml.generators.jsonldcontextgen import ContextGenerator
 from linkml.generators.jsonldgen import JSONLDGenerator
 from linkml.generators.jsonschemagen import JsonSchemaGenerator
+from linkml.generators.neo4jontologygen import Neo4jOntologyGenerator
 from linkml.generators.openapigen import OpenApiGenerator
 from linkml.generators.ossiegen import OssieGenerator
 from linkml.generators.owlgen import OwlSchemaGenerator
@@ -33,6 +34,7 @@ __all__ = [
     "jsonldgen",
     "jsonschemagen",
     "namespacegen",
+    "neo4jontologygen",
     "openapigen",
     "ossiegen",
     "owlgen",
@@ -58,6 +60,7 @@ __all__ = [
     "ContextGenerator",
     "JSONLDGenerator",
     "JsonSchemaGenerator",
+    "Neo4jOntologyGenerator",
     "RustGenerator",
     "ShaclGenerator",
     "ShExGenerator",
