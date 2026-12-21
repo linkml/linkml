@@ -56,8 +56,10 @@ make test-all             # both fast targets plus slow linkml tests
 make test-branch          # fast tests for packages changed since main
 ```
 
-These targets exclude kroki tests; the linkml targets also exclude notebooks,
-which run in a separate CI job because they modify the shared environment.
+These targets exclude kroki tests. Locally, both fast and slow LinkML targets
+ignore notebooks because they modify the shared environment. CI keeps notebooks
+out of the fast job, includes them in slow test collection, and runs them in a
+dedicated job.
 Other opt-in tests remain subject to their pytest flags. Use `TEST_PATH` to
 select a path for an individual target and `PYTEST_FLAGS` to add pytest options,
 for example `make test-linkml PYTEST_FLAGS="-n auto"`. Set

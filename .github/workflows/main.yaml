@@ -71,7 +71,8 @@ jobs:
         # Set bash shell to fail correctly on Windows https://github.com/actions/runner-images/issues/6668
         shell: bash
         run: |
-          make test-slow PYTEST_FLAGS="-n auto --cov --cov-report xml:coverage-linkml-slow.xml --cov-report term-missing"
+          # Match main's slow collection, including the notebook directory.
+          make test-slow NOTEBOOK_IGNORE= PYTEST_FLAGS="-n auto --cov --cov-report xml:coverage-linkml-slow.xml --cov-report term-missing"
       - name: Upload linkml slow test coverage
         if: github.repository == 'linkml/linkml' && github.actor != 'dependabot[bot]'
         uses: codecov/codecov-action@v7.1.1

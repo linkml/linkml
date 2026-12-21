@@ -38,14 +38,14 @@ format: lint-fix
 test-linkml: TEST_PATH ?= tests/linkml/
 test-linkml:
 	$(RUNNER) $(TEST_PATH) \
-		-m "not kroki and not slow" \
+		-m "not kroki" \
 		$(NOTEBOOK_IGNORE) \
 		$(PYTEST_FLAGS)
 
 test-linkml-runtime: TEST_PATH ?= tests/linkml_runtime/
 test-linkml-runtime:
 	$(RUNNER) $(TEST_PATH) \
-		-m "not kroki and not slow" \
+		-m "not kroki" \
 		$(PYTEST_FLAGS)
 
 test: test-linkml test-linkml-runtime
@@ -59,7 +59,7 @@ test-slow:
 		$(NOTEBOOK_IGNORE) \
 		$(PYTEST_FLAGS)
 
-# Fast and slow targets, excluding notebooks and kroki.
+# Local fast and slow targets exclude notebooks.
 test-all: test test-slow
 
 # Determine which packages have committed changes in the branch (vs BASE_BRANCH)

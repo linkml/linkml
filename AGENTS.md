@@ -28,8 +28,9 @@ Use Makefile targets (✅) instead of ad-hoc pytest commands. CI mirrors these t
 - `make test PYTEST_FLAGS="-x --tb=short"` — stop on first failure, short traceback
 - `make test COVERAGE=true` — accumulate serial coverage.py runs
 
-The linkml targets exclude notebooks and kroki; the runtime target excludes kroki.
-Notebooks run in an isolated CI job because they mutate the shared venv.
+Local LinkML targets exclude notebooks because they modify the shared venv.
+CI keeps notebooks out of the fast job, includes them in slow test collection,
+and runs them in a dedicated job. These targets exclude kroki.
 Network-marked tests use local stubs by default; opt into live requests with `PYTEST_FLAGS="--with-network"`.
 `COVERAGE=true` appends to existing coverage data: run `uv run coverage erase` first for a fresh report.
 Do not combine it with xdist (`-n`) or parallel make; use pytest-cov (`PYTEST_FLAGS="-n auto --cov"`) for xdist instead.

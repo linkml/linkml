@@ -32,11 +32,32 @@ def run_make(directory: Path, *args: str, env: dict[str, str] | None = None) -> 
     return subprocess.run(["make", *args], cwd=directory, text=True, capture_output=True, check=False, env=env)
 
 
-@pytest.mark.parametrize("target", ["test-linkml", "test-slow"])
-def test_notebook_ignore_survives_additional_flags(target: str) -> None:
-    result = run_make(MAKEFILE.parent, "-n", target, "PYTEST_FLAGS=-n 2")
+def test_notebook_ignore_survives_additional_flags() -> None:
+    result = run_make(MAKEFILE.parent, "-n", "test-linkml", "PYTEST_FLAGS=-n 2")
     assert result.returncode == 0, result.stderr
     assert "--ignore=tests/linkml/test_notebooks" in result.stdout
+    assert "-n 2" in result.stdout
+
+
+@pytest.mark.parametrize("target", ["test-linkml", "test-linkml-runtime"])
+def test_fast_targets_use_ci_marker_expression(target: str) -> None:
+    result = run_make(MAKEFILE.parent, "-n", target)
+    assert result.returncode == 0, result.stderr
+    args = shlex.split(result.stdout)
+    assert args[args.index("-m") + 1] == "not kroki"
+
+
+def test_slow_target_excludes_notebooks_only_locally() -> None:
+    local = run_make(MAKEFILE.parent, "-n", "test-slow", "PYTEST_FLAGS=-n 2")
+    assert local.returncode == 0, local.stderr
+    assert "--ignore=tests/linkml/test_notebooks" in local.stdout
+    result = run_make(MAKEFILE.parent, "-n", "test-slow", "NOTEBOOK_IGNORE=", "PYTEST_FLAGS=-n 2")
+    assert result.returncode == 0, result.stderr
+    args = shlex.split(result.stdout)
+    assert args[args.index("-m") + 1] == "slow and not kroki"
+    assert "--with-slow" in args
+    assert "--with-biolink" in args
+    assert "--ignore=tests/linkml/test_notebooks" not in args
     assert "-n 2" in result.stdout
 
 
