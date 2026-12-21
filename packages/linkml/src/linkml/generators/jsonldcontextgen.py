@@ -11,14 +11,14 @@ from typing import Any
 
 import click
 from jsonasobj2 import JsonObj, as_json
-from rdflib import RDF, SKOS, XSD, Namespace
+from rdflib import SKOS, XSD, Namespace
 
 from linkml._version import __version__
 from linkml.utils.deprecation import XSD_ANYURI_AS_IRI_OPTION, deprecated_fields, deprecation_warning
 from linkml.utils.generator import Generator, shared_arguments
 from linkml_runtime.linkml_model.meta import ClassDefinition, EnumDefinition, SlotDefinition
 from linkml_runtime.utils.formatutils import camelcase, underscore
-from linkml_runtime.utils.rdf_terms import TermKind, type_term
+from linkml_runtime.utils.rdf_terms import type_term
 from linkml_runtime.utils.schemaview import SchemaView
 
 ENUM_CONTEXT = {
@@ -44,6 +44,7 @@ class ContextGenerator(Generator):
     emit_prefixes: set[str] = field(default_factory=lambda: set())
     default_ns: str = None
     context_body: dict = field(default_factory=lambda: dict())
+    _context_slot_names: dict[str, tuple[str, bool]] = field(default_factory=dict, init=False, repr=False)
     slot_class_maps: dict = field(default_factory=lambda: dict())
     metadata: bool = False
     model: bool | None = True
@@ -240,16 +241,6 @@ class ContextGenerator(Generator):
 
         return str(as_json(context)) + "\n"
 
-    def _curie(self, element: ClassDefinition | SlotDefinition) -> str:
-        if self.schemaview is None:
-            source = self.schema.source_file or self.schema
-            if isinstance(source, str) and self.base_dir and not Path(source).is_absolute():
-                source = str(Path(self.base_dir) / source)
-            sv = SchemaView(source, importmap=self.importmap, base_dir=self.base_dir)
-        else:
-            sv = self.schemaview
-        return sv.get_curie(element)
-
     def visit_class(self, cls: ClassDefinition) -> bool:
         if self.exclude_imports and cls.name not in self._local_classes:
             return False
@@ -369,7 +360,7 @@ class ContextGenerator(Generator):
         if (
             slot.name != aliased_slot_name
             and global_slot is not None
-            and self._slot_uri_is_rdf_type(global_slot)
+            and self.is_rdf_type_slot(global_slot)
             and slot.owner in self.schema.classes
             and aliased_slot_name in self.schema.classes[slot.owner].attributes
         ):
@@ -434,13 +425,17 @@ class ContextGenerator(Generator):
                     self.add_mappings(slot)
 
         if slot_def:
-            if slot.identifier or self._is_type_alias(slot, slot.range):
-                # Keyword aliases must use a term rather than a compact IRI.
-                key = underscore(aliased_slot_name)
-            elif self.use_curies:
-                key = self._curie(slot)
-            else:
-                key = underscore(aliased_slot_name)
+            alias_key = underscore(aliased_slot_name)
+            key = self.serialized_slot_name(
+                slot,
+                use_curies=self.use_curies,
+                alias_name=alias_key,
+            )
+            is_rdf_type = not slot.identifier and self.is_rdf_type_slot(slot)
+            previous_slot = self._context_slot_names.get(key)
+            if previous_slot is not None and previous_slot[0] != slot.name and (is_rdf_type or previous_slot[1]):
+                raise ValueError(f"Serialized context key collision for slot {slot.name!r}: {key!r}")
+            self._context_slot_names[key] = (slot.name, is_rdf_type)
             self.context_body[key] = slot_def
 
             # collect @embed only for object-valued slots (range is a class)
@@ -477,22 +472,6 @@ class ContextGenerator(Generator):
             return None
         return view.induced_type(type_name).uri
 
-    def _slot_uri_is_rdf_type(self, slot: SlotDefinition) -> bool:
-        """Return whether the slot predicate resolves to rdf:type."""
-        if not slot.slot_uri:
-            return False
-        slot_uri = self.namespaces.uri_for(slot.slot_uri)
-        return slot_uri == RDF.type
-
-    def _is_type_alias(self, slot: SlotDefinition, range_name: str | None) -> bool:
-        """Whether the slot has an unambiguous scalar IRI-valued rdf:type range."""
-        return bool(
-            self._slot_uri_is_rdf_type(slot)
-            and not slot.any_of
-            and range_name in self.schema.types
-            and type_term(self.type_schemaview(), range_name).kind == TermKind.IRI
-        )
-
     def _build_scoped_context(self, cls: ClassDefinition) -> dict:
         """Build a scoped JSON-LD context for class-level slot range overrides.
 
@@ -508,7 +487,7 @@ class ContextGenerator(Generator):
             global_slot = self.schema.slots[slot_name]
             effective_slot = global_slot
             effective_uri = global_slot.slot_uri
-            if attribute and self._slot_uri_is_rdf_type(global_slot):
+            if attribute and self.is_rdf_type_slot(global_slot):
                 if self._source_view is None:
                     self._source_view = SchemaView(
                         self._source_schema, importmap=self.importmap, base_dir=self.base_dir
@@ -520,7 +499,7 @@ class ContextGenerator(Generator):
             global_alias = self._is_type_alias(global_slot, global_slot.range)
             different_predicate = (
                 attribute
-                and self._slot_uri_is_rdf_type(global_slot)
+                and self.is_rdf_type_slot(global_slot)
                 and (self.namespaces.uri_for(effective_uri) != self.namespaces.uri_for(global_slot.slot_uri))
             )
             # Shadowing attributes have their own effective predicate and thus
@@ -544,19 +523,21 @@ class ContextGenerator(Generator):
                     self._build_element_id(entry, effective_uri)
                 if override_type is not None:
                     entry["@type"] = override_type
-            if self._slot_uri_is_rdf_type(global_slot) and self.fix_multivalue_containers and global_slot.multivalued:
+            if self.is_rdf_type_slot(global_slot) and self.fix_multivalue_containers and global_slot.multivalued:
                 if global_slot.inlined and not global_slot.inlined_as_list:
                     if not override_alias:
                         entry["@container"] = "@index"
                 else:
                     entry["@container"] = "@set"
-            if curie_key:
-                scoped_key = (
-                    self._source_view.get_curie(effective_slot) if different_predicate else self._curie(global_slot)
-                )
-                scoped[scoped_key] = entry
+            if curie_key and different_predicate:
+                scoped_key = self._source_view.get_curie(effective_slot)
             else:
-                scoped[underscore(slot_name)] = entry
+                scoped_key = self.serialized_slot_name(
+                    global_slot,
+                    use_curies=self.use_curies,
+                    alias_name=underscore(self.aliased_slot_name(global_slot)),
+                )
+            scoped[scoped_key] = entry
 
         # Check attributes that shadow global slots
         for attr_name, attr in cls.attributes.items():
