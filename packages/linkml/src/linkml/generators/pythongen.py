@@ -832,6 +832,18 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
         else:
             return f"Optional[{range_type}]", "None"
 
+    def _postinit_branch_slots(self, slot: SlotDefinition) -> list[SlotDefinition] | None:
+        """The branch slots ``__post_init__`` coerces a single-valued ``any_of`` / ``exactly_one_of`` slot through.
+
+        ``any_of`` wins when a slot has both.
+
+        @param slot: the slot being coerced
+        @return: one synthetic slot per branch, or None if the slot is coerced through its own range
+        """
+        if slot.multivalued or slot.designates_type:
+            return None
+        return self._boolean_combinator_branch_slots(slot, list(slot.any_of or slot.exactly_one_of))
+
     def _boolean_combinator_branch_slots(
         self, slot: SlotDefinition, branches: list[AnonymousSlotExpression]
     ) -> list[SlotDefinition] | None:
@@ -1005,31 +1017,52 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
     #: so generated modules keep working against any ``linkml-runtime`` version.
     enum_coercion_helper = "_coerce_enum_slot"
 
-    def enum_slots_for(self, cls: ClassDefinition) -> list[tuple[str, str, bool]]:
-        """The enum-ranged slots of ``cls`` as ``(python name, enum class name, multivalued)``.
+    def enum_slots_for(self, cls: ClassDefinition) -> dict[str, tuple[str, bool]]:
+        """The enum-ranged slots of ``cls`` as ``{python name: (class name, multivalued)}``.
 
-        Empty when the class needs no coercion: enums without permissible values
-        (dynamic ``reachable_from`` / ``matches`` enums) have no members to coerce
-        into -- ``__post_init__`` leaves those alone too.  Mixin and abstract classes
-        are included; they can be instantiated, and this hook is now the only place
-        their enum slots are coerced.
+        The class name is the type ``__post_init__`` coerced into before this hook
+        existed: the enum, or for a key or identifier slot the class's wrapper of it
+        (``ThingPid(VitalStatus)``).  Left out, as ``__post_init__`` leaves them out of
+        the single-range path: enums without permissible values (dynamic
+        ``reachable_from`` / ``matches`` enums) have no members to coerce into, and
+        single-valued ``any_of`` / ``exactly_one_of`` slots are coerced branch by
+        branch.  Mixin and abstract classes are included; they can be instantiated,
+        and this hook is now the only place their enum slots are coerced.
 
         @param cls: the class being generated
         @return: one entry per enum-ranged slot, in ``all_slots`` order
         """
-        enum_slots: list[tuple[str, str, bool]] = []
+        enum_slots: dict[str, tuple[str, bool]] = {}
         # Iterate the generator's own slot objects (inherited and mixin slots included,
-        # since a subclass's mapping shadows its parent's) rather than SchemaView's
+        # since a subclass's mapping replaces its parent's) rather than SchemaView's
         # induced slots: ``slot_name`` resolves the emitted field name -- alias and
         # keyword mangling (``class`` -> ``class_``) included -- from these, and a key
         # that differs from the field name means coercion silently never fires.
         for slot in self.all_slots(cls):
             if not slot.range or slot.range not in self.schema.enums:
                 continue
-            enum = self.schema.enums[slot.range]
-            if not enum.permissible_values:
+            if not self.schema.enums[slot.range].permissible_values:
                 continue
-            enum_slots.append((self.slot_name(slot.name), camelcase(enum.name), bool(slot.multivalued)))
+            if self._postinit_branch_slots(slot) is not None:
+                continue
+            _, _, target = self.class_reference_type(slot, cls)
+            enum_slots[self.slot_name(slot.name)] = (target, bool(slot.multivalued))
+        return enum_slots
+
+    def hooked_enum_slots(self, cls: ClassDefinition) -> dict[str, tuple[str, bool]]:
+        """The ``_enum_slots`` mapping ``cls`` declares, or {} if it needs no hook of its own.
+
+        A class whose mapping equals its parent's declares none: the parent's hook is
+        then the nearest one in the instance's MRO, and it coerces every slot the
+        same way.  Mixins are flattened into fields, so the Python bases follow
+        ``is_a`` alone.
+
+        @param cls: the class being generated
+        @return: the mapping, or {} if the class emits no ``_enum_slots`` and hook
+        """
+        enum_slots = self.enum_slots_for(cls)
+        if enum_slots and cls.is_a and enum_slots == self.enum_slots_for(self.schema.classes[cls.is_a]):
+            return {}
         return enum_slots
 
     def gen_enum_coercion_helper(self) -> str:
@@ -1042,14 +1075,19 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
 
         @return: the helper definition, or "" if no generated class has enum slots
         """
-        if not any(self.enum_slots_for(cls) for cls in self.schema.classes.values() if not cls.imported_from):
+        if not any(self.hooked_enum_slots(cls) for cls in self.schema.classes.values() if not cls.imported_from):
             return ""
         return f"""
-def {self.enum_coercion_helper}(cls: type, name: str, value: Any) -> Any:
-    # Coerce a value assigned to an enum-ranged slot into its enum class.  The
-    # class is resolved by name because enums are emitted after the classes that
-    # use them; the module is fully loaded by assignment time.
-    spec = cls._enum_slots.get(name)
+def {self.enum_coercion_helper}(owner: type, cls: type, name: str, value: Any) -> Any:
+    # Coerce a value assigned to an enum-ranged slot into its enum class.  Only the
+    # hook of the nearest class in the MRO of ``cls`` that declares ``_enum_slots``
+    # acts: its mapping covers every enum slot of ``cls``, with any range narrowed
+    # in ``slot_usage``, and its names resolve in its own module.  The class is
+    # resolved by name because enums are emitted after the classes that use them;
+    # the module is fully loaded by assignment time.
+    if cls._enum_slots is not owner._enum_slots:
+        return value
+    spec = owner._enum_slots.get(name)
     if spec is None or value is None:
         return value
     enum_name, multivalued = spec
@@ -1077,17 +1115,17 @@ def {self.enum_coercion_helper}(cls: type, name: str, value: Any) -> Any:
         other slot on the class.
 
         @param cls: the class being generated
-        @return: the class body fragment, or "" if the class has no enum slots
+        @return: the class body fragment, or "" if the class needs no hook of its own
         """
-        enum_slots = self.enum_slots_for(cls)
+        enum_slots = self.hooked_enum_slots(cls)
         if not enum_slots:
             return ""
-        mapping = ", ".join(f'"{name}": ("{cls_name}", {mv})' for name, cls_name, mv in enum_slots)
+        mapping = ", ".join(f'"{name}": ("{cls_name}", {mv})' for name, (cls_name, mv) in enum_slots.items())
         return (
             f"    _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {{{mapping}}}\n"
             "\n"
             "    def __setattr__(self, name: str, value: Any) -> None:\n"
-            f"        super().__setattr__(name, {self.enum_coercion_helper}(__class__, name, value))\n"
+            f"        super().__setattr__(name, {self.enum_coercion_helper}(__class__, type(self), name, value))\n"
         )
 
     # sort classes such that if C is a child of P then C appears after P in the list
@@ -1329,15 +1367,9 @@ def {self.enum_coercion_helper}(cls: type, name: str, value: Any) -> Any:
         # `range: Any, any_of: [ClassA, ClassB]` (range Any's class_uri is
         # linkml:Any) would otherwise be treated as unconstrained and get zero
         # coercion at all -- exactly the pattern that needs this fix the most.
-        if not slot.multivalued and not slot.designates_type:
-            if slot.any_of:
-                branch_slots = self._boolean_combinator_branch_slots(slot, list(slot.any_of))
-                if branch_slots is not None:
-                    return self._gen_boolean_combinator_postinit(cls, slot, branch_slots, require_exactly_one=False)
-            elif slot.exactly_one_of:
-                branch_slots = self._boolean_combinator_branch_slots(slot, list(slot.exactly_one_of))
-                if branch_slots is not None:
-                    return self._gen_boolean_combinator_postinit(cls, slot, branch_slots, require_exactly_one=True)
+        branch_slots = self._postinit_branch_slots(slot)
+        if branch_slots is not None:
+            return self._gen_boolean_combinator_postinit(cls, slot, branch_slots, require_exactly_one=not slot.any_of)
 
         if slot.range in self.schema.classes:
             if self.is_class_unconstrained(self.schema.classes[slot.range]):

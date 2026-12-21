@@ -74,11 +74,16 @@ DEFAULT_ = PLAY
 class FavoriteColorId(extended_str):
     pass
 
-def _coerce_enum_slot(cls: type, name: str, value: Any) -> Any:
-    # Coerce a value assigned to an enum-ranged slot into its enum class.  The
-    # class is resolved by name because enums are emitted after the classes that
-    # use them; the module is fully loaded by assignment time.
-    spec = cls._enum_slots.get(name)
+def _coerce_enum_slot(owner: type, cls: type, name: str, value: Any) -> Any:
+    # Coerce a value assigned to an enum-ranged slot into its enum class.  Only the
+    # hook of the nearest class in the MRO of ``cls`` that declares ``_enum_slots``
+    # acts: its mapping covers every enum slot of ``cls``, with any range narrowed
+    # in ``slot_usage``, and its names resolve in its own module.  The class is
+    # resolved by name because enums are emitted after the classes that use them;
+    # the module is fully loaded by assignment time.
+    if cls._enum_slots is not owner._enum_slots:
+        return value
+    spec = owner._enum_slots.get(name)
     if spec is None or value is None:
         return value
     enum_name, multivalued = spec
@@ -110,7 +115,7 @@ class FavoriteColor(YAMLRoot):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"position": ("Colors", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, type(self), name, value))
 
 
 # Enumerations

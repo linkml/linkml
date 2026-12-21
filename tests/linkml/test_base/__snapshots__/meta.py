@@ -178,11 +178,16 @@ class UniqueKeyUniqueKeyName(extended_str):
 class TypeMappingFramework(extended_str):
     pass
 
-def _coerce_enum_slot(cls: type, name: str, value: Any) -> Any:
-    # Coerce a value assigned to an enum-ranged slot into its enum class.  The
-    # class is resolved by name because enums are emitted after the classes that
-    # use them; the module is fully loaded by assignment time.
-    spec = cls._enum_slots.get(name)
+def _coerce_enum_slot(owner: type, cls: type, name: str, value: Any) -> Any:
+    # Coerce a value assigned to an enum-ranged slot into its enum class.  Only the
+    # hook of the nearest class in the MRO of ``cls`` that declares ``_enum_slots``
+    # acts: its mapping covers every enum slot of ``cls``, with any range narrowed
+    # in ``slot_usage``, and its names resolve in its own module.  The class is
+    # resolved by name because enums are emitted after the classes that use them;
+    # the module is fully loaded by assignment time.
+    if cls._enum_slots is not owner._enum_slots:
+        return value
+    spec = owner._enum_slots.get(name)
     if spec is None or value is None:
         return value
     enum_name, multivalued = spec
@@ -973,7 +978,7 @@ class AnonymousEnumExpression(YAMLRoot):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"pv_formula": ("PvFormulaOptions", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, type(self), name, value))
 
 
 @dataclass(repr=False)
@@ -1049,7 +1054,7 @@ class EnumDefinition(Definition):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"pv_formula": ("PvFormulaOptions", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, type(self), name, value))
 
 
 @dataclass(repr=False)
@@ -1233,7 +1238,7 @@ class EnumBinding(YAMLRoot):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"obligation_level": ("ObligationLevelEnum", False), "pv_formula": ("PvFormulaOptions", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, type(self), name, value))
 
 
 @dataclass(repr=False)
@@ -1490,7 +1495,7 @@ class StructuredAlias(YAMLRoot):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"predicate": ("AliasPredicateEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, type(self), name, value))
 
 
 class Expression(YAMLRoot):
@@ -1636,7 +1641,7 @@ class EnumExpression(Expression):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"pv_formula": ("PvFormulaOptions", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, type(self), name, value))
 
 
 @dataclass(repr=False)
@@ -2149,7 +2154,7 @@ class SlotExpression(Expression):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"value_presence": ("PresenceEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, type(self), name, value))
 
 
 @dataclass(repr=False)
@@ -2285,7 +2290,7 @@ class AnonymousSlotExpression(AnonymousExpression):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"value_presence": ("PresenceEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, type(self), name, value))
 
 
 @dataclass(repr=False)
@@ -2593,7 +2598,7 @@ class SlotDefinition(Definition):
     _enum_slots: ClassVar[dict[str, tuple[str, bool]]] = {"relational_role": ("RelationalRoleEnum", False), "value_presence": ("PresenceEnum", False)}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, _coerce_enum_slot(__class__, name, value))
+        super().__setattr__(name, _coerce_enum_slot(__class__, type(self), name, value))
 
 
 @dataclass(repr=False)

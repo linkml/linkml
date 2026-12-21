@@ -233,7 +233,7 @@ def test_setattr_keyword_named_slot_coerces(mod) -> None:
     assert isinstance(p.class_, mod.VitalStatus)
 
 
-def test_no_runtime_import_for_coercion(mod) -> None:
+def test_no_runtime_import_for_coercion() -> None:
     """The helper is emitted into the module, so generated code needs no new runtime symbol."""
     src = PythonGenerator(SCHEMA).serialize()
     assert "def _coerce_enum_slot(" in src
@@ -347,3 +347,100 @@ def test_subclass_in_another_module_coerces_its_own_and_inherited_slots(tmp_path
     assert isinstance(m.status, base.VitalStatus)
     assert isinstance(m.color, child.Color)
     assert isinstance(base.Person(status="DEAD").status, base.VitalStatus)
+
+
+REFINED_SCHEMA = """
+id: http://example.org/enum-setattr-refined
+name: refined
+imports:
+  - linkml:types
+prefixes:
+  linkml: https://w3id.org/linkml/
+  x: http://example.org/
+default_prefix: x
+default_range: string
+slots:
+  status:
+    range: VitalStatus
+  mood:
+    range: VitalStatus
+    any_of:
+      - range: VitalStatus
+      - range: WorkStatus
+  pid:
+    identifier: true
+    range: VitalStatus
+classes:
+  Person:
+    slots: [status, mood]
+  Manager:
+    is_a: Person
+  Employee:
+    is_a: Person
+    slot_usage:
+      status:
+        range: WorkStatus
+  Thing:
+    slots: [pid]
+  SubThing:
+    is_a: Thing
+enums:
+  VitalStatus:
+    permissible_values:
+      ALIVE:
+      DEAD:
+  WorkStatus:
+    permissible_values:
+      ALIVE:
+      RETIRED:
+"""
+
+
+@pytest.fixture(scope="module")
+def refined():
+    return compile_python(PythonGenerator(REFINED_SCHEMA).serialize())
+
+
+@pytest.mark.parametrize("via_constructor", [True, False])
+def test_slot_usage_range_wins_over_parent_range(refined, via_constructor) -> None:
+    """Only the nearest hook coerces, so the parent's hook does not undo a narrowed range."""
+    if via_constructor:
+        e = refined.Employee(status="RETIRED")
+    else:
+        e = refined.Employee()
+        e.status = "RETIRED"
+    assert isinstance(e.status, refined.WorkStatus)
+    with pytest.raises(ValueError, match="Unknown WorkStatus enumeration code"):
+        e.status = "DEAD"
+    with pytest.raises(ValueError, match="Unknown VitalStatus enumeration code"):
+        refined.Person(status="RETIRED")
+
+
+@pytest.mark.parametrize("cls_name", ["Thing", "SubThing"])
+def test_enum_identifier_keeps_its_wrapper_class(refined, cls_name) -> None:
+    """A key or identifier is coerced into the class's wrapper of the enum, as ``__post_init__`` did."""
+    cls = getattr(refined, cls_name)
+    wrapper = getattr(refined, f"{cls_name}Pid")
+    t = cls(pid="ALIVE")
+    assert type(t.pid) is wrapper
+    t.pid = "DEAD"
+    assert type(t.pid) is wrapper
+    assert t.pid == refined.VitalStatus.DEAD
+
+
+def test_any_of_slot_is_coerced_by_its_branches(refined) -> None:
+    """``__post_init__`` coerces through each branch, so the hook leaves the slot to it."""
+    assert "mood" not in refined.Person._enum_slots
+    assert isinstance(refined.Person(mood="RETIRED").mood, refined.WorkStatus)
+    assert isinstance(refined.Person(mood="ALIVE").mood, refined.VitalStatus)
+
+
+def test_subclass_with_parent_mapping_has_no_hook_of_its_own(refined) -> None:
+    """The parent's hook is the nearest one for ``Manager`` and coerces its slots."""
+    assert "_enum_slots" not in vars(refined.Manager)
+    assert "__setattr__" not in vars(refined.Manager)
+    m = refined.Manager(status="ALIVE")
+    assert isinstance(m.status, refined.VitalStatus)
+    m.status = "DEAD"
+    assert m.status == refined.VitalStatus.DEAD
+    assert "_enum_slots" in vars(refined.Employee)
