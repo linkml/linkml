@@ -8,6 +8,8 @@ This is a UV workspace monorepo that publishes **two PyPI packages**:
 | `linkml` | `packages/linkml/src/linkml/` | `tests/linkml/` | [linkml](https://pypi.org/project/linkml/) |
 | `linkml-runtime` | `packages/linkml_runtime/src/linkml_runtime/` | `tests/linkml_runtime/` | [linkml-runtime](https://pypi.org/project/linkml-runtime/) |
 
+Use `uv run` for Python and other project commands (e.g., `uv run python`).
+
 ## Testing
 
 Use Makefile targets (✅) instead of ad-hoc pytest commands. CI mirrors these targets for local-CI symmetry.
@@ -17,26 +19,30 @@ Use Makefile targets (✅) instead of ad-hoc pytest commands. CI mirrors these t
 | `make test-linkml` | Fast tests for `linkml` package | `make test-linkml TEST_PATH=tests/linkml/test_compliance/` |
 | `make test-linkml-runtime` | Fast tests for `linkml-runtime` package | `make test-linkml-runtime TEST_PATH=tests/linkml_runtime/test_foo.py` |
 | `make test` | Both fast targets (linkml + runtime) | — |
-| `make test-slow` | Slow-marked tests only | `make test-slow TEST_PATH=tests/linkml/test_biolink/` |
-| `make test-all` | Fast + slow, no duplication | — |
+| `make test-slow` | Slow-marked linkml tests only | `make test-slow TEST_PATH=tests/linkml/test_biolink/` |
+| `make test-all` | Both fast targets + slow linkml tests | — |
 | `make test-branch` | Auto-detect changed package(s) and run their fast tests | — |
 
 **Flags** — append via `PYTEST_FLAGS`:
 - `make test PYTEST_FLAGS="-n auto"` — parallel execution
 - `make test PYTEST_FLAGS="-x --tb=short"` — stop on first failure, short traceback
-- `make test COVERAGE=true` — wrap with coverage.py (matches CI)
+- `make test COVERAGE=true` — accumulate serial coverage.py runs
 
-Default `PYTEST_FLAGS` skips `tests/linkml/test_notebooks` (notebooks mutate the shared venv and always fail locally).
+The linkml targets exclude notebooks and kroki; the runtime target excludes kroki.
+Notebooks run in an isolated CI job because they mutate the shared venv.
+Network-marked tests use local stubs by default; opt into live requests with `PYTEST_FLAGS="--with-network"`.
+`COVERAGE=true` appends to existing coverage data: run `uv run coverage erase` first for a fresh report.
+Do not combine it with xdist (`-n`) or parallel make; use pytest-cov (`PYTEST_FLAGS="-n auto --cov"`) for xdist instead.
 
 ### Workflow
 
-1. **Run `make test-branch`** — auto-detects which package(s) changed vs `main` and runs their fast tests with `-n auto`. Always leave at least 2 cores free: set `-n $(python -c "import os; print(max(1, os.cpu_count()-2))")`.
+1. **Run `make test-branch`** — auto-detects committed package changes vs `main` and runs their fast tests (it does not inspect uncommitted changes). Set `BASE_BRANCH=origin/main` if needed. To run in parallel while leaving at least 2 cores free, pass `PYTEST_FLAGS="-n $(uv run python -c 'import os; print(max(1, (os.cpu_count() or 1)-2))')"`.
 2. **If tests fail**, run only the failing tests:
-   `make test-linkml TEST_PATH=<path> PYTEST_FLAGS="-x --tb=short -n $(python -c "import os; print(max(1, os.cpu_count()-2))")"`
+   `make test-linkml TEST_PATH=<path> PYTEST_FLAGS="-x --tb=short"`
 3. **Once failing tests pass**, re-run the full fast suite for the affected package(s):
    `make test-linkml` (and/or `make test-linkml-runtime`)
 4. **When fast tests are green**, run slow tests:
-   `make test-slow PYTEST_FLAGS="-n $(python -c "import os; print(max(1, os.cpu_count()-2))")"`
+   `make test-slow`
 
 ## Best Practices
 

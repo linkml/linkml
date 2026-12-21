@@ -45,20 +45,34 @@ To run a single test file using `pytest`:
 uv run pytest tests/test_issues/test_linkml_issue_NNN.py
 ```
 
-You can run the full test suite in the following way:
+Use the Makefile targets shared with CI for routine testing:
 
 ```bash
-uv run pytest
+make test                 # fast linkml and linkml-runtime tests
+make test-linkml          # fast linkml tests only
+make test-linkml-runtime  # fast runtime tests only
+make test-slow            # slow-marked linkml tests
+make test-all             # both fast targets plus slow linkml tests
+make test-branch          # fast tests for packages changed since main
 ```
 
-or via a shortcut Makefile target:
-```bash
-make test
-```
+These targets exclude kroki tests; the linkml targets also exclude notebooks,
+which run in a separate CI job because they modify the shared environment.
+Other opt-in tests remain subject to their pytest flags. Use `TEST_PATH` to
+select a path for an individual target and `PYTEST_FLAGS` to add pytest options,
+for example `make test-linkml PYTEST_FLAGS="-n auto"`. Set
+`BASE_BRANCH=origin/main` if `main` is not available locally. `test-branch`
+compares committed changes only; it does not inspect uncommitted changes.
+
+For serial coverage, run `uv run coverage erase` followed by
+`make test COVERAGE=true`. Coverage data is appended across targets and runs;
+erase it again before a fresh report. For xdist (`-n`) use pytest-cov instead,
+for example `make test-linkml PYTEST_FLAGS="-n auto --cov"`; do not combine
+`COVERAGE=true` with xdist or parallel make.
 
 
 * When you create a Pull Request with your unit test on the linkml repo, a GitHub Action run will be set off which
-runs the entire test suite with the new test case that you added, on that test case branch too.
+runs the CI test jobs with the new test case on that branch too, subject to their marks and flags.
 
 Note: You will see a number of issues which are named `test_issue_NNN.py`. The numbers and convention for those
 issues are with reference to the old [biolinkml](https://github.com/biolink/biolinkml) issue numbering convention.
@@ -67,7 +81,7 @@ issues are with reference to the old [biolinkml](https://github.com/biolink/biol
 
 Use marks to run or exclude groups of tests:
 
-- `network` - (currently unused in CI) - tests marked as requiring network access/making network requests in order to succeed.
+- `network` - tests exercising network requests use local stubs by default, including in these CI targets. Pass `--with-network` (e.g. `PYTEST_FLAGS="--with-network"`) to use live requests.
 - `slow` - tests that are necessary to test technical correctness but are sufficiently long that it's worth excluding them during routine development/when running tests locally.
   By default, tests marked `slow` are not run, and require the `--with-slow` flag to run. Slow tests are included in the CI testing action. Typical use is to do most development
   work without running `slow` tests, and then running the full test suite `--with-slow` before submitting or merging a pull request.
