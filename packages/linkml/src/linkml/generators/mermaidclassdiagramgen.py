@@ -38,7 +38,6 @@ class MermaidClassDiagramGenerator(Generator):
 
     def __post_init__(self):
         super().__post_init__()
-        self.logger = logging.getLogger(__name__)
         self.schemaview = SchemaView(self.schema, merge_imports=self.mergeimports)
 
         # set the output directory
