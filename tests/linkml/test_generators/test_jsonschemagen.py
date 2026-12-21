@@ -2079,3 +2079,105 @@ classes:
     generated = json.loads(JsonSchemaGenerator(str(schema_file)).serialize())
 
     assert generated["$defs"]["MyClass"]["properties"]["value"]["type"] == ["string", "null"]
+
+
+@pytest.mark.jsonschemagen
+@pytest.mark.parametrize(
+    "prop_name,expected",
+    [
+        ("ifabsent_string", "This works"),
+        ("ifabsent_boolean", True),
+        ("ifabsent_int", 123),
+        ("ifabsent_decimal", 1.23),
+        ("ifabsent_float", 1.23456),
+        ("ifabsent_double", 1.234567),
+        ("ifabsent_date", "2024-02-08"),
+        ("ifabsent_datetime", "2024-02-08T09:39:25Z"),
+        ("ifabsent_uri", "https://w3id.org/linkml/tests/kitchen_sink/ifabsent_boolean"),
+        ("ifabsent_not_literal", "heartfelt"),
+    ],
+)
+def test_ifabsent_becomes_default(input_path, prop_name, expected):
+    """``ifabsent`` is written as the JSON Schema ``default`` of the property.
+
+    https://github.com/linkml/linkml/issues/2556
+    """
+    generated = json.loads(JsonSchemaGenerator(input_path("kitchen_sink_ifabsent.yaml")).serialize())
+    prop = generated["$defs"]["IfAbsent"]["properties"][prop_name]
+
+    assert prop["default"] == expected
+    assert type(prop["default"]) is type(expected)
+    # The default is itself a valid value of the property
+    jsonschema.validate(prop["default"], {"$defs": generated["$defs"], **prop})
+
+
+IFABSENT_SPECIAL_CASES_SCHEMA = """
+id: https://example.org/ifabsent-test
+name: ifabsent-test
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/ifabsent-test/
+imports:
+  - linkml:types
+default_prefix: ex
+default_range: string
+classes:
+  Thing:
+    attributes:
+      kind:
+        range: uriorcurie
+        ifabsent: class_curie
+      kind_uri:
+        range: uri
+        ifabsent: class_uri
+      tags:
+        range: string
+        multivalued: true
+        ifabsent: string(untagged)
+      node:
+        range: string
+        ifabsent: bnode
+      plain:
+        range: string
+"""
+
+
+@pytest.mark.jsonschemagen
+@pytest.mark.parametrize(
+    "prop_name,expected",
+    [
+        pytest.param("kind", "ex:Thing", id="class_curie"),
+        pytest.param("kind_uri", "https://example.org/ifabsent-test/Thing", id="class_uri"),
+        pytest.param("tags", None, id="multivalued-has-no-default"),
+        pytest.param("node", None, id="bnode-has-no-static-value"),
+        pytest.param("plain", None, id="no-ifabsent"),
+    ],
+)
+def test_ifabsent_default_special_cases(tmp_path, prop_name, expected):
+    """Special ``ifabsent`` values resolve against the class; values with no static form are left out."""
+    prop = _generate(tmp_path, IFABSENT_SPECIAL_CASES_SCHEMA)["$defs"]["Thing"]["properties"][prop_name]
+
+    assert prop.get("default") == expected
+
+
+@pytest.mark.jsonschemagen
+@pytest.mark.parametrize(
+    "range_,ifabsent",
+    [
+        ("integer", "string(x)"),
+        ("float", "string(x)"),
+        ("boolean", "string(x)"),
+        ("date", "string(x)"),
+    ],
+)
+def test_ifabsent_not_matching_range_has_no_default(tmp_path, caplog, range_, ifabsent):
+    """A value that does not fit the range is left out with a warning instead of stopping generation."""
+    schema_text = IFABSENT_SPECIAL_CASES_SCHEMA.replace(
+        "      plain:\n        range: string\n",
+        f"      plain:\n        range: {range_}\n        ifabsent: {ifabsent}\n",
+    )
+    with caplog.at_level(logging.WARNING):
+        prop = _generate(tmp_path, schema_text)["$defs"]["Thing"]["properties"]["plain"]
+
+    assert "default" not in prop
+    assert "does not match its range" in caplog.text
