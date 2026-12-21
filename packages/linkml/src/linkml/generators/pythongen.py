@@ -1158,7 +1158,9 @@ def {self.enum_coercion_helper}(owner: type, cls: type, name: str, value: Any) -
         enum_slots = self.hooked_enum_slots(cls)
         if not enum_slots:
             return ""
-        mapping = ", ".join(f'"{name}": ("{cls_name}", {mv})' for name, (cls_name, mv) in enum_slots.items())
+        mapping = ", ".join(
+            f"{python_string(name)}: ({python_string(cls_name)}, {mv})" for name, (cls_name, mv) in enum_slots.items()
+        )
         # Checking ``name in __class__._enum_slots`` in the hook before calling the
         # helper makes a plain setattr about 20% faster (biolink ``Association``), but
         # adds two generated lines to every hooked class, so it is left out.
