@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, TextIO
@@ -17,6 +18,8 @@ class Validator:
 
     :param schema: The schema to validate against. If a string or Path, the schema
         will be loaded from that location. Otherwise, a ``SchemaDefinition`` is required.
+        A given ``SchemaDefinition`` is copied, so validation never changes the caller's
+        object.
     :param validation_plugins: A list of plugins that be used to validate instances
         using the given schema. Each element should be an instance of a subclass of
         :class:`linkml.validator.plugins.ValidationPlugin`. Defaults to ``None``.
@@ -34,7 +37,9 @@ class Validator:
         if isinstance(schema, Path):
             schema = str(schema)
         if isinstance(schema, SchemaDefinition):
-            self._schema = schema
+            # Plugins build SchemaViews and generators on this schema, and those fill in
+            # derived values such as from_schema and domain_of in place.
+            self._schema = deepcopy(schema)
         else:
             self._schema: SchemaDefinition = yaml_loader.load(schema, SchemaDefinition)
         if isinstance(schema, str) and "\n" not in schema:
