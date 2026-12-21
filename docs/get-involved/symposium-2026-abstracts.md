@@ -205,6 +205,7 @@ Tesserops is a purpose-built operations platform for sponsored research collabor
 - **Presenter:** Alex Walker
 - **Affiliation:** TypeDB
 - **Project:** [github.com/typedb/typedb](https://github.com/typedb/typedb)
+- **Slides:** <https://doi.org/10.5281/zenodo.25076448>
 - **Recording:** [Watch on YouTube](https://www.youtube.com/watch?v=0YSGeqWq4q4&list=PLXYvo4mBThnM&index=4&t=2714s)
 
 LinkML and TypeDB were built independently but ended up making many of the same design choices. LinkML's classes, slots and hierarchies align closely with the inheritable entities, attributes, and multi-role relations of TypeDB.

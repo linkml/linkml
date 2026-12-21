@@ -60,7 +60,7 @@ export enum {{e.name}} {
     {% if pv.description -%}
     /** {{pv.description}} */
     {% endif -%}
-    {{pv.label}} = "{{pv.value}}",
+    {{pv.label}} = "{{pv.value | replace('"', '\\\\"')}}",
     {%- endfor %}
 };
 {% endfor %}

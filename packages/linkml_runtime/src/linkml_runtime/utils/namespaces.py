@@ -1,4 +1,5 @@
 import builtins
+import json
 import keyword
 import logging
 from typing import Any
@@ -32,6 +33,8 @@ def _prefix_to_python_var(prefix: str) -> str:
         name = f"{name}_NS"
     if name and not name[0].isalpha() and name[0] != "_":
         name = f"NS_{name}"
+    if name and not name.isidentifier():
+        raise ValueError(f"Prefix {prefix!r} cannot be turned into a Python variable name")
     return name
 
 
@@ -200,7 +203,7 @@ class Namespaces(CaseInsensitiveDict):
                 if not leftover_uri:
                     return f"URIRef(str({namespace}))"
                 else:
-                    return f'{namespace}["{leftover_uri}"]'
+                    return f"{namespace}[{json.dumps(leftover_uri, ensure_ascii=False)}]"
             else:
                 if match[1] == Namespaces._default_key:
                     return uri_string.replace(match[0], ":")
