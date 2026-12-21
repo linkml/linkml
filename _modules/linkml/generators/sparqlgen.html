@@ -414,13 +414,14 @@
           <h1>Source code for linkml.generators.sparqlgen</h1><div class="highlight"><pre>
 <span></span><span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">defaultdict</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">copy</span><span class="w"> </span><span class="kn">import</span> <span class="n">deepcopy</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">click</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">jinja2</span><span class="w"> </span><span class="kn">import</span> <span class="n">Template</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">jinja2</span><span class="w"> </span><span class="kn">import</span> <span class="n">Environment</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">linkml._version</span><span class="w"> </span><span class="kn">import</span> <span class="n">__version__</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">linkml.utils.generator</span><span class="w"> </span><span class="kn">import</span> <span class="n">Generator</span><span class="p">,</span> <span class="n">shared_arguments</span>
@@ -432,23 +433,23 @@
 
 <span class="n">template</span> <span class="o">=</span> <span class="s2">&quot;&quot;&quot;</span>
 <span class="s2">{</span><span class="si">% f</span><span class="s2">or pfxn, pfx in schema.prefixes.items() -%}</span>
-<span class="s2">PREFIX {{pfxn}}: &lt;{{pfx.prefix_reference}}&gt;</span>
+<span class="s2">PREFIX {{ pfxn | sparql_prefix }}: &lt;{{ pfx.prefix_reference | sparql_iri }}&gt;</span>
 <span class="s2">{</span><span class="si">% e</span><span class="s2">ndfor %}</span>
 
 <span class="s2">{</span><span class="si">% f</span><span class="s2">or cn, c in schema.classes.items() if not c.mixin and not c.abstract %}</span>
 
 <span class="s2">## --</span>
-<span class="s2">## Checks for {{ cn }}</span>
+<span class="s2">## Checks for {{ cn | sparql_name }}</span>
 <span class="s2">## --</span>
 
-<span class="s2"># @CHECK permitted_{{cn}}</span>
+<span class="s2"># @CHECK permitted_{{ cn | sparql_name }}</span>
 <span class="s2">SELECT ?g ?s ?p WHERE {</span>
 <span class="s2"> GRAPH ?g {</span>
-<span class="s2">  ?s rdf:type {{ schema_view.get_uri(cn) }} ;</span>
+<span class="s2">  ?s rdf:type {{ schema_view.get_uri(cn) | sparql_term }} ;</span>
 <span class="s2">     ?p ?o .</span>
 <span class="s2">  FILTER ( ?p NOT IN (</span>
 <span class="s2">   {</span><span class="si">% f</span><span class="s2">or sn in schema_view.class_slots(cn) -%}</span>
-<span class="s2">   {{ schema_view.get_uri(schema_view.get_slot(sn, attributes=True)) }},</span>
+<span class="s2">   {{ schema_view.get_uri(schema_view.get_slot(sn, attributes=True)) | sparql_term }},</span>
 <span class="s2">   {</span><span class="si">% e</span><span class="s2">ndfor -%}</span>
 <span class="s2">   rdf:type ))</span>
 <span class="s2"> }</span>
@@ -459,24 +460,24 @@
 <span class="s2">{</span><span class="si">% f</span><span class="s2">or slot in schema_view.class_induced_slots(cn) -%}</span>
 
 <span class="s2">{</span><span class="si">% i</span><span class="s2">f slot.required %}</span>
-<span class="s2"># @CHECK required_{{cn}}_{{slot.name}}</span>
+<span class="s2"># @CHECK required_{{ cn | sparql_name }}_{{ slot.name | sparql_name }}</span>
 <span class="s2">SELECT</span>
 <span class="s2">  ?check</span>
 <span class="s2">  ?graph</span>
 <span class="s2">  ?subject</span>
 <span class="s2">  ?predicate WHERE {</span>
 <span class="s2"> GRAPH ?graph {</span>
-<span class="s2">  ?subject rdf:type {{ schema_view.get_uri(cn) }} .</span>
-<span class="s2">  FILTER NOT EXISTS { ?subject  {{ schema_view.get_uri(slot) }} ?o  }</span>
+<span class="s2">  ?subject rdf:type {{ schema_view.get_uri(cn) | sparql_term }} .</span>
+<span class="s2">  FILTER NOT EXISTS { ?subject  {{ schema_view.get_uri(slot) | sparql_term }} ?o  }</span>
 <span class="s2"> }</span>
 <span class="s2"> VALUES ?check { linkml:required }</span>
-<span class="s2"> VALUES ?predicate { {{schema_view.get_uri(slot)}} }</span>
+<span class="s2"> VALUES ?predicate { {{ schema_view.get_uri(slot) | sparql_term }} }</span>
 <span class="s2"> {{ extra }}</span>
 <span class="s2">}  {{ limit }}</span>
 <span class="s2">{</span><span class="si">% e</span><span class="s2">ndif %}</span>
 
 <span class="s2">{</span><span class="si">% i</span><span class="s2">f slot.range in schema_view.all_classes() %}</span>
-<span class="s2"># @CHECK object_range_{{cn}}_{{slot.name}}</span>
+<span class="s2"># @CHECK object_range_{{ cn | sparql_name }}_{{ slot.name | sparql_name }}</span>
 <span class="s2">SELECT</span>
 <span class="s2">  ?check</span>
 <span class="s2">  ?graph</span>
@@ -485,19 +486,19 @@
 <span class="s2">  ?object</span>
 <span class="s2">WHERE {</span>
 <span class="s2"> GRAPH ?graph {</span>
-<span class="s2">  ?subject rdf:type {{ schema_view.get_uri(cn) }} ;</span>
+<span class="s2">  ?subject rdf:type {{ schema_view.get_uri(cn) | sparql_term }} ;</span>
 <span class="s2">     ?predicate ?object .</span>
 <span class="s2">  FILTER NOT EXISTS {</span>
 <span class="s2">    ?object rdf:type ?otype .</span>
 <span class="s2">    FILTER ( ?otype IN (</span>
 <span class="s2">      {</span><span class="si">% f</span><span class="s2">or a in schema_view.class_descendants(slot.range) -%}</span>
-<span class="s2">      {{ schema_view.get_uri(a) }}</span>
+<span class="s2">      {{ schema_view.get_uri(a) | sparql_term }}</span>
 <span class="s2">      {{ &quot;, &quot; if not loop.last else &quot;&quot; }}</span>
 <span class="s2">      {</span><span class="si">% e</span><span class="s2">ndfor -%} ))</span>
 <span class="s2">  }</span>
 <span class="s2"> }</span>
 <span class="s2"> VALUES ?check { linkml:range }</span>
-<span class="s2"> VALUES ?predicate { {{ schema_view.get_uri(slot) }}  }</span>
+<span class="s2"> VALUES ?predicate { {{ schema_view.get_uri(slot) | sparql_term }}  }</span>
 <span class="s2"> {{ extra }}</span>
 <span class="s2">}  {{ limit }}</span>
 <span class="s2">{</span><span class="si">% e</span><span class="s2">ndif %}</span>
@@ -505,9 +506,86 @@
 <span class="s2">{</span><span class="si">%- e</span><span class="s2">ndfor %}</span>
 
 
-<span class="s2">## -- End of checks for {{ cn }}</span>
+<span class="s2">## -- End of checks for {{ cn | sparql_name }}</span>
 <span class="s2">{</span><span class="si">% e</span><span class="s2">ndfor %}</span>
 <span class="s2">&quot;&quot;&quot;</span>
+
+<span class="c1"># Use these with fullmatch: in Python, &quot;$&quot; also matches before a trailing newline</span>
+<span class="n">_PREFIX_NAME</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">&quot;([A-Za-z][\w.-]*[\w-])?|[A-Za-z]&quot;</span><span class="p">)</span>
+<span class="n">_PREFIXED_NAME</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">&quot;([A-Za-z]([\w.-]*[\w-])?)?:([\w:%-]([\w.:%-]*[\w:%-])?)?&quot;</span><span class="p">)</span>
+<span class="n">_IRI</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">&quot;[A-Za-z][A-Za-z0-9+.-]*:[^\x00-\x20&lt;&gt;</span><span class="se">\&quot;</span><span class="si">{}</span><span class="s2">|^`</span><span class="se">\\</span><span class="s2">]*&quot;</span><span class="p">)</span>
+<span class="n">_NAME_FORBIDDEN</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">&quot;[\x00-\x1f/</span><span class="se">\\</span><span class="s2">]&quot;</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">sparql_prefix</span><span class="p">(</span><span class="n">prefix</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Return a prefix name for a ``PREFIX`` line, after checking it is a valid SPARQL prefix.</span>
+
+<span class="sd">    &gt;&gt;&gt; sparql_prefix(&quot;ex&quot;)</span>
+<span class="sd">    &#39;ex&#39;</span>
+<span class="sd">    &gt;&gt;&gt; sparql_prefix(&quot;ex\\n&quot;)</span>
+<span class="sd">    Traceback (most recent call last):</span>
+<span class="sd">    ...</span>
+<span class="sd">    ValueError: &#39;ex\\n&#39; is not a valid SPARQL prefix name</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">prefix</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">prefix</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">_PREFIX_NAME</span><span class="o">.</span><span class="n">fullmatch</span><span class="p">(</span><span class="n">prefix</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">prefix</span><span class="si">!r}</span><span class="s2"> is not a valid SPARQL prefix name&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">prefix</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">sparql_iri</span><span class="p">(</span><span class="n">iri</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Return an IRI for use between ``&lt;`` and ``&gt;``, after checking it is a valid IRI reference.</span>
+
+<span class="sd">    &gt;&gt;&gt; sparql_iri(&quot;http://example.org/&quot;)</span>
+<span class="sd">    &#39;http://example.org/&#39;</span>
+<span class="sd">    &gt;&gt;&gt; sparql_iri(&quot;http://example.org/\\n&quot;)</span>
+<span class="sd">    Traceback (most recent call last):</span>
+<span class="sd">    ...</span>
+<span class="sd">    ValueError: &#39;http://example.org/\\n&#39; is not a valid IRI for a SPARQL query</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">iri</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">iri</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">_IRI</span><span class="o">.</span><span class="n">fullmatch</span><span class="p">(</span><span class="n">iri</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">iri</span><span class="si">!r}</span><span class="s2"> is not a valid IRI for a SPARQL query&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">iri</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">sparql_term</span><span class="p">(</span><span class="n">uri_or_curie</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Return a CURIE or IRI as a SPARQL term.</span>
+
+<span class="sd">    A CURIE is written as a prefixed name, a full IRI between angle brackets:</span>
+
+<span class="sd">    &gt;&gt;&gt; sparql_term(&quot;ex:Person&quot;)</span>
+<span class="sd">    &#39;ex:Person&#39;</span>
+<span class="sd">    &gt;&gt;&gt; sparql_term(&quot;http://example.org/Person&quot;)</span>
+<span class="sd">    &#39;&lt;http://example.org/Person&gt;&#39;</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">value</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">uri_or_curie</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">_PREFIXED_NAME</span><span class="o">.</span><span class="n">fullmatch</span><span class="p">(</span><span class="n">value</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">value</span>
+    <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;&lt;</span><span class="si">{</span><span class="n">sparql_iri</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="si">}</span><span class="s2">&gt;&quot;</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">sparql_name</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Return a schema element name for a query name or comment, after checking it fits on one line</span>
+<span class="sd">    and can be part of a file name.</span>
+
+<span class="sd">    &gt;&gt;&gt; sparql_name(&quot;Person&quot;)</span>
+<span class="sd">    &#39;Person&#39;</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">name</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">_NAME_FORBIDDEN</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="n">name</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> cannot be used in the name of a SPARQL query&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">name</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_environment</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Environment</span><span class="p">:</span>
+    <span class="n">environment</span> <span class="o">=</span> <span class="n">Environment</span><span class="p">()</span>
+    <span class="n">environment</span><span class="o">.</span><span class="n">filters</span><span class="p">[</span><span class="s2">&quot;sparql_prefix&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">sparql_prefix</span>
+    <span class="n">environment</span><span class="o">.</span><span class="n">filters</span><span class="p">[</span><span class="s2">&quot;sparql_iri&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">sparql_iri</span>
+    <span class="n">environment</span><span class="o">.</span><span class="n">filters</span><span class="p">[</span><span class="s2">&quot;sparql_term&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">sparql_term</span>
+    <span class="n">environment</span><span class="o">.</span><span class="n">filters</span><span class="p">[</span><span class="s2">&quot;sparql_name&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">sparql_name</span>
+    <span class="k">return</span> <span class="n">environment</span>
+
 
 <span class="n">x</span> <span class="o">=</span> <span class="s2">&quot;&quot;&quot;</span>
 <span class="s2">{</span><span class="si">% f</span><span class="s2">or sn in schema_view.class_slots(c.name) %}</span>
@@ -568,7 +646,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">queries</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">generate_sparql</span><span class="p">(</span><span class="n">named_graphs</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">named_graphs</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">limit</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">generate_sparql</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">named_graphs</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">limit</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
-        <span class="n">template_obj</span> <span class="o">=</span> <span class="n">Template</span><span class="p">(</span><span class="n">template</span><span class="p">)</span>
+        <span class="n">template_obj</span> <span class="o">=</span> <span class="n">_environment</span><span class="p">()</span><span class="o">.</span><span class="n">from_string</span><span class="p">(</span><span class="n">template</span><span class="p">)</span>
         <span class="n">extra</span> <span class="o">=</span> <span class="s2">&quot;&quot;</span>
         <span class="k">if</span> <span class="n">named_graphs</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">extra</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">&quot;FILTER( ?graph in ( </span><span class="si">{</span><span class="s1">&#39;,&#39;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">named_graphs</span><span class="p">)</span><span class="si">}</span><span class="s2"> ))&quot;</span>

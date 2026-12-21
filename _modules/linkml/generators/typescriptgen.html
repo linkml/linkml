@@ -474,7 +474,7 @@
 <span class="s2">    {</span><span class="si">% i</span><span class="s2">f pv.description -%}</span>
 <span class="s2">    /** {{pv.description}} */</span>
 <span class="s2">    {</span><span class="si">% e</span><span class="s2">ndif -%}</span>
-<span class="s2">    {{pv.label}} = &quot;{{pv.value}}&quot;,</span>
+<span class="s2">    {{pv.label}} = &quot;{{pv.value | replace(&#39;&quot;&#39;, &#39;</span><span class="se">\\\\</span><span class="s2">&quot;&#39;)}}&quot;,</span>
 <span class="s2">    {</span><span class="si">%- e</span><span class="s2">ndfor %}</span>
 <span class="s2">};</span>
 <span class="s2">{</span><span class="si">% e</span><span class="s2">ndfor %}</span>

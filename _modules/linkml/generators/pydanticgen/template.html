@@ -420,6 +420,12 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">jinja2</span><span class="w"> </span><span class="kn">import</span> <span class="n">Environment</span><span class="p">,</span> <span class="n">PackageLoader</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">computed_field</span><span class="p">,</span> <span class="n">field_validator</span><span class="p">,</span> <span class="n">model_validator</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">linkml.generators.common.python_literals</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">python_comment</span><span class="p">,</span>
+    <span class="n">python_raw_pattern</span><span class="p">,</span>
+    <span class="n">python_string</span><span class="p">,</span>
+    <span class="n">python_triple_quoted</span><span class="p">,</span>
+<span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">linkml.generators.common.template</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">ConditionalImport</span> <span class="k">as</span> <span class="n">ConditionalImport_</span><span class="p">,</span>
 <span class="p">)</span>
@@ -451,6 +457,15 @@
 
 <span class="sd">Order of this literal is used in sort and therefore not arbitrary.</span>
 <span class="sd">&quot;&quot;&quot;</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_python_environment</span><span class="p">(</span><span class="n">environment</span><span class="p">:</span> <span class="n">Environment</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Environment</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Add the filters that the templates use to write schema text into Python source.&quot;&quot;&quot;</span>
+    <span class="n">environment</span><span class="o">.</span><span class="n">filters</span><span class="p">[</span><span class="s2">&quot;pystr&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">python_string</span>
+    <span class="n">environment</span><span class="o">.</span><span class="n">filters</span><span class="p">[</span><span class="s2">&quot;pyregex&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">python_raw_pattern</span>
+    <span class="n">environment</span><span class="o">.</span><span class="n">filters</span><span class="p">[</span><span class="s2">&quot;pydoc&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">python_triple_quoted</span>
+    <span class="n">environment</span><span class="o">.</span><span class="n">filters</span><span class="p">[</span><span class="s2">&quot;pycomment&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">python_comment</span>
+    <span class="k">return</span> <span class="n">environment</span>
 
 
 <div class="viewcode-block" id="PydanticTemplateModel">
@@ -488,8 +503,10 @@
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">template</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
-    <span class="n">_environment</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="n">Environment</span><span class="p">]</span> <span class="o">=</span> <span class="n">Environment</span><span class="p">(</span>
-        <span class="n">loader</span><span class="o">=</span><span class="n">PackageLoader</span><span class="p">(</span><span class="s2">&quot;linkml.generators.pydanticgen&quot;</span><span class="p">,</span> <span class="s2">&quot;templates&quot;</span><span class="p">),</span> <span class="n">trim_blocks</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">lstrip_blocks</span><span class="o">=</span><span class="kc">True</span>
+    <span class="n">_environment</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="n">Environment</span><span class="p">]</span> <span class="o">=</span> <span class="n">_python_environment</span><span class="p">(</span>
+        <span class="n">Environment</span><span class="p">(</span>
+            <span class="n">loader</span><span class="o">=</span><span class="n">PackageLoader</span><span class="p">(</span><span class="s2">&quot;linkml.generators.pydanticgen&quot;</span><span class="p">,</span> <span class="s2">&quot;templates&quot;</span><span class="p">),</span> <span class="n">trim_blocks</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">lstrip_blocks</span><span class="o">=</span><span class="kc">True</span>
+        <span class="p">)</span>
     <span class="p">)</span>
 
     <span class="n">meta_exclude</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>
