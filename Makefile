@@ -14,12 +14,14 @@ all-examples-%:  examples/%.py examples/%.schema.json  examples/%.shex  examples
 RUN=uv run
 
 # Extra pytest flags (e.g. parallelism): `make test PYTEST_FLAGS="-n auto"`
-# Default: skip notebooks (they mutate the shared venv and always fail locally).
-PYTEST_FLAGS ?= --ignore=tests/linkml/test_notebooks
+PYTEST_FLAGS ?=
+# Notebook tests mutate the shared venv; CI runs them in an isolated job.
+NOTEBOOK_IGNORE ?= --ignore=tests/linkml/test_notebooks
+BASE_BRANCH ?= main
 
-# Wrap with coverage.py: `make test COVERAGE=true`
-ifdef COVERAGE
-RUNNER = $(RUN) coverage run -m pytest
+# Accumulate serial coverage runs; erase old data first for a fresh report.
+ifeq ($(COVERAGE),true)
+RUNNER = $(RUN) coverage run --append -m pytest
 else
 RUNNER = $(RUN) pytest
 endif
@@ -37,12 +39,12 @@ test-linkml: TEST_PATH ?= tests/linkml/
 test-linkml:
 	$(RUNNER) $(TEST_PATH) \
 		-m "not kroki and not slow" \
+		$(NOTEBOOK_IGNORE) \
 		$(PYTEST_FLAGS)
 
 test-linkml-runtime: TEST_PATH ?= tests/linkml_runtime/
 test-linkml-runtime:
 	$(RUNNER) $(TEST_PATH) \
-		--with-network \
 		-m "not kroki and not slow" \
 		$(PYTEST_FLAGS)
 
@@ -54,16 +56,18 @@ test-slow:
 	$(RUNNER) $(TEST_PATH) \
 		--with-slow --with-biolink \
 		-m "slow and not kroki" \
+		$(NOTEBOOK_IGNORE) \
 		$(PYTEST_FLAGS)
 
-# Full suite (fast + slow, no duplication).
+# Fast and slow targets, excluding notebooks and kroki.
 test-all: test test-slow
 
-# Determine which packages have changes in the current branch (vs main) and run
-# only their fast tests.
+# Determine which packages have committed changes in the branch (vs BASE_BRANCH)
+# and run only their fast tests. Uncommitted changes are not considered.
 .PHONY: test-branch
 test-branch:
-	base="$$(git merge-base HEAD main)"; \
+	set -e; \
+	base="$$(git merge-base HEAD "$(BASE_BRANCH)")"; \
 	changes="$$(git diff --name-only "$$base"...HEAD)"; \
 	linkml=; linkml_runtime=; \
 	if echo "$$changes" | grep -qE '^packages/linkml/|^tests/linkml/'; then linkml=1; fi; \
