@@ -27,8 +27,10 @@ from linkml.utils.generator import shared_arguments
     "--pyo3",
     is_flag=True,
     help=(
-        "Add 'pyo3' to Cargo.toml default features and emit Python module glue (cdylib + #[pymodule]). "
-        'Source always includes #[cfg(feature="pyo3")] gates; this flag only enables the crate feature by default.'
+        "Add 'pyo3' to 'Cargo.toml' default features and emit Python module glue "
+        "('cdylib' + '#[pymodule]'). "
+        "Source always includes '#[cfg(feature=\"pyo3\")]' gates; "
+        "this flag only enables the crate feature by default."
     ),
 )
 @click.option(
@@ -36,7 +38,8 @@ from linkml.utils.generator import shared_arguments
     "--serde",
     is_flag=True,
     help=(
-        "Add 'serde' to Cargo.toml default features. Source always includes #[cfg(feature=\"serde\")] derives/attrs; "
+        "Add 'serde' to 'Cargo.toml' default features. "
+        "Source always includes '#[cfg(feature=\"serde\")]' derives/attrs; "
         "this flag only enables the crate feature by default."
     ),
 )
@@ -44,7 +47,8 @@ from linkml.utils.generator import shared_arguments
     "--handwritten-lib/--no-handwritten-lib",
     default=False,
     help=(
-        "When enabled, place generated sources under src/generated and create a shim lib.rs for handwritten code. "
+        "When enabled, place generated sources under 'src/generated' and create a shim 'lib.rs' "
+        "for handwritten code. "
         "The shim is only created on first run and left untouched on subsequent regenerations."
     ),
 )
@@ -53,7 +57,7 @@ from linkml.utils.generator import shared_arguments
     "-o",
     "--output",
     type=click.Path(dir_okay=True),
-    help="Output directory (crate mode) or .rs file (file mode)",
+    help="Output directory (crate mode) or '.rs' file (file mode)",
 )
 @click.version_option(__version__, "-V", "--version")
 @click.command(name="rust")
