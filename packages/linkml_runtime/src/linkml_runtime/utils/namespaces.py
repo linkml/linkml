@@ -113,6 +113,10 @@ class Namespaces(CaseInsensitiveDict):
             raise ValueError(f"Invalid NCName: {key}")
 
     def __getattr__(self, item):
+        # A name that __setattr__ keeps as an attribute is not a prefix. Raising AttributeError for it
+        # lets copy, deepcopy and pickle look up special methods such as __deepcopy__ and __setstate__.
+        if item.startswith("_") and len(item) > 1:
+            raise AttributeError(item)
         return self[item]
 
     def __setattr__(self, key: str, value):
@@ -120,6 +124,18 @@ class Namespaces(CaseInsensitiveDict):
             super().__setattr__(key, value)
         else:
             self[key] = value
+
+    def copy(self) -> "Namespaces":
+        """Return a copy, with the same default and base, that can change without changing this map.
+
+        The inherited ``CaseInsensitiveDict.copy()`` returns a plain ``CaseInsensitiveDict``, which
+        lacks the methods of this class.
+        """
+        namespaces = Namespaces()
+        namespaces._store = self._store.copy()
+        return namespaces
+
+    __copy__ = copy
 
     def _cased_key(self, key: str) -> str:
         # Return the case sensitive key for key if in the namespace else just the key itself
