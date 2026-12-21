@@ -7,7 +7,6 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 
 import click
-from jsonasobj2 import as_dict
 from pydantic import Field
 
 from linkml._version import __version__
@@ -39,6 +38,7 @@ from linkml_runtime.linkml_model.meta import (
     SlotDefinition,
 )
 from linkml_runtime.utils.formatutils import be, camelcase, underscore
+from linkml_runtime.utils.jsonasobj2 import as_dict
 
 logger = logging.getLogger(__name__)
 
