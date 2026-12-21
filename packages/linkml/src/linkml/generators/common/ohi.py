@@ -31,6 +31,33 @@ does not support these options.
 Upstream issue: https://github.com/NeverBlink-OSS/ohi/issues/210
 """
 
+PRUNING_MODES = ("skip", "schema", "tree_root")
+"""Pruning modes accepted by ohi LinkML."""
+
+
+def check_tree_root(pruning_mode: str, tree_root: str | None) -> None:
+    """Refuse a ``tree_root`` given with a pruning mode that does not use it.
+
+    ohi LinkML uses ``tree_root`` only with ``pruning_mode="tree_root"``. With any other pruning
+    mode, it ignores ``tree_root`` without a warning.
+
+    >>> check_tree_root("tree_root", "Person")
+    >>> check_tree_root("skip", None)
+    >>> check_tree_root("skip", "Person")
+    Traceback (most recent call last):
+    ...
+    ValueError: tree_root is only used with pruning_mode 'tree_root', not 'skip'. Set both, or leave out tree_root.
+
+    :param pruning_mode: one of :data:`PRUNING_MODES`.
+    :param tree_root: the class given to prune from, if any.
+    :raises ValueError: if ``tree_root`` is given and ``pruning_mode`` is not ``tree_root``.
+    """
+    if tree_root and pruning_mode != "tree_root":
+        raise ValueError(
+            f"tree_root is only used with pruning_mode 'tree_root', not {pruning_mode!r}. "
+            "Set both, or leave out tree_root."
+        )
+
 
 def bindings():
     """Import the ohi LinkML Python bindings.

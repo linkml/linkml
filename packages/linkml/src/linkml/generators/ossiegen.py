@@ -17,11 +17,8 @@ from typing import Any, ClassVar
 
 import click
 
-from linkml.generators.common.ohi import OhiBackedGenerator, print_versions
+from linkml.generators.common.ohi import PRUNING_MODES, OhiBackedGenerator, check_tree_root, print_versions
 from linkml.utils.generator import shared_arguments
-
-PRUNING_MODES = ("skip", "schema", "tree_root")
-"""Pruning modes ohi LinkML accepts, spelled as in its own CLI."""
 
 
 @dataclass
@@ -47,7 +44,7 @@ class OssieGenerator(OhiBackedGenerator):
     ...         range: integer
     ... '''
     >>> print(OssieGenerator(schema).serialize())
-    version: 0.2.0.dev0
+    version: 0.3.0.dev0
     name: personinfo
     prefixes:
       personinfo: https://example.org/personinfo/
@@ -72,11 +69,15 @@ class OssieGenerator(OhiBackedGenerator):
     file_extension: ClassVar[str] = "ossie.yaml"
 
     pruning_mode: str = "skip"
-    """Which classes, enums and types become concepts. One of :data:`PRUNING_MODES`."""
+    """Which classes, enums and types become concepts. One of :data:`~linkml.generators.common.ohi.PRUNING_MODES`."""
 
     tree_root: str | None = None
-    """Class to prune from instead of the schema's own ``tree_root``. Only valid with
+    """Class to prune from instead of the schema's own ``tree_root``. Only allowed with
     ``pruning_mode="tree_root"``."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        check_tree_root(self.pruning_mode, self.tree_root)
 
     def _generate(self, fmt: str) -> str:
         """Ask ohi LinkML for the ontology in one of the supported serialization formats.
@@ -129,7 +130,10 @@ class OssieGenerator(OhiBackedGenerator):
     "schema - remove all elements unreachable from any of the classes defined in the root schema. "
     "skip - do not remove unused elements.",
 )
-@click.option("--tree-root", help="Tree root class name to use instead of the schema-defined tree_root.")
+@click.option(
+    "--tree-root",
+    help="Tree root class name to use instead of the schema-defined tree_root. Needs --pruning-mode tree_root.",
+)
 @click.option("-o", "--output", help="Output file name. Writes to stdout if not given.")
 @click.option(
     "-V",

@@ -85,6 +85,20 @@ def test_pruning_mode_drops_unreachable_concepts(pruning_mode, tree_root, kept):
         assert concepts(generator.as_dict()) == kept
 
 
+@pytest.mark.parametrize("pruning_mode", ["skip", "schema"])
+def test_tree_root_without_tree_root_pruning_is_refused(pruning_mode):
+    """ohi LinkML would ignore ``tree_root`` with these pruning modes, so it is refused instead."""
+    with pytest.raises(ValueError, match="tree_root is only used with pruning_mode 'tree_root'"):
+        OssieGenerator(str(SCHEMA), pruning_mode=pruning_mode, tree_root="Person")
+
+
+def test_cli_tree_root_without_tree_root_pruning_is_refused():
+    """``--tree-root`` alone is an error, not ignored."""
+    result = CliRunner().invoke(cli, [str(SCHEMA), "--tree-root", "Person"])
+    assert result.exit_code != 0
+    assert "tree_root is only used with pruning_mode 'tree_root'" in str(result.exception)
+
+
 def test_no_pruning_keeps_imported_concepts(ontology):
     """The default, ``skip``, keeps the imported classes too."""
     assert IMPORTED_CLASS in concepts(ontology)
