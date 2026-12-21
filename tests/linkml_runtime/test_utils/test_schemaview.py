@@ -992,12 +992,11 @@ curi_maps_to_add = {
         },
     },
 }
-# Prefixes from imports only show up if a function that generates the imports closure is run.
+# Prefixes that an import adds; namespaces() loads the imports closure itself.
 imports_to_add = {
-    None: {"exp": {}, "imported": {}},
+    None: {"imported": {}},
     "linkml_types": {
         "text": "\nimports:\n  - linkml:types\n",
-        "exp": {},
         "imported": {
             "linkml": "https://w3id.org/linkml/",
             "xsd": "http://www.w3.org/2001/XMLSchema#",
@@ -1020,7 +1019,8 @@ def test_namespaces(prefix: str | None, curi_map: str | None, imports: str | Non
     To test this, the RDFS URL is "http://" in the "semweb_context" mapping and "https://" in the "prefixes" section.
     Whenever the prefixes section is present, it will override the value from semweb_context.
 
-    The `run_imports` parameter indicates whether or not schemas referenced under 'imports' should be imported; if not, none of the prefixes from imported schemas will be registered as `namespaces`.
+    The `run_imports` parameter indicates whether a function that loads the imports closure runs before
+    `namespaces`. The result is the same either way, because `namespaces` loads the closure itself.
     """
     schema = """
 id: https://w3id.org/linkml/examples/personinfo
@@ -1038,17 +1038,11 @@ name: personinfo
         # execute a function that will import linked schemas
         sv.all_schema()
 
-        assert sv.namespaces() == {
-            **curi_maps_to_add[curi_map]["exp"],
-            **prefixes_to_add[prefix]["exp"],
-            **imports_to_add[imports]["imported"],
-        }
-    else:
-        assert sv.namespaces() == {
-            **curi_maps_to_add[curi_map]["exp"],
-            **prefixes_to_add[prefix]["exp"],
-            **imports_to_add[imports]["exp"],
-        }
+    assert sv.namespaces() == {
+        **curi_maps_to_add[curi_map]["exp"],
+        **prefixes_to_add[prefix]["exp"],
+        **imports_to_add[imports]["imported"],
+    }
 
 
 CREATURE_EXPECTED = {
@@ -4130,3 +4124,15 @@ def test_namespaces_change_leaves_imports_alone(tmp_path: Path) -> None:
     sv.namespaces()["mods"] = (tmp_path / "elsewhere").as_uri() + "/"
     sv.imports_closure()
     assert sv.schema_map["mods:m0"].name == "m0"
+
+
+def test_namespaces_before_imports_closure(tmp_path: Path) -> None:
+    """namespaces() includes the prefixes of imports that nothing has loaded yet."""
+    schema = tmp_path / "child.yaml"
+    schema.write_text(
+        "id: https://example.org/child\nname: child\nprefixes:\n  linkml: https://w3id.org/linkml/\nimports: [linkml:types]\n"
+    )
+    sv = SchemaView(str(schema))
+    assert "xsd" in sv.namespaces()
+    sv.imports_closure()
+    assert "xsd" in sv.namespaces()

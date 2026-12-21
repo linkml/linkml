@@ -612,16 +612,17 @@ class SchemaView:
 
     @lru_cache(None)
     def namespaces(self) -> Namespaces:
-        """Return the namespaces present in a schema.
+        """Return the namespaces of the schema and its import closure.
 
-        Note: the output of this function will differ, depending on whether any functions that process imports have been run.
-
+        The import closure is loaded first, so the result includes the prefixes of every import.
         The result is a copy of the map that import resolution uses, so a change to it does not
         change how imports resolve.
 
         :return: namespaces
         :rtype: Namespaces
         """
+        # import resolution uses _loaded_namespaces, so loading the closure here does not recurse
+        self.imports_closure()
         return self._loaded_namespaces().copy()
 
     def _loaded_namespaces(self) -> Namespaces:
