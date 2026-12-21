@@ -562,3 +562,134 @@ def test_allow_null_for_optional_enums_valid_value_unaffected(cli_runner, json_d
     assert result.exception is None
     assert "No issues found" in result.output
     assert result.exit_code == 0
+
+
+# --- tests for schema-aware TSV/CSV type coercion (issue #2124) ---
+
+ISSUE_2124_SCHEMA = """\
+id: https://examples.org/my-schema
+prefixes:
+  linkml: https://w3id.org/linkml/
+  myschema: https://examples.org/my-schema
+imports:
+  - linkml:types
+default_prefix: myschema
+default_range: string
+
+classes:
+  Room:
+    tree_root: true
+    attributes:
+      room_name:
+        range: string
+      comment:
+        range: string
+"""
+
+# With -C the loader gets the schema from the CLI; without it the target class
+# comes from tree_root and the Validator sets up the loader.
+TARGET_CLASS_ARGS = pytest.mark.parametrize("target_args", [["-C", "Room"], []], ids=["with_C", "tree_root"])
+
+
+@TARGET_CLASS_ARGS
+@pytest.mark.parametrize(
+    "ext,rows",
+    [
+        (".tsv", "room_name\tcomment\nR1\tRoom 1\n22\tRoom 22\n"),
+        (".csv", "room_name,comment\nR1,Room 1\n22,Room 22\n"),
+    ],
+)
+def test_numeric_string_values_validate_with_schema_coercion(cli_runner, tmp_path, ext, rows, target_args):
+    """Numeric-looking values in string-ranged columns should pass validation.
+
+    Regression test for https://github.com/linkml/linkml/issues/2124.
+    The TSV/CSV loader previously auto-converted '22' to int 22, which then
+    failed validation against a string-ranged slot.
+    """
+    schema_path = tmp_path / "schema.yaml"
+    schema_path.write_text(ISSUE_2124_SCHEMA)
+    data_path = tmp_path / f"data{ext}"
+    data_path.write_text(rows)
+
+    result = cli_runner.invoke(cli, ["-s", str(schema_path), *target_args, str(data_path)])
+    assert result.exception is None, f"Unexpected exception: {result.exception}"
+    assert "No issues found" in result.output
+    assert result.exit_code == 0
+
+
+@TARGET_CLASS_ARGS
+@pytest.mark.parametrize("count,valid", [("3", True), ("abc", False), ("3.5", False)])
+def test_integer_column_still_validated_as_integer(cli_runner, tmp_path, target_args, count, valid):
+    """Integer columns are still coerced, and non-integers in them still fail."""
+    schema = """\
+id: https://examples.org/int-test
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://examples.org/
+imports:
+  - linkml:types
+default_prefix: ex
+
+classes:
+  Room:
+    tree_root: true
+    attributes:
+      label:
+        range: string
+      count:
+        range: integer
+"""
+    schema_path = tmp_path / "schema.yaml"
+    schema_path.write_text(schema)
+    data_path = tmp_path / "data.csv"
+    data_path.write_text(f"label,count\nfoo,{count}\n")
+
+    result = cli_runner.invoke(cli, ["-s", str(schema_path), *target_args, str(data_path)])
+    if valid:
+        assert "No issues found" in result.output
+        assert result.exit_code == 0
+    else:
+        assert "[ERROR]" in result.output
+        assert result.exit_code == 1
+
+
+@TARGET_CLASS_ARGS
+def test_class_range_and_any_of_columns_coerced(cli_runner, tmp_path, target_args):
+    """A reference to a class with an integer id, and any_of numeric ranges, are coerced."""
+    schema = """\
+id: https://examples.org/ref-test
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://examples.org/
+imports:
+  - linkml:types
+default_prefix: ex
+default_range: string
+
+classes:
+  Person:
+    attributes:
+      id:
+        identifier: true
+        range: integer
+  Room:
+    tree_root: true
+    attributes:
+      visit_id:
+        range: string
+      person:
+        range: Person
+      score:
+        any_of:
+          - range: integer
+          - range: float
+"""
+    schema_path = tmp_path / "schema.yaml"
+    schema_path.write_text(schema)
+    data_path = tmp_path / "data.csv"
+    data_path.write_text("visit_id,person,score\n22,5,7\nv2,6,7.5\n")
+
+    result = cli_runner.invoke(cli, ["-s", str(schema_path), *target_args, str(data_path)])
+    assert result.exception is None, f"Unexpected exception: {result.exception}"
+    assert "No issues found" in result.output
+    assert result.exit_code == 0
