@@ -149,7 +149,9 @@ class Generator(GeneratorBase, metaclass=abc.ABCMeta):
     """Size of the source file in bytes"""
 
     logger: logging.Logger | None = None
-    """Logger to use for logging messages"""
+    """Logger to use for logging messages. Without one, each generator class logs through a child
+    of this module's logger, named after the class, so that :attr:`log_level` applies to that
+    class only."""
 
     verbose: bool | None = None
     """Verbosity"""
@@ -275,7 +277,13 @@ class Generator(GeneratorBase, metaclass=abc.ABCMeta):
         if self._namespaces is Generator.__dict__["namespaces"]:
             self._namespaces = None
         if not self.logger:
-            self.logger = logger
+            # A level set on this module's logger would apply to every generator, and to this
+            # module's own messages, for the rest of the process.
+            self.logger = logger.getChild(type(self).__name__)
+            if self.log_level is None:
+                # The command line passes None and leaves the level to the logging configuration,
+                # so clear any level that an earlier generator of this class set.
+                self.logger.setLevel(logging.NOTSET)
         self._init_common()
         # legacy: all generators should use "mergeimports"
         # self.merge_imports = self.mergeimports
