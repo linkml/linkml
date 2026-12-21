@@ -1,13 +1,13 @@
 {% if is_type_alias %}
 {% if description %}
-# {{ description }}
+# {{ description | pycomment }}
 {% endif -%}
 {{ name }} = {{ type_alias_value }}
 {% else %}
 class {{ name }}({% if bases is string %}{{ bases }}{% else %}{{ bases | join(', ') }}{% endif %}):
     {% if description %}
     """
-    {{ description | indent(width=4) }}
+    {{ description | pydoc(escape_all_quotes=True) | indent(width=4) }}
     """
     {% endif -%}
     {% if meta %}
