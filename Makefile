@@ -13,13 +13,68 @@ all-examples-%:  examples/%.py examples/%.schema.json  examples/%.shex  examples
 #RUN=pipenv run
 RUN=uv run
 
+# Extra pytest flags (e.g. parallelism): `make test PYTEST_FLAGS="-n auto"`
+PYTEST_FLAGS ?=
+# Notebook tests mutate the shared venv; CI runs them in an isolated job.
+NOTEBOOK_IGNORE ?= --ignore=tests/linkml/test_notebooks
+BASE_BRANCH ?= main
+
+# Accumulate serial coverage runs; erase old data first for a fresh report.
+ifeq ($(COVERAGE),true)
+RUNNER = $(RUN) coverage run --append -m pytest
+else
+RUNNER = $(RUN) pytest
+endif
+
 lint-fix:
 	uvx pre-commit run --all-files
 
 format: lint-fix
 
-test:
-	$(RUN) pytest
+# Fast tests (excludes slow, kroki).
+# Override test path: `make test-linkml TEST_PATH=tests/linkml/test_compliance/`
+.PHONY: test test-linkml test-linkml-runtime test-slow test-all
+
+test-linkml: TEST_PATH ?= tests/linkml/
+test-linkml:
+	$(RUNNER) $(TEST_PATH) \
+		-m "not kroki" \
+		$(NOTEBOOK_IGNORE) \
+		$(PYTEST_FLAGS)
+
+test-linkml-runtime: TEST_PATH ?= tests/linkml_runtime/
+test-linkml-runtime:
+	$(RUNNER) $(TEST_PATH) \
+		-m "not kroki" \
+		$(PYTEST_FLAGS)
+
+test: test-linkml test-linkml-runtime
+
+# Slow tests only.
+test-slow: TEST_PATH ?= tests/linkml/
+test-slow:
+	$(RUNNER) $(TEST_PATH) \
+		--with-slow --with-biolink \
+		-m "slow and not kroki" \
+		$(NOTEBOOK_IGNORE) \
+		$(PYTEST_FLAGS)
+
+# Local fast and slow targets exclude notebooks.
+test-all: test test-slow
+
+# Determine which packages have committed changes in the branch (vs BASE_BRANCH)
+# and run only their fast tests. Uncommitted changes are not considered.
+.PHONY: test-branch
+test-branch:
+	set -e; \
+	base="$$(git merge-base HEAD "$(BASE_BRANCH)")"; \
+	changes="$$(git diff --name-only "$$base"...HEAD)"; \
+	linkml=; linkml_runtime=; \
+	if echo "$$changes" | grep -qE '^packages/linkml/|^tests/linkml/'; then linkml=1; fi; \
+	if echo "$$changes" | grep -qE '^packages/linkml_runtime/|^tests/linkml_runtime/'; then linkml_runtime=1; fi; \
+	if [ -n "$$linkml" ]; then $(MAKE) test-linkml; fi; \
+	if [ -n "$$linkml_runtime" ]; then $(MAKE) test-linkml-runtime; fi; \
+	if [ -z "$$linkml$$linkml_runtime" ]; then echo "No package changes detected (only infra/docs?). Running full fast suite."; $(MAKE) test; fi
 
 # Metamodel compatibility: download latest metamodel from linkml-model
 LINKML_MODEL_BRANCH ?= main
