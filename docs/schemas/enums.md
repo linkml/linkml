@@ -111,6 +111,12 @@ Enumerations are mapped directly to Python enums. See
 
 for examples.
 
+Use `SchemaView.induced_enum(name).permissible_values` to get the static values
+of an enum. It starts with local values, adds values from `inherits` and
+`include`, then removes those in `minus`. For duplicate text, the first
+definition supplies the metadata, including the RDF meaning. Dynamic queries
+are left unresolved. Use `SchemaView.get_enum(name)` for the original definition.
+
 ## Dynamic Enums
 
 Starting with LinkML 1.3, enums do not have to be a static hardcoded list; instead they can be *dynamic*, populated by a query.

@@ -93,7 +93,9 @@ class RDFLibDumper(Dumper):
         if target_type in schemaview.all_enums():
             # Handle three cases for enum target types:
             if isinstance(element, str):  # case 1: string, look up PermissibleValue
-                e = schemaview.get_enum(target_type)
+                e = schemaview.induced_enum(target_type)
+                if not e.permissible_values:
+                    return Literal(element)
                 element = e.permissible_values[element]
             elif not isinstance(element, PermissibleValue):  # case 3: EnumDefinitionImpl .code
                 element = element.code
