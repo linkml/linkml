@@ -572,6 +572,12 @@ in the resulting OAD (OpenAPI Description) document.</p>
 <h3>Inlining Enums<a class="headerlink" href="#inlining-enums" title="Link to this heading">¶</a></h3>
 <p>By default enumerations are declared as separate schemas in the
 <code class="docutils literal notranslate"><span class="pre">components/schemas</span></code> of the resulting OAD (OpenAPI Description) document.</p>
+<p>An enumeration that lists no permissible values becomes a <code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">string</span></code>
+schema. An open enumeration has no value-set constraint, so it accepts any
+string. The generator does not derive values from other value-set constraints,
+such as <code class="docutils literal notranslate"><span class="pre">inherits</span></code>, <code class="docutils literal notranslate"><span class="pre">include</span></code> or <code class="docutils literal notranslate"><span class="pre">reachable_from</span></code>. For an enumeration with
+such a constraint, the schema is a fallback that may accept strings outside
+the enumeration’s value set.</p>
 <p>Using the <em>inline_enums</em> option (object constructor boolean argument
 <code class="docutils literal notranslate"><span class="pre">inline_enums</span></code>, CLI flag <code class="docutils literal notranslate"><span class="pre">--inline-enums</span></code>) it’s possible to change
 that behavior so that enumerations are inlined, instead of being
