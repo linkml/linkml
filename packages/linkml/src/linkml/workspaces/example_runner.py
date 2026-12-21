@@ -21,7 +21,7 @@ from linkml.utils.helpers import get_range_associated_slots
 from linkml.validator import Validator, _get_default_validator
 from linkml_runtime import SchemaView
 from linkml_runtime.dumpers import json_dumper, rdflib_dumper, yaml_dumper
-from linkml_runtime.linkml_model import ElementName
+from linkml_runtime.linkml_model import ElementName, SlotDefinition
 from linkml_runtime.utils.formatutils import camelcase
 
 logger = logging.getLogger(__name__)
@@ -267,8 +267,13 @@ class ExampleRunner:
             for k, v in dict_obj.items():
                 if v is not None:
                     islot = sv.induced_slot(k, target_class)
+                    if islot.range not in sv.all_classes() and self._union_class_ranges(islot):
+                        # The range is a union such as exactly_one_of: [{range: A}, {range: B}].
+                        # The generated class decides which member class the value is, so the
+                        # value is passed on as it is.
+                        v2 = v
                     # if slot is a dictionary, repeat key in dictionary value object
-                    if islot.multivalued and islot.inlined and not islot.inlined_as_list:
+                    elif islot.multivalued and islot.inlined and not islot.inlined_as_list:
                         (range_id_slot, range_simple_dict_value_slot, _) = get_range_associated_slots(
                             self.schemaview, islot.range
                         )
@@ -296,6 +301,17 @@ class ExampleRunner:
             return [self._load_from_dict(x, target_class) for x in dict_obj]
         else:
             return dict_obj
+
+    def _union_class_ranges(self, slot: SlotDefinition) -> list[str]:
+        """
+        Get the classes named as ranges in the ``any_of`` and ``exactly_one_of`` members of a slot.
+
+        :param slot: induced slot
+        :return: class names, in the order they are declared
+        """
+        classes = self.schemaview.all_classes()
+        members = list(slot.any_of or []) + list(slot.exactly_one_of or [])
+        return [member.range for member in members if member.range in classes]
 
 
 @click.command(name="examples")
