@@ -14,6 +14,10 @@ import click
 import pytest
 
 from linkml import LOCAL_METAMODEL_YAML_FILE
+from linkml.generators.dbmlgen import DBMLGenerator
+from linkml.generators.docgen import DocGenerator
+from linkml.generators.excelgen import ExcelGenerator
+from linkml.generators.mermaidclassdiagramgen import MermaidClassDiagramGenerator
 from linkml.generators.protogen import ProtoGenerator
 from linkml.generators.pythongen import PythonGenerator
 from linkml.generators.shaclgen import ShaclGenerator
@@ -1161,3 +1165,25 @@ def test_log_level_leaves_module_messages_alone(tmp_path, caplog):
     with caplog.at_level(logging.WARNING):
         _invoke_with_config({"typo_one": 1})
     assert "ignoring unknown key 'typo_one'" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("generator_class", "kwargs"),
+    [
+        pytest.param(DBMLGenerator, {}, id="dbml"),
+        pytest.param(DocGenerator, {}, id="doc"),
+        pytest.param(ExcelGenerator, {}, id="excel"),
+        # the directory is only stored at construction, nothing is written there
+        pytest.param(MermaidClassDiagramGenerator, {"directory": "."}, id="mermaid"),
+    ],
+)
+def test_log_level_reaches_generator_messages(generator_class, kwargs, tmp_path, caplog):
+    """log_level sets the level of the logger a generator logs its own messages through, and a
+    later generator with log_level=None, as the command line passes it, gets no level from it."""
+    schema_path = tmp_path / "schema.yaml"
+    schema_path.write_text(DUPLICATE_RANK_SCHEMA)
+    with caplog.at_level(logging.WARNING):
+        quiet = generator_class(str(schema_path), log_level=logging.ERROR, **kwargs)
+        assert not quiet.logger.isEnabledFor(logging.WARNING)
+        later = generator_class(str(schema_path), log_level=None, **kwargs)
+        assert later.logger.isEnabledFor(logging.WARNING)
