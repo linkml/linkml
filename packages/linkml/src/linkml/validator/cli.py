@@ -104,6 +104,7 @@ def _normalize_and_validate(
     """
     from linkml_runtime import SchemaView
     from linkml_runtime.processing.referencevalidator import ReferenceValidator, Report
+    from linkml_runtime.utils.yamlutils import SafeLoader
 
     suffix = Path(data_path).suffix.lower()
     if suffix not in _FIX_SUPPORTED_EXTENSIONS:
@@ -116,7 +117,7 @@ def _normalize_and_validate(
     normalizer = ReferenceValidator(sv)
 
     with open(data_path) as f:
-        input_object = yaml.safe_load(f)
+        input_object = yaml.load(f, Loader=SafeLoader)
 
     report = Report()
     output_object = normalizer.normalize(input_object, target=target_class, report=report)

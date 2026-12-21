@@ -4,6 +4,7 @@ from typing import Any
 import yaml
 
 from linkml.validator.loaders.loader import Loader
+from linkml_runtime.utils.yamlutils import SafeLoader
 
 
 class YamlLoader(Loader):
@@ -25,7 +26,7 @@ class YamlLoader(Loader):
         :rtype: Iterator[Any]
         """
         with open(self.source) as source_file:
-            for document in yaml.safe_load_all(source_file):
+            for document in yaml.load_all(source_file, Loader=SafeLoader):
                 if isinstance(document, list):
                     yield from document
                 else:
