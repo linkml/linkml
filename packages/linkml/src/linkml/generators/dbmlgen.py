@@ -1,5 +1,3 @@
-import logging
-
 import click
 
 from linkml.utils.generator import Generator
@@ -33,10 +31,6 @@ class DBMLGenerator(Generator):
     generatorversion = "0.2.0"
     valid_formats = ["dbml"]
     uses_schemaloader = False
-
-    def __post_init__(self) -> None:
-        self.logger = logging.getLogger(__name__)
-        super().__post_init__()
 
     def serialize(self) -> str:
         """

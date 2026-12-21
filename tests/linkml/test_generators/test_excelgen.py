@@ -361,7 +361,7 @@ def test_enum_values_exceed_255_chars_logs_warning(input_path, tmp_path, caplog)
     ExcelGenerator(kitchen_sink_schema, output=str(xlsx_filename)).serialize()
 
     # https://docs.pytest.org/en/stable/how-to/logging.html#caplog-fixture
-    with caplog.at_level(logging.WARNING, logger="linkml.generators.excelgen"):
+    with caplog.at_level(logging.WARNING):
         ExcelGenerator(kitchen_sink_schema, output=str(xlsx_filename)).serialize()
 
     # Assert a warning was logged about enum values exceeding 255 characters
@@ -432,7 +432,7 @@ def test_long_class_name_logs_warning(tmp_path, caplog):
     schema_path.write_text(LONG_NAME_SCHEMA)
     xlsx_path = tmp_path / "out.xlsx"
 
-    with caplog.at_level(logging.WARNING, logger="linkml.generators.excelgen"):
+    with caplog.at_level(logging.WARNING):
         ExcelGenerator(str(schema_path), output=str(xlsx_path)).serialize()
 
     long_cls = "AClassNameThatIsDefinitelyLongerThan31Chars"
