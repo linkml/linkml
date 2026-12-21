@@ -64,6 +64,17 @@ for example `make test-linkml PYTEST_FLAGS="-n auto"`. Set
 `BASE_BRANCH=origin/main` if `main` is not available locally. `test-branch`
 compares committed changes only; it does not inspect uncommitted changes.
 
+`make test-branch` runs tests serially by default. To run them in parallel while
+leaving two CPU cores free when possible (and using at least one worker), use:
+
+```bash
+make test-branch PYTEST_FLAGS="-n $(uv run python -c 'import os; print(max(1, (os.cpu_count() or 1) - 2))')"
+```
+
+Alternatively, `make test-branch PYTEST_FLAGS="-n auto"` lets pytest-xdist
+choose the number of workers. This can saturate the available CPUs and make the
+machine less responsive.
+
 For serial coverage, run `uv run coverage erase` followed by
 `make test COVERAGE=true`. Coverage data is appended across targets and runs;
 erase it again before a fresh report. For xdist (`-n`) use pytest-cov instead,

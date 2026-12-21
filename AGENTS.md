@@ -24,7 +24,7 @@ Use Makefile targets (✅) instead of ad-hoc pytest commands. CI mirrors these t
 | `make test-branch` | Auto-detect changed package(s) and run their fast tests | — |
 
 **Flags** — append via `PYTEST_FLAGS`:
-- `make test PYTEST_FLAGS="-n auto"` — parallel execution
+- `make test PYTEST_FLAGS="-n auto"` — parallel execution; may saturate available CPUs
 - `make test PYTEST_FLAGS="-x --tb=short"` — stop on first failure, short traceback
 - `make test COVERAGE=true` — accumulate serial coverage.py runs
 
@@ -36,7 +36,7 @@ Do not combine it with xdist (`-n`) or parallel make; use pytest-cov (`PYTEST_FL
 
 ### Workflow
 
-1. **Run `make test-branch`** — auto-detects committed package changes vs `main` and runs their fast tests (it does not inspect uncommitted changes). Set `BASE_BRANCH=origin/main` if needed. To run in parallel while leaving at least 2 cores free, pass `PYTEST_FLAGS="-n $(uv run python -c 'import os; print(max(1, (os.cpu_count() or 1)-2))')"`.
+1. **Run `make test-branch`** — auto-detects committed package changes vs `main` and runs their fast tests (it does not inspect uncommitted changes). Set `BASE_BRANCH=origin/main` if needed. For optional parallel execution, see the [contributor guide](docs/maintainers/contributing.md).
 2. **If tests fail**, run only the failing tests:
    `make test-linkml TEST_PATH=<path> PYTEST_FLAGS="-x --tb=short"`
 3. **Once failing tests pass**, re-run the full fast suite for the affected package(s):
