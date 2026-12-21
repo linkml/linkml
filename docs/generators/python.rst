@@ -104,6 +104,22 @@ built in Python objects such integers.
 For user-defined types, a class is created which inherits from that
 Python base type.
 
+Enums
+^^^^^
+
+An enum with permissible values becomes a class with one member per value.
+A value given to a slot whose range is that enum is converted to a member,
+both when the object is created and when the slot is set later:
+
+.. code:: python
+
+    rel = FamilialRelationship(related_to='P:002', type='SIBLING_OF')
+    rel.type == FamilialRelationshipType.SIBLING_OF  # True
+    rel.type = 'PARENT_OF'  # converted to FamilialRelationshipType.PARENT_OF
+    rel.type = 'COUSIN_OF'  # ValueError: not a permissible value
+
+A value added to a list in place, for example with ``append``, is not converted.
+
 
 
 Code Docs
