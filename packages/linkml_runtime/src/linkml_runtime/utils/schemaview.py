@@ -11,7 +11,7 @@ import warnings
 from collections import defaultdict, deque
 from collections.abc import Iterable
 from copy import copy, deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from functools import lru_cache
 from pathlib import Path, PurePath
@@ -276,6 +276,8 @@ class SchemaView:
     ## private vars --------
     # cached hash
     _hash: int | None = None
+    # the modifications count, the namespaces and the schema_map keys that _loaded_namespaces built them from
+    _namespaces_snapshot: tuple[int, Namespaces, set[SchemaDefinitionName]] | None = field(default=None, repr=False)
 
     def __init__(
         self,
@@ -620,20 +622,32 @@ class SchemaView:
         return self._loaded_namespaces()
 
     def _loaded_namespaces(self) -> Namespaces:
-        """Return the namespaces of the schemas loaded so far, without caching.
+        """Return the namespaces of the schemas loaded so far.
 
         Import resolution calls this rather than :meth:`namespaces`: a cached result taken
         while imports are still loading would lack the prefixes of the schemas loaded after it.
 
+        The map is kept between calls and extended with the schemas loaded since the last one.
+        ``schema_map`` only grows while imports load, in order, so the result is the same as a
+        full rebuild. A modification of the view starts a new map.
+
         :return: namespaces
         :rtype: Namespaces
         """
-        namespaces = Namespaces()
-        for cmap in self.schema.default_curi_maps:
-            namespaces.add_prefixmap(cmap, include_defaults=False)
-        for s in self.schema_map.values():
-            for prefix in s.prefixes.values():
-                namespaces[prefix.prefix_prefix] = prefix.prefix_reference
+        snapshot = self._namespaces_snapshot
+        if snapshot is None or snapshot[0] != self.modifications:
+            namespaces = Namespaces()
+            for cmap in self.schema.default_curi_maps:
+                namespaces.add_prefixmap(cmap, include_defaults=False)
+            snapshot = (self.modifications, namespaces, set())
+            self._namespaces_snapshot = snapshot
+        _, namespaces, seen = snapshot
+        for sn, s in self.schema_map.items():
+            if sn not in seen:
+                for prefix in s.prefixes.values():
+                    namespaces[prefix.prefix_prefix] = prefix.prefix_reference
+                # marked only once added, so a prefix that fails is raised again on the next call
+                seen.add(sn)
         return namespaces
 
     @deprecated("Use `all_classes` instead")

@@ -4076,3 +4076,49 @@ def test_namespaces_not_cached_while_imports_load(tmp_path: Path) -> None:
     sv.imports_closure()
     assert "xsd" in sv.namespaces()
     assert sv.get_uri(sv.get_type("string"), expand=True) == "http://www.w3.org/2001/XMLSchema#string"
+
+
+def _write_curie_imports(tmp_path: Path, count: int) -> Path:
+    """Write a root schema that imports ``count`` modules by CURIE; each module redefines ``dcterms``."""
+    mods = tmp_path / "mods"
+    mods.mkdir()
+    for i in range(count):
+        (mods / f"m{i}.yaml").write_text(
+            f"id: https://example.org/m{i}\nname: m{i}\nprefixes:\n  dcterms: https://example.org/not-dcterms/\n"
+        )
+    root = tmp_path / "root.yaml"
+    imports = ", ".join(f"mods:m{i}" for i in range(count))
+    root.write_text(
+        "id: https://example.org/root\nname: root\ndefault_curi_maps: [semweb_context]\n"
+        f"prefixes:\n  mods: {mods.as_uri()}/\nimports: [{imports}]\n"
+    )
+    return root
+
+
+def test_loaded_namespaces_add_each_schema_once(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Import resolution adds the prefixes of each loaded schema to the namespaces once.
+
+    Every module overrides ``dcterms`` from the ``semweb_context`` map. A map rebuilt for each
+    CURIE import would log that override again for every module loaded so far.
+    """
+    sv = SchemaView(str(_write_curie_imports(tmp_path, 3)))
+    with caplog.at_level(logging.WARNING, logger="linkml_runtime.Namespaces"):
+        sv.imports_closure()
+    assert len([r for r in caplog.records if "dcterms namespace is already mapped" in r.getMessage()]) == 1
+    namespaces = dict(sv.namespaces())
+    assert namespaces["dcterms"] == "https://example.org/not-dcterms/"
+    # a modification rebuilds the map from every loaded schema, with the same result
+    sv.set_modified()
+    assert dict(sv.namespaces()) == namespaces
+
+
+def test_schemaview_deepcopy_after_curie_import(tmp_path: Path) -> None:
+    """A view that has resolved a CURIE import can still be deep-copied.
+
+    The copy carries the namespaces that import resolution built.
+    """
+    sv = SchemaView(str(_write_curie_imports(tmp_path, 1)))
+    closure = sv.imports_closure()
+    copied = deepcopy(sv)
+    assert copied.imports_closure() == closure
+    assert copied.namespaces()["dcterms"] == "https://example.org/not-dcterms/"
