@@ -34,7 +34,7 @@ Each cell shows the aggregate result across all tests in that category. Scroll d
 | <a href="#metadata">Metadata</a> | ⚠️ | ⚠️ | ⚠️ | ❓ | ⚠️ | ❓ | ❓ | ⚠️ | ⚠️ | ❓ | ⚠️ | ⚠️ | ❓ |
 | <a href="#other">Other</a> | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❓ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
 | <a href="#rules-classification">Rules & Classification</a> | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❓ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
-| <a href="#schema-level">Schema-Level</a> | ✅ | ✅ | ✅ | ❓ | ⚠️ | ❓ | ❓ | ✅ | ✅ | ❓ | ⚠️ | ✅ | ❓ |
+| <a href="#schema-level">Schema-Level</a> | ⚠️ | ⚠️ | ⚠️ | ❓ | ⚠️ | ❓ | ❓ | ⚠️ | ⚠️ | ❓ | ⚠️ | ⚠️ | ❓ |
 | <a href="#slot-typing-ranges">Slot Typing & Ranges</a> | ⚠️ | ⚠️ | ⚠️ | ❓ | ⚠️ | ⚠️ | ⚠️ | ✅ | ⚠️ | ❓ | ⚠️ | ⚠️ | ❓ |
 | <a href="#value-constraints">Value Constraints</a> | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
 | <a href="#uncategorized">Uncategorized</a> | ⚠️ | ⚠️ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❓ | ⚠️ | ⚠️ | ⚠️ | ❓ | ⚠️ | ⚠️ |
@@ -45,19 +45,19 @@ Percentage of tests where the generator fully implements the feature (excluding 
 
 | Generator | Implements | Partial | Ignores | N/A | Total | Score |
 |-----------|:----------:|:-------:|:-------:|:---:|:-----:|:-----:|
-| Pydantic | 31 | 34 | 1 | 0 | 66 | 47% |
-| Python DC | 18 | 38 | 10 | 0 | 66 | 27% |
-| JSON Schema | 41 | 23 | 2 | 0 | 66 | 62% |
-| Java | 0 | 24 | 42 | 0 | 66 | 0% |
-| SHACL | 21 | 25 | 20 | 0 | 66 | 32% |
-| ShEx | 0 | 24 | 42 | 0 | 66 | 0% |
-| OWL | 0 | 26 | 40 | 0 | 66 | 0% |
-| JSON-LD Ctx | 36 | 24 | 6 | 0 | 66 | 55% |
-| SQLite DDL | 13 | 41 | 12 | 0 | 66 | 20% |
-| Postgres DDL | 0 | 23 | 43 | 0 | 66 | 0% |
-| Pandera | 16 | 28 | 22 | 0 | 66 | 24% |
-| Polars Schema | 30 | 23 | 13 | 0 | 66 | 45% |
-| sql_ddl_bigquery | 0 | 24 | 42 | 0 | 66 | 0% |
+| Pydantic | 32 | 33 | 2 | 0 | 67 | 48% |
+| Python DC | 18 | 39 | 10 | 0 | 67 | 27% |
+| JSON Schema | 41 | 23 | 3 | 0 | 67 | 61% |
+| Java | 0 | 24 | 43 | 0 | 67 | 0% |
+| SHACL | 21 | 25 | 21 | 0 | 67 | 31% |
+| ShEx | 0 | 24 | 43 | 0 | 67 | 0% |
+| OWL | 0 | 26 | 41 | 0 | 67 | 0% |
+| JSON-LD Ctx | 36 | 24 | 7 | 0 | 67 | 54% |
+| SQLite DDL | 13 | 41 | 13 | 0 | 67 | 19% |
+| Postgres DDL | 0 | 23 | 44 | 0 | 67 | 0% |
+| Pandera | 16 | 28 | 23 | 0 | 67 | 24% |
+| Polars Schema | 30 | 23 | 14 | 0 | 67 | 45% |
+| sql_ddl_bigquery | 0 | 24 | 43 | 0 | 67 | 0% |
 
 ## Details by Category
 
@@ -116,7 +116,7 @@ Percentage of tests where the generator fully implements the feature (excluding 
 | Enum hierarchy | ✅ | ✅ | ✅ | ❓ | ✅ | ❓ | ❓ | ✅ | ⚠️ | ❓ | ⚠️ | ✅ | ❓ |
 | Non-standard enum names | ⚠️ | ⚠️ | ✅ | ❓ | ⚠️ | ❓ | ⚠️ | ✅ | ⚠️ | ❓ | ⚠️ | ❓ | ❓ |
 | Optional enum nullability | ✅ | ✅ | ✅ | ❓ | ✅ | ❓ | ❓ | ✅ | ✅ | ❓ | ✅ | ✅ | ❓ |
-| Static enums | ⚠️ | ⚠️ | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
+| Static enums | ✅ | ⚠️ | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
 | Typed permissible values | ✅ | ✅ | ✅ | ❓ | ✅ | ❓ | ❓ | ✅ | ⚠️ | ❓ | ⚠️ | ✅ | ❓ |
 
 ### Identity & Keys
@@ -177,6 +177,7 @@ Percentage of tests where the generator fully implements the feature (excluding 
 | Test | Pydantic | Python DC | JSON Schema | Java | SHACL | ShEx | OWL | JSON-LD Ctx | SQLite DDL | Postgres DDL | Pandera | Polars Schema | sql_ddl_bigquery |
 |------| :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
 | Instantiates | ✅ | ✅ | ✅ | ❓ | ✅ | ❓ | ❓ | ✅ | ✅ | ❓ | ✅ | ✅ | ❓ |
+| Non-standard names | ❓ | ⚠️ | ❓ | ❓ | ❓ | ❓ | ❓ | ❓ | ❓ | ❓ | ❓ | ❓ | ❓ |
 | Schema imports | ✅ | ✅ | ✅ | ❓ | ❓ | ❓ | ❓ | ✅ | ✅ | ❓ | ⚠️ | ✅ | ❓ |
 
 ### Slot Typing & Ranges
