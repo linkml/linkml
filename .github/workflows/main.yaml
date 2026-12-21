@@ -71,9 +71,7 @@ jobs:
         # Set bash shell to fail correctly on Windows https://github.com/actions/runner-images/issues/6668
         shell: bash
         run: |
-          make test-slow COVERAGE=true PYTEST_FLAGS="--ignore=tests/linkml/test_notebooks -n auto"
-          uv run coverage xml -o coverage-linkml-slow.xml
-          uv run coverage report -m
+          make test-slow PYTEST_FLAGS="-n auto --cov --cov-report xml:coverage-linkml-slow.xml --cov-report term-missing"
       - name: Upload linkml slow test coverage
         if: github.repository == 'linkml/linkml' && github.actor != 'dependabot[bot]'
         uses: codecov/codecov-action@v7.1.1
@@ -207,13 +205,11 @@ jobs:
         # Notebook tests run their own `!uv pip install` cells that mutate the
         # shared venv; they run in the isolated `test_notebooks` job instead (#3583).
         run: |
-          make test-linkml PYTEST_FLAGS="--ignore=tests/linkml/test_notebooks -n auto --dist loadgroup --cov --cov-report xml:coverage-linkml.xml --cov-report term-missing"
+          make test-linkml PYTEST_FLAGS="-n auto --dist loadgroup --cov --cov-report xml:coverage-linkml.xml --cov-report term-missing"
         shell: bash
       - name: Test linkml-runtime package
         run: |
-          make test-linkml-runtime COVERAGE=true PYTEST_FLAGS="-n auto"
-          uv run coverage xml -o coverage-linkml_runtime.xml
-          uv run coverage report -m
+          make test-linkml-runtime PYTEST_FLAGS="--cov=linkml_runtime --cov-report xml:coverage-linkml_runtime.xml --cov-report term-missing"
         shell: bash
       - name: Upload linkml coverage report
         if: github.repository == 'linkml/linkml' && github.actor != 'dependabot[bot]'
