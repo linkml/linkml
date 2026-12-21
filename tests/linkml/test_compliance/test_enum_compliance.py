@@ -121,7 +121,7 @@ def test_enum(framework, enum_name, enum_desc, pvs, value, include_meaning):
     if framework == PANDERA_POLARS_CLASS:
         expected_behavior = ValidationBehavior.INCOMPLETE
     if pvs == [] and framework not in [JSON_SCHEMA, PYDANTIC]:
-        # only JSON Schema and pydantic support empty enums
+        # only JSON Schema and pydantic support open enums
         # Currently OWL validation depends on python->ttl
         expected_behavior = ValidationBehavior.FALSE_POSITIVE
     check_data(
