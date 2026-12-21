@@ -9,6 +9,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass, field
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
 import click
@@ -124,10 +125,16 @@ class CppGenerator(OOCodeGenerator):
     """Generate struct fields."""
 
     alphabetical_sort: bool = False
-    """Sort structs and enums alphabetically for deterministic output."""
+    """Sort enums alphabetically; structs remain in dependency order."""
 
     use_optional: bool = True
     """Use ``std::optional<T>`` for optional non-multivalued fields."""
+
+    id_references: bool = False
+    """Use target identifier types for non-inlined class-valued slots."""
+
+    nominal_types: bool = False
+    """Wrap authored scalars and concrete identifiers in distinct aggregate types."""
 
     gen_string_conversions: bool = True
     """Generate ``to_string``/``from_string`` functions for enums."""
@@ -137,7 +144,9 @@ class CppGenerator(OOCodeGenerator):
 
     # Private attributes
     _needed_includes: set[str] = field(default_factory=set, init=False)
-    _type_defs: dict[str, tuple[str, str | None]] = field(default_factory=dict, init=False)
+    # Empty storage reserves class/enum names without emitting wrappers.
+    _type_defs: dict[str, tuple[str, str]] = field(default_factory=dict, init=False)
+    _id_owners: dict[str, str | None] = field(default_factory=dict, init=False)
 
     def __post_init__(self):
         super().__post_init__()
@@ -154,44 +163,142 @@ class CppGenerator(OOCodeGenerator):
         return TYPE_DEFAULTS.get(typ, "{}")
 
     @staticmethod
-    def sort_classes(clist: list[ClassDefinition]) -> list[ClassDefinition]:
-        """Sort classes so that parents appear before children.
+    def sort_classes(
+        clist: list[ClassDefinition], members: dict[str, dict[str, str]] | None = None
+    ) -> list[ClassDefinition]:
+        """Order complete types before their users, rejecting labeled cycles.
 
         Args:
             clist: Unsorted class definitions.
+            members: Raw owner and slot names mapped to required complete class names.
 
         Returns:
-            Topologically sorted list.
+            Topologically sorted class definitions.
         """
-        clist = list(clist)
-        slist: list[ClassDefinition] = []
-        while len(clist) > 0:
-            can_add = False
-            for i in range(len(clist)):
-                candidate = clist[i]
-                parents = []
-                if candidate.is_a:
-                    parents.append(candidate.is_a)
-                if candidate.mixins:
-                    parents.extend(candidate.mixins)
+        classes = {cls.name: cls for cls in clist}
+        dependencies: dict[str, dict[str, str]] = {name: {} for name in classes}
+        for cls in classes.values():
+            edges = dependencies[cls.name]
+            if cls.is_a:
+                edges[cls.is_a] = f"{cls.name}.is_a"
+            for mixin in cls.mixins:
+                edges[mixin] = f"{cls.name}.mixins"
+            for slot, target in (members or {}).get(cls.name, {}).items():
+                edges[target] = f"{cls.name}.{slot}"
+            for target, label in edges.items():
+                if target not in classes:
+                    raise ValueError(f"Could not topologically sort classes: {label} -> unknown class {target}")
 
-                if not parents or set(parents) <= {p.name for p in slist}:
-                    can_add = True
-                    slist.append(candidate)
-                    del clist[i]
-                    break
-            if not can_add:
-                raise ValueError(
-                    f"Could not topologically sort classes: {[c.name for c in clist]} "
-                    f"not resolvable given {[s.name for s in slist]}"
-                )
-        return slist
+        try:
+            ordered = list(TopologicalSorter(dependencies).static_order())
+        except CycleError as error:
+            cycle = list(reversed(error.args[1]))
+            labels = [dependencies[owner][target] for owner, target in zip(cycle, cycle[1:])]
+            raise ValueError(f"Could not topologically sort classes: {' -> '.join(labels)}") from error
+        return [classes[name] for name in ordered]
 
     def _track_include(self, cpp_type: str) -> None:
         """Track which system headers are needed for a C++ type."""
         for type_prefix, header in TYPE_INCLUDES.items():
             if type_prefix in cpp_type:
                 self._needed_includes.add(header)
+
+    def _scalar_type(self, name: str) -> str | None:
+        """Resolve known C++ scalar storage, returning None for unsupported bases."""
+        sv = self.schemaview
+        for ancestor in sv.type_ancestors(name):
+            item = sv.get_type(ancestor)
+            if item.uri in ("xsd:double", "http://www.w3.org/2001/XMLSchema#double"):
+                return "double"
+            if item.uri in ("xsd:float", "http://www.w3.org/2001/XMLSchema#float"):
+                return "float"
+            if item.from_schema == "https://w3id.org/linkml/types" and ancestor in TYPE_MAP:
+                return TYPE_MAP[ancestor]
+
+        induced_type = sv.induced_type(name)
+        if induced_type.base and induced_type.base in TYPE_MAP:
+            return TYPE_MAP[induced_type.base]
+        return None
+
+    def _register_wrapper(self, name: str, storage: str, origin: str) -> str:
+        """Register one wrapper, rejecting names reserved by a different origin."""
+        if name in self._type_defs and self._type_defs[name] != (storage, origin):
+            previous = self._type_defs[name][1]
+            raise ValueError(f"Generated name collision for {name}: {previous} and {origin}")
+        self._type_defs[name] = (storage, origin)
+        self._track_include(storage)
+        return name
+
+    def _scalar_wrapper(self, name: str, storage: str) -> str:
+        """Wrap authored scalars only, keeping typeof chains primitive underneath."""
+        if self.nominal_types and self.schemaview.get_type(name).from_schema != "https://w3id.org/linkml/types":
+            return self._register_wrapper(camelcase(name), storage, f"scalar {name}")
+        return storage
+
+    def _identifier_storage(self, name: str) -> str:
+        """Resolve a target class's single scalar identifier without fallback."""
+        sv = self.schemaview
+        identifier = sv.get_identifier_slot(name)
+        if identifier is None:
+            raise ValueError(f"Class {name} has no identifier")
+        identifiers = [sn for sn in sv.class_slots(name) if sv.induced_slot(sn, name).identifier]
+        if len(identifiers) != 1:
+            labels = ", ".join(f"{name}.{sn}" for sn in identifiers)
+            raise ValueError(f"Conflicting identifiers: {labels}")
+        label = f"{name}.{identifier.name}"
+        if identifier.multivalued or identifier.range not in sv.all_types():
+            raise ValueError(f"Unsupported identifier {label}: expected a single-valued scalar, got {identifier.range}")
+        storage = self._scalar_type(identifier.range)
+        if storage is None:
+            raise ValueError(f"Unsupported identifier {label}: no scalar mapping for {identifier.range}")
+        return storage
+
+    def _assign_id_owners(self, classes: list[ClassDefinition]) -> None:
+        """Assign identifier storage once, in base-first order, deferring abstract IDs."""
+        sv = self.schemaview
+        for cls in classes:
+            parents = ([cls.is_a] if cls.is_a else []) + list(cls.mixins)
+            inherited = [self._id_owners[parent] for parent in parents if self._id_owners[parent] is not None]
+            if len(inherited) > 1:
+                raise ValueError(f"Multiple inherited identifier storage paths for {cls.name}: {', '.join(parents)}")
+            identifier = sv.get_identifier_slot(cls.name)
+            owner = inherited[0] if inherited else None
+            if owner:
+                original = sv.get_identifier_slot(owner)
+                if identifier is None or (identifier.name, identifier.range, identifier.multivalued) != (
+                    original.name,
+                    original.range,
+                    original.multivalued,
+                ):
+                    label = f"{cls.name}.{identifier.name}" if identifier else cls.name
+                    raise ValueError(
+                        f"Incompatible identifier redeclaration {label}: inherited {owner}.{original.name}"
+                    )
+            elif identifier and not (cls.abstract or cls.mixin):
+                owner = cls.name
+            if owner:
+                self._identifier_storage(cls.name)
+            self._id_owners[cls.name] = owner
+
+    def _identifier_type(self, name: str) -> str:
+        """Use the concrete storage owner's wrapper when nominal types are enabled."""
+        if not self.nominal_types:
+            return self._identifier_storage(name)
+        owner = self._id_owners[name]
+        if owner is None:
+            owners = {self._id_owners[child] for child in self.schemaview.class_descendants(name)} - {None}
+            if len(owners) != 1:
+                raise ValueError(f"Class {name} has no unique concrete identifier owner")
+            owner = owners.pop()
+        storage = self._identifier_storage(owner)
+        identifier = self.schemaview.get_identifier_slot(owner)
+        storage = self._scalar_wrapper(identifier.range, storage)
+        return self._register_wrapper(f"{camelcase(owner)}Id", storage, f"identifier {owner}.{identifier.name}")
+
+    def _is_reference(self, slot: SlotDefinition) -> bool:
+        """Whether a class-valued slot is emitted as an identifier reference."""
+        sv = self.schemaview
+        return self.id_references and slot.range in sv.all_classes() and not sv.is_inlined(slot)
 
     def generate_cpp_type(self, slot: SlotDefinition, cls: ClassDefinition) -> str:
         """Generate the C++ type expression for a slot.
@@ -208,17 +315,18 @@ class CppGenerator(OOCodeGenerator):
         slot_range = slot.range
 
         # Determine base type
-        if slot_range in sv.all_classes():
-            base_type = camelcase(slot_range)
+        if (self.id_references or self.nominal_types) and slot.identifier:
+            base_type = self._identifier_type(cls.name)
+        elif slot_range in sv.all_classes():
+            base_type = self._identifier_type(slot_range) if self._is_reference(slot) else camelcase(slot_range)
         elif slot_range in sv.all_enums():
             base_type = camelcase(slot_range)
         elif slot_range in sv.all_types():
-            t = sv.get_type(slot_range)
-            if t.base and t.base in TYPE_MAP:
-                base_type = TYPE_MAP[t.base]
-            else:
-                logger.warning("Unknown type base: %s, defaulting to std::string", t.name)
+            base_type = self._scalar_type(slot_range)
+            if base_type is None:
+                logger.warning("Unknown type base: %s, defaulting to std::string", slot_range)
                 base_type = "std::string"
+            base_type = self._scalar_wrapper(slot_range, base_type)
         else:
             base_type = "std::string"
 
@@ -261,6 +369,16 @@ class CppGenerator(OOCodeGenerator):
             default_value = "std::nullopt"
         elif slot.ifabsent:
             default_value = self._parse_ifabsent(slot.ifabsent)
+            storage = cpp_type
+            wrappers = []
+            while storage in self._type_defs and self._type_defs[storage][0]:
+                wrappers.append(storage)
+                storage = self._type_defs[storage][0]
+            if storage == "double" and default_value and default_value.endswith("f"):
+                default_value = default_value[:-1]
+            if default_value is not None:
+                for wrapper in reversed(wrappers):
+                    default_value = f"{wrapper}{{{default_value}}}"
 
         cpp_field = CppField(
             name=field_name,
@@ -329,11 +447,15 @@ class CppGenerator(OOCodeGenerator):
 
         # Generate fields — only direct slots (inherited come via base class)
         if self.gen_slots:
-            direct = bool(base_classes)
             slots = [
-                self.schemaview.induced_slot(sn, cls.name)
-                for sn in self.schemaview.class_slots(cls.name, direct=direct)
+                self.schemaview.induced_slot(sn, cls.name) for sn in self.schemaview.class_slots(cls.name, direct=True)
             ]
+
+            identifier = self.schemaview.get_identifier_slot(cls.name)
+            if self.nominal_types and identifier:
+                slots = [slot for slot in slots if not slot.identifier]
+                if self._id_owners.get(cls.name) == cls.name:
+                    slots.append(identifier)
 
             field_results = []
             for slot in slots:
@@ -383,7 +505,16 @@ class CppGenerator(OOCodeGenerator):
         """
         sv: SchemaView = self.schemaview
         self._type_defs = {}
+        self._id_owners = {}
         self._needed_includes = set()
+        all_classes = list(sv.all_classes().values())
+        if self.nominal_types:
+            for kind, definitions in (("class", sv.all_classes()), ("enum", sv.all_enums())):
+                for name in definitions:
+                    self._type_defs[camelcase(name)] = ("", f"{kind} {name}")
+            for name in sv.all_types():
+                self._scalar_wrapper(name, self._scalar_type(name) or "std::string")
+            self._assign_id_owners(self.sort_classes(all_classes))
 
         # Determine namespace
         namespace = self.namespace
@@ -403,16 +534,33 @@ class CppGenerator(OOCodeGenerator):
 
         # Generate structs
         structs: dict[str, CppStruct] = {}
-        all_classes = list(sv.all_classes().values())
-        sorted_classes = self.sort_classes(all_classes)
+        members: dict[str, dict[str, str]] = {}
+        for cls in all_classes:
+            direct = sv.class_slots(cls.name, direct=True) if self.gen_slots else []
+            fields = (sv.induced_slot(key, cls.name) for key in direct)
+            members[cls.name] = {
+                slot.name: slot.range
+                for slot in fields
+                if slot.range in sv.all_classes() and not slot.multivalued and not self._is_reference(slot)
+            }
+        sorted_classes = self.sort_classes(all_classes, members)
 
         for cls in sorted_classes:
             struct_result = self.generate_struct(cls)
             structs[struct_result.struct.name] = struct_result.struct
 
+        wrappers = {
+            name: CppStruct(
+                name=name,
+                fields={"value": CppField(name="value", cpp_type=storage, required=True, default_value="{}")},
+            )
+            for name, (storage, _) in self._type_defs.items()
+            if storage
+        }
+        structs = {**wrappers, **structs}
+
         # Sort enums alphabetically for deterministic output.
-        # Structs always stay in topological order (base before derived)
-        # because C++ requires types to be declared before use.
+        # Structs stay in complete-type dependency order for C++ definitions.
         if self.alphabetical_sort:
             enums = dict(sorted(enums.items()))
 
@@ -478,13 +626,23 @@ _TEMPLATE_NAMES = [
     "--alphabetical-sort/--no-alphabetical-sort",
     default=False,
     show_default=True,
-    help="Sort structs and enums alphabetically for deterministic output.",
+    help="Sort enums alphabetically; structs remain in dependency order.",
 )
 @click.option(
     "--use-optional/--no-use-optional",
     default=True,
     show_default=True,
     help="Use std::optional<T> for optional fields (requires C++17).",
+)
+@click.option(
+    "--id-references",
+    is_flag=True,
+    help="Use target identifier types for non-inlined class-valued slots.",
+)
+@click.option(
+    "--nominal-types",
+    is_flag=True,
+    help="Wrap authored scalars and concrete identifiers.",
 )
 @click.option(
     "--gen-string-conversions/--no-gen-string-conversions",
@@ -513,6 +671,8 @@ def cli(
     namespace: str | None = None,
     alphabetical_sort: bool = False,
     use_optional: bool = True,
+    id_references: bool = False,
+    nominal_types: bool = False,
     gen_string_conversions: bool = True,
     template_dir: str | None = None,
     **args,
@@ -529,16 +689,22 @@ def cli(
         if not Path(template_dir).exists():
             raise FileNotFoundError(f"The template directory {template_dir} does not exist!")
 
-    gen = CppGenerator(
-        yamlfile,
-        namespace=namespace,
-        alphabetical_sort=alphabetical_sort,
-        use_optional=use_optional,
-        gen_string_conversions=gen_string_conversions,
-        template_dir=template_dir,
-        **args,
-    )
-    print(gen.serialize())
+    try:
+        gen = CppGenerator(
+            yamlfile,
+            namespace=namespace,
+            alphabetical_sort=alphabetical_sort,
+            use_optional=use_optional,
+            id_references=id_references,
+            nominal_types=nominal_types,
+            gen_string_conversions=gen_string_conversions,
+            template_dir=template_dir,
+            **args,
+        )
+        code = gen.serialize()
+    except ValueError as error:
+        raise click.ClickException(str(error)) from error
+    print(code)
 
 
 if __name__ == "__main__":
