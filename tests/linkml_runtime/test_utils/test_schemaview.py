@@ -4122,3 +4122,11 @@ def test_schemaview_deepcopy_after_curie_import(tmp_path: Path) -> None:
     copied = deepcopy(sv)
     assert copied.imports_closure() == closure
     assert copied.namespaces()["dcterms"] == "https://example.org/not-dcterms/"
+
+
+def test_namespaces_change_leaves_imports_alone(tmp_path: Path) -> None:
+    """A change to the namespaces() result does not redirect a CURIE import."""
+    sv = SchemaView(str(_write_curie_imports(tmp_path, 1)))
+    sv.namespaces()["mods"] = (tmp_path / "elsewhere").as_uri() + "/"
+    sv.imports_closure()
+    assert sv.schema_map["mods:m0"].name == "m0"

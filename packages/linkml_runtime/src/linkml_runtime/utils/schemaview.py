@@ -616,10 +616,13 @@ class SchemaView:
 
         Note: the output of this function will differ, depending on whether any functions that process imports have been run.
 
+        The result is a copy of the map that import resolution uses, so a change to it does not
+        change how imports resolve.
+
         :return: namespaces
         :rtype: Namespaces
         """
-        return self._loaded_namespaces()
+        return self._loaded_namespaces().copy()
 
     def _loaded_namespaces(self) -> Namespaces:
         """Return the namespaces of the schemas loaded so far.
