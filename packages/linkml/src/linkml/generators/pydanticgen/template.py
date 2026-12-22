@@ -221,6 +221,10 @@ class PydanticAttribute(PydanticTemplateModel):
     maximum_cardinality: int | None = None
     multivalued: bool | None = None
     pattern: str | None = None
+    boolean_constraint: str | None = None
+    """Compiled Python predicate expression enforcing boolean slot constraints"""
+    boolean_constraint_per_element: bool = False
+    """If True, evaluate boolean_constraint against each element of a multivalued slot"""
     empty_list_for_multivalued_slots: bool = False
     meta: dict[str, Any] | None = None
     """
@@ -263,9 +267,8 @@ class PydanticClass(PydanticTemplateModel):
     needed by the template.
 
     On instantiation and rendering, will create any additional :attr:`.validators`
-    that are implied by the given :attr:`.attributes`. Currently the only kind of
-    slot-level validators that are created are for those slots that have a ``pattern``
-    property.
+    that are implied by the given :attr:`.attributes`, such as ``pattern`` or
+    boolean slot constraints (``all_of``, ``any_of``, ``exactly_one_of``, ``none_of``).
     """
 
     template: ClassVar[str] = "class.py.jinja"
@@ -292,7 +295,11 @@ class PydanticClass(PydanticTemplateModel):
         if self.attributes is None:
             return None
 
-        return {k: PydanticValidator(**v.model_dump()) for k, v in self.attributes.items() if v.pattern is not None}
+        return {
+            k: PydanticValidator(**v.model_dump())
+            for k, v in self.attributes.items()
+            if v.pattern is not None or v.boolean_constraint is not None
+        }
 
     @computed_field
     def validators(self) -> dict[str, PydanticValidator] | None:

@@ -22,7 +22,7 @@ from linkml.generators.common.naming import (
     check_python_type,
     escape_python_keyword,
 )
-from linkml.generators.common.python_literals import python_string
+from linkml.generators.common.python_literals import python_raw_pattern, python_string
 from linkml.generators.common.subproperty import get_subproperty_values
 from linkml.generators.common.type_designators import get_accepted_type_designator_values, get_type_designator_value
 from linkml.generators.oocodegen import OOCodeGenerator
@@ -42,6 +42,7 @@ from linkml.generators.pydanticgen.template import (
 )
 from linkml.utils.generator import shared_arguments
 from linkml_runtime.linkml_model.meta import (
+    AnonymousSlotExpression,
     ClassDefinition,
     ElementName,
     EnumDefinition,
@@ -610,17 +611,8 @@ class PydanticGenerator(OOCodeGenerator, LifecycleMixin):
         pyslot = PydanticAttribute(**slot_args)
         pyslot = self.include_metadata(pyslot, slot)
 
-        slot_ranges = []
-        # Confirm that the original slot range (ignoring the default that comes in from
-        # induced_slot) isn't in addition to setting any_of
-        any_of_ranges = [a.range if a.range else slot.range for a in slot.any_of]
-        if any_of_ranges:
-            # list comprehension here is pulling ranges from within AnonymousSlotExpression
-            slot_ranges.extend(any_of_ranges)
-        else:
-            slot_ranges.append(slot.range)
-
-        pyranges = [self.generate_python_range(slot_range, slot, cls) for slot_range in slot_ranges]
+        slot_ranges = self._resolve_slot_ranges(slot)
+        pyranges = self._generate_python_ranges_for_slot(slot, cls, slot_ranges)
 
         pyranges = list(set(pyranges))  # remove duplicates
         pyranges.sort()
@@ -633,6 +625,14 @@ class PydanticGenerator(OOCodeGenerator, LifecycleMixin):
             raise Exception(f"Could not generate python range for {cls.name}.{slot.name}")
 
         pyslot.range = pyrange
+
+        if self._has_boolean_slot_constraints(slot):
+            per_element = bool(slot.multivalued and not self._expr_has_collection_constraints(slot))
+            target_var = "_item" if per_element else "v"
+            compiled_constraint = self._compile_slot_boolean_constraints(slot, target_var)
+            if compiled_constraint is not None:
+                pyslot.boolean_constraint = compiled_constraint
+                pyslot.boolean_constraint_per_element = per_element
 
         imports = self._get_imports(slot) if self.split else None
 
@@ -669,6 +669,358 @@ class PydanticGenerator(OOCodeGenerator, LifecycleMixin):
         if not (slot.required or slot.identifier or slot.key) and not slot.designates_type:
             result.attribute.range = f"Optional[{result.attribute.range}]"
         return result
+
+    def _extract_explicit_ranges(self, expr: AnonymousSlotExpression) -> list[str]:
+        """Extract only explicitly declared ranges (without fallback) from a boolean slot expression."""
+        if expr.range:
+            return [expr.range]
+        ranges: list[str] = []
+        for sub_combinator in (expr.any_of, expr.exactly_one_of, expr.all_of):
+            if sub_combinator:
+                for sub in sub_combinator:
+                    ranges.extend(self._extract_explicit_ranges(sub))
+        return ranges
+
+    def _extract_branch_ranges(self, expr: AnonymousSlotExpression, fallback_range: str | None) -> list[str | None]:
+        """Extract effective ranges from a boolean branch expression, falling back to ``fallback_range``."""
+        if expr.range:
+            return [expr.range]
+        branch_ranges: list[str | None] = []
+        for sub_combinator in (expr.any_of, expr.exactly_one_of):
+            if sub_combinator:
+                for sub in sub_combinator:
+                    branch_ranges.extend(self._extract_branch_ranges(sub, fallback_range))
+        if branch_ranges:
+            return branch_ranges
+        if expr.all_of:
+            all_of_explicit = [r for sub in expr.all_of for r in self._extract_explicit_ranges(sub)]
+            if all_of_explicit:
+                return all_of_explicit
+        return [fallback_range]
+
+    def _resolve_slot_ranges(self, slot: SlotDefinition) -> list[str | None]:
+        """Resolve the list of LinkML range names for a slot, widening for ``any_of`` and ``exactly_one_of``."""
+        # Confirm that the original slot range (ignoring the default that comes in from
+        # induced_slot) isn't in addition to setting any_of / exactly_one_of
+        any_of_ranges = (
+            [r for branch in slot.any_of for r in self._extract_branch_ranges(branch, slot.range)]
+            if slot.any_of
+            else []
+        )
+        exactly_one_of_ranges = (
+            [r for branch in slot.exactly_one_of for r in self._extract_branch_ranges(branch, slot.range)]
+            if slot.exactly_one_of
+            else []
+        )
+        if any_of_ranges and exactly_one_of_ranges:
+            has_explicit_any = any(self._extract_explicit_ranges(b) for b in slot.any_of)
+            has_explicit_one = any(self._extract_explicit_ranges(b) for b in slot.exactly_one_of)
+            if has_explicit_any and not has_explicit_one:
+                return any_of_ranges
+            if has_explicit_one and not has_explicit_any:
+                return exactly_one_of_ranges
+            return any_of_ranges + exactly_one_of_ranges
+        if any_of_ranges:
+            return any_of_ranges
+        if exactly_one_of_ranges:
+            return exactly_one_of_ranges
+        if slot.all_of:
+            all_of_explicit = [r for branch in slot.all_of for r in self._extract_explicit_ranges(branch)]
+            if all_of_explicit:
+                return all_of_explicit
+        return [slot.range]
+
+    def _collect_branch_inlining_overrides(
+        self, expr: SlotDefinition | AnonymousSlotExpression
+    ) -> dict[str, tuple[bool | None, bool | None]]:
+        """Collect branch-level ``inlined`` / ``inlined_as_list`` settings keyed by range name."""
+        overrides: dict[str, tuple[bool | None, bool | None]] = {}
+        for combinator in (expr.any_of, expr.exactly_one_of, expr.all_of):
+            if combinator:
+                for branch in combinator:
+                    if branch.range and (branch.inlined is not None or branch.inlined_as_list is not None):
+                        overrides[branch.range] = (branch.inlined, branch.inlined_as_list)
+                    overrides.update(self._collect_branch_inlining_overrides(branch))
+        return overrides
+
+    def _generate_python_ranges_for_slot(
+        self, slot: SlotDefinition, cls: ClassDefinition, slot_ranges: list[str | None]
+    ) -> list[str]:
+        """Generate Python type strings for each resolved slot range, respecting branch-level inlining."""
+        overrides = self._collect_branch_inlining_overrides(slot)
+        pyranges: list[str] = []
+        for slot_range in slot_ranges:
+            if slot_range in overrides and slot_range in self.schemaview.all_classes():
+                branch_inlined, branch_inlined_as_list = overrides[slot_range]
+                effective_inlined = branch_inlined if branch_inlined is not None else slot.inlined
+                effective_inlined_as_list = (
+                    branch_inlined_as_list if branch_inlined_as_list is not None else slot.inlined_as_list
+                )
+                pyranges.append(
+                    self.get_class_slot_range(
+                        slot_range,
+                        inlined=effective_inlined,
+                        inlined_as_list=effective_inlined_as_list,
+                    )
+                )
+            else:
+                pyranges.append(self.generate_python_range(slot_range, slot, cls))
+        return pyranges
+
+    def _collect_boolean_expr_ranges(self, expr: SlotDefinition | AnonymousSlotExpression) -> list[str]:
+        """Recursively collect all range names referenced inside boolean slot expressions."""
+        ranges: list[str] = []
+        all_classes = self.schemaview.all_classes(imports=True)
+        for combinator in (expr.all_of, expr.any_of, expr.exactly_one_of, expr.none_of):
+            if combinator:
+                for branch in combinator:
+                    if branch.range:
+                        ranges.append(branch.range)
+                        if branch.range in all_classes and all_classes[branch.range].union_of:
+                            ranges.extend(all_classes[branch.range].union_of)
+                    ranges.extend(self._collect_boolean_expr_ranges(branch))
+        for member_expr in (expr.has_member, expr.all_members):
+            if member_expr is not None:
+                if member_expr.range:
+                    ranges.append(member_expr.range)
+                    if member_expr.range in all_classes and all_classes[member_expr.range].union_of:
+                        ranges.extend(all_classes[member_expr.range].union_of)
+                ranges.extend(self._collect_boolean_expr_ranges(member_expr))
+        return ranges
+
+    def _branch_has_non_range_constraints(self, expr: AnonymousSlotExpression) -> bool:
+        """Return True if an AnonymousSlotExpression carries constraints beyond a bare ``range``."""
+        return bool(
+            expr.equals_number is not None
+            or expr.minimum_value is not None
+            or expr.maximum_value is not None
+            or expr.equals_string is not None
+            or expr.equals_string_in
+            or expr.pattern is not None
+            or expr.structured_pattern is not None
+            or expr.exact_cardinality is not None
+            or expr.minimum_cardinality is not None
+            or expr.maximum_cardinality is not None
+            or expr.has_member is not None
+            or expr.all_members is not None
+            or expr.all_of
+            or expr.any_of
+            or expr.exactly_one_of
+            or expr.none_of
+        )
+
+    def _has_boolean_slot_constraints(self, slot: SlotDefinition | AnonymousSlotExpression) -> bool:
+        """Return True if a slot requires a generated boolean-constraint field validator."""
+        if slot.all_of or slot.none_of or slot.exactly_one_of:
+            return True
+        if slot.any_of and any(self._branch_has_non_range_constraints(branch) for branch in slot.any_of):
+            return True
+        return False
+
+    def _expr_has_collection_constraints(self, expr: SlotDefinition | AnonymousSlotExpression) -> bool:
+        """Return True if any node inside the boolean constraint tree constrains a collection as a whole."""
+        for combinator in (expr.all_of, expr.any_of, expr.exactly_one_of, expr.none_of):
+            if combinator:
+                for branch in combinator:
+                    if (
+                        branch.exact_cardinality is not None
+                        or branch.minimum_cardinality is not None
+                        or branch.maximum_cardinality is not None
+                        or branch.has_member is not None
+                        or branch.all_members is not None
+                        or self._expr_has_collection_constraints(branch)
+                    ):
+                        return True
+        return False
+
+    def _compile_primitive_type_check(self, pyrange: str, var: str) -> str:
+        """Compile a runtime type check expression for a Python primitive/scalar type name."""
+        pyrange = pyrange.strip()
+        if pyrange == "int":
+            return f"(isinstance({var}, int) and not isinstance({var}, bool))"
+        if pyrange == "float":
+            return f"(isinstance({var}, (int, float)) and not isinstance({var}, bool))"
+        if pyrange == "Decimal":
+            return f"(isinstance({var}, (int, float, Decimal)) and not isinstance({var}, bool))"
+        if pyrange == "bool":
+            return f"isinstance({var}, bool)"
+        if pyrange == "str":
+            return f"isinstance({var}, str)"
+        if pyrange == "date":
+            return f"(isinstance({var}, date) and not isinstance({var}, datetime))"
+        if pyrange == "datetime":
+            return f"isinstance({var}, datetime)"
+        if pyrange == "time":
+            return f"isinstance({var}, time)"
+        if pyrange == "Any":
+            return "True"
+        return f"isinstance({var}, {pyrange})"
+
+    def _compile_range_check(
+        self,
+        range_name: str,
+        var: str,
+        expr: AnonymousSlotExpression,
+        parent_slot: SlotDefinition | AnonymousSlotExpression,
+    ) -> str:
+        """Compile a runtime range check for a LinkML range name (type, enum, or class)."""
+        sv = self.schemaview
+        if range_name == "Any":
+            return "True"
+        if range_name in sv.all_types():
+            t = sv.get_type(range_name)
+            pyrange = _get_pyrange(t, sv).strip()
+            check = self._compile_primitive_type_check(pyrange, var)
+            type_pattern = sv.resolve_pattern(t)
+            if type_pattern is not None:
+                pat_check = f"(isinstance({var}, str) and bool(re.search({python_raw_pattern(type_pattern)}, {var})))"
+                return f"({check} and {pat_check})"
+            return check
+        if range_name in sv.all_enums():
+            enum_def = sv.get_enum(range_name)
+            enum_cls = camelcase(range_name)
+            if enum_def is not None and enum_def.permissible_values:
+                return f"(isinstance({var}, {enum_cls}) or {var} in [e.value for e in {enum_cls}])"
+            return f"isinstance({var}, str)"
+        if range_name in sv.all_classes():
+            range_cls = sv.get_class(range_name)
+            if range_cls.class_uri == "linkml:Any":
+                return "True"
+            effective_inlined = expr.inlined if expr.inlined is not None else parent_slot.inlined
+            effective_inlined_as_list = (
+                expr.inlined_as_list if expr.inlined_as_list is not None else parent_slot.inlined_as_list
+            )
+            if (
+                effective_inlined
+                or effective_inlined_as_list
+                or (sv.get_identifier_slot(range_cls.name, use_key=True) is None and not sv.is_mixin(range_cls.name))
+            ):
+                if range_cls.union_of:
+                    member_names = ", ".join(self._get_class_python_name(c) for c in range_cls.union_of)
+                    return f"isinstance({var}, ({member_names}))"
+                cls_pyname = self._get_class_python_name(range_name)
+                return f"isinstance({var}, {cls_pyname})"
+            id_pyrange = self.get_class_slot_range(
+                range_name,
+                inlined=effective_inlined,
+                inlined_as_list=effective_inlined_as_list,
+            )
+            return self._compile_primitive_type_check(id_pyrange, var)
+        return "True"
+
+    def _compile_combinators(
+        self,
+        expr: SlotDefinition | AnonymousSlotExpression,
+        var: str,
+        parent_slot: SlotDefinition | AnonymousSlotExpression,
+        depth: int = 0,
+    ) -> list[str]:
+        """Compile all boolean combinators (all_of, any_of, exactly_one_of, none_of) on ``expr``."""
+        checks: list[str] = []
+        if expr.all_of:
+            compiled = [self._compile_slot_expression(b, var, parent_slot, depth) for b in expr.all_of]
+            checks.append(compiled[0] if len(compiled) == 1 else f"({' and '.join(compiled)})")
+        if expr.any_of:
+            compiled = [self._compile_slot_expression(b, var, parent_slot, depth) for b in expr.any_of]
+            checks.append(compiled[0] if len(compiled) == 1 else f"({' or '.join(compiled)})")
+        if expr.exactly_one_of:
+            compiled = [self._compile_slot_expression(b, var, parent_slot, depth) for b in expr.exactly_one_of]
+            if len(compiled) == 1:
+                checks.append(f"bool({compiled[0]})")
+            else:
+                checks.append(f"(sum(1 for _ok in ({', '.join(compiled)}) if _ok) == 1)")
+        if expr.none_of:
+            compiled = [self._compile_slot_expression(b, var, parent_slot, depth) for b in expr.none_of]
+            if len(compiled) == 1:
+                checks.append(f"(not {compiled[0]})")
+            else:
+                checks.append(f"(not ({' or '.join(compiled)}))")
+        return checks
+
+    def _compile_slot_boolean_constraints(self, slot: SlotDefinition | AnonymousSlotExpression, var: str) -> str | None:
+        """Compile top-level boolean combinators on a slot into a single Python predicate string."""
+        checks = self._compile_combinators(slot, var, slot, depth=0)
+        if not checks:
+            return None
+        if len(checks) == 1:
+            return checks[0]
+        return f"({' and '.join(checks)})"
+
+    def _compile_slot_expression(
+        self,
+        expr: AnonymousSlotExpression,
+        var: str,
+        parent_slot: SlotDefinition | AnonymousSlotExpression,
+        depth: int = 0,
+    ) -> str:
+        """Recursively compile an ``AnonymousSlotExpression`` into a Python predicate string."""
+        checks: list[str] = []
+
+        if expr.range is not None:
+            range_check = self._compile_range_check(expr.range, var, expr, parent_slot)
+            if range_check != "True":
+                checks.append(range_check)
+
+        numeric_ops: list[str] = []
+        if expr.equals_number is not None:
+            numeric_ops.append(f"{var} == {expr.equals_number!r}")
+        if expr.minimum_value is not None:
+            numeric_ops.append(f"{var} >= {expr.minimum_value!r}")
+        if expr.maximum_value is not None:
+            numeric_ops.append(f"{var} <= {expr.maximum_value!r}")
+        if numeric_ops:
+            checks.append(
+                f"(isinstance({var}, (int, float, Decimal)) and not isinstance({var}, bool) "
+                f"and {' and '.join(numeric_ops)})"
+            )
+
+        if expr.equals_string is not None:
+            checks.append(f"(isinstance({var}, str) and {var} == {python_string(expr.equals_string)})")
+
+        if expr.equals_string_in:
+            vals = ", ".join(python_string(s) for s in expr.equals_string_in)
+            trailing = "," if len(expr.equals_string_in) == 1 else ""
+            checks.append(f"(isinstance({var}, str) and {var} in ({vals}{trailing}))")
+
+        resolved_pattern = self.schemaview.resolve_pattern(expr)
+        if resolved_pattern is not None:
+            checks.append(
+                f"(isinstance({var}, str) and bool(re.search({python_raw_pattern(resolved_pattern)}, {var})))"
+            )
+
+        card_ops: list[str] = []
+        if expr.exact_cardinality is not None:
+            card_ops.append(f"len({var}) == {expr.exact_cardinality!r}")
+        if expr.minimum_cardinality is not None:
+            card_ops.append(f"len({var}) >= {expr.minimum_cardinality!r}")
+        if expr.maximum_cardinality is not None:
+            card_ops.append(f"len({var}) <= {expr.maximum_cardinality!r}")
+        if card_ops:
+            checks.append(f"(isinstance({var}, (list, dict)) and {' and '.join(card_ops)})")
+
+        if expr.has_member is not None:
+            elem_var = f"_m{depth}"
+            elem_pred = self._compile_slot_expression(expr.has_member, elem_var, parent_slot, depth + 1)
+            checks.append(
+                f"(isinstance({var}, (list, dict)) and "
+                f"any({elem_pred} for {elem_var} in ({var}.values() if isinstance({var}, dict) else {var})))"
+            )
+
+        if expr.all_members is not None:
+            elem_var = f"_m{depth}"
+            elem_pred = self._compile_slot_expression(expr.all_members, elem_var, parent_slot, depth + 1)
+            checks.append(
+                f"(isinstance({var}, (list, dict)) and "
+                f"all({elem_pred} for {elem_var} in ({var}.values() if isinstance({var}, dict) else {var})))"
+            )
+
+        checks.extend(self._compile_combinators(expr, var, parent_slot, depth))
+
+        if not checks:
+            return "True"
+        if len(checks) == 1:
+            return checks[0]
+        return f"({' and '.join(checks)})"
 
     @property
     def predefined_slot_values(self) -> dict[str, dict[str, str]]:
@@ -1077,8 +1429,10 @@ class PydanticGenerator(OOCodeGenerator, LifecycleMixin):
                 needed_classes.extend(element.mixins)
 
         elif isinstance(element, SlotDefinition):
-            # collapses `slot.range`, `slot.any_of`, and `slot.one_of` to a list
-            slot_ranges = self.schemaview.slot_range_as_union(element)
+            # collapses `slot.range`, `slot.any_of`, `slot.exactly_one_of`, and nested boolean expr ranges
+            slot_ranges = list(self.schemaview.slot_range_as_union(element))
+            slot_ranges.extend(self._collect_boolean_expr_ranges(element))
+            slot_ranges = list(dict.fromkeys(slot_ranges))
             needed_classes.extend([a_range for a_range in slot_ranges if a_range in all_classes])
 
         elif element is None:
