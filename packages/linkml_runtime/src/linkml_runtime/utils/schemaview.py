@@ -1573,26 +1573,33 @@ class SchemaView:
             prefix or an explicitly declared ``default_curi_maps`` entry and is
             not a syntactically valid absolute URI.
         """
-        pfx, separator, local_id = uri.partition(":")
-        if separator:
-            views = (self,) if fallback is None else (self, fallback)
-            for view in views:
-                ns = view.namespaces()
-                if pfx in ns:
-                    return ns[pfx] + local_id
-                # Try context maps declared in any schema in this view's
-                # schema_map, including imports whose maps are not in namespaces().
-                for s in view.schema_map.values():
-                    for cmap in s.default_curi_maps:
-                        tmp_ns = Namespaces()
-                        tmp_ns.add_prefixmap(cmap, include_defaults=False)
-                        if pfx in tmp_ns:
-                            return tmp_ns[pfx] + local_id
+        expanded = self._expand_curie_prefix(uri, fallback=fallback)
+        if expanded is not None:
+            return expanded
         if validate_uri(uri):
             return uri
         if validate_uri_reference(uri):
             raise ValueError(f"'{uri}' is a relative reference, not a valid absolute URI")
         raise ValueError(f"'{uri}' is neither a resolvable CURIE nor a valid absolute URI")
+
+    def _expand_curie_prefix(self, uri: str, *, fallback: SchemaView | None = None) -> str | None:
+        """Expand a registered prefix, leaving URI or IRI validation to the caller. Return None if unresolved."""
+        pfx, separator, local_id = uri.partition(":")
+        if not separator:
+            return None
+        views = (self,) if fallback is None else (self, fallback)
+        for view in views:
+            ns = view.namespaces()
+            if pfx in ns:
+                return ns[pfx] + local_id
+            # Imported schemas can declare context maps missing from namespaces().
+            for schema in view.schema_map.values():
+                for cmap in schema.default_curi_maps:
+                    tmp_ns = Namespaces()
+                    tmp_ns.add_prefixmap(cmap, include_defaults=False)
+                    if pfx in tmp_ns:
+                        return tmp_ns[pfx] + local_id
+        return None
 
     def compress_uri(self, uri: str) -> str:
         """Compress a URI or CURIE to a CURIE string using the schema's registered prefixes.
