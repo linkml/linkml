@@ -9,6 +9,7 @@ import yaml
 
 from linkml._version import __version__
 from linkml.utils.generator import Generator, shared_arguments
+from linkml.utils.schema_prefix_merge import materialize_prefixes
 from linkml_runtime.linkml_model.meta import ClassDefinition
 from linkml_runtime.utils.rdf_terms import TermKind, type_term
 
@@ -33,8 +34,9 @@ YarrrmlDumper.add_representer(FlowList, flow_list_representer)
 DEFAULT_SOURCE_JSON = "data.json~jsonpath"
 DEFAULT_ITERATOR = "$[*]"
 
-# Prefixes that are always available but never stand in as a schema's own namespace.
-RESERVED_PREFIXES = ("rdf", "linkml")
+# Prefixes that are always available but never stand in as a schema's own namespace:
+# rdf, linkml, and the prefixes that the linkml:types import brings in.
+RESERVED_PREFIXES = ("rdf", "linkml", "xsd", "shex", "schema")
 
 
 def _bind_prefix(px: dict[str, str], namespace: str, preferred: str = "ex") -> str:
@@ -71,6 +73,9 @@ class YarrrmlGenerator(Generator):
 
     def __post_init__(self):
         super().__post_init__()
+        # Merge prefixes contributed by imported sub-schemas onto the root schema
+        # so that imported prefix bindings are emitted in the generated YARRRML.
+        materialize_prefixes(self.schemaview)
         self.source = self._infer_source_suffix(self.source) if self.source else DEFAULT_SOURCE_JSON
         if not self.iterator_template:
             has_tree_root = any(c.tree_root for c in self.schemaview.all_classes().values())
