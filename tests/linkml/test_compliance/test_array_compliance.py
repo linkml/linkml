@@ -114,16 +114,17 @@ def test_array(framework, description, ndim, object, is_valid):
                     },
                     "_mappings": {
                         PYDANTIC: f"s1: Optional[{expected_range[ndim]}] = Field(default=None",
+                        PYTHON_DATACLASSES: f"s1: Optional[{expected_range[ndim]}] = None",
                     },
                 },
             },
         },
     }
     schema = validated_schema(test_array, f"array-ndim{ndim}", framework, classes=classes, core_elements=["array"])
-    if framework in [PYTHON_DATACLASSES, SQL_DDL_SQLITE, SHACL, OWL]:
+    if framework in [SQL_DDL_SQLITE, SHACL, OWL]:
         pytest.skip("Not implemented yet")
     expected_behavior = ValidationBehavior.IMPLEMENTS
-    if framework != PYDANTIC and not is_valid:
+    if framework not in [PYDANTIC, PYTHON_DATACLASSES] and not is_valid:
         expected_behavior = ValidationBehavior.INCOMPLETE
     if framework in [PANDERA_POLARS_CLASS]:
         expected_behavior = ValidationBehavior.INCOMPLETE
@@ -136,4 +137,6 @@ def test_array(framework, description, ndim, object, is_valid):
         expected_behavior=expected_behavior,
         target_class=CLASS_C,
         description="pattern",
+        # RDF mapping for array slots is not yet specified; rdflib_dumper raises NotImplementedError
+        exclude_rdf=True,
     )

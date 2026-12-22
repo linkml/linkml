@@ -13,6 +13,7 @@ from rdflib import URIRef
 
 import linkml
 from linkml._version import __version__
+from linkml.generators.common.array import ArrayValidator
 from linkml.generators.common.naming import check_python_name, check_python_type, escape_python_keyword
 from linkml.generators.common.python_literals import (
     python_comment,
@@ -28,6 +29,7 @@ from linkml_runtime import SchemaView
 from linkml_runtime.linkml_model import linkml_files
 from linkml_runtime.linkml_model.meta import (
     AnonymousSlotExpression,
+    ArrayExpression,
     ClassDefinition,
     ClassDefinitionName,
     DefinitionName,
@@ -319,7 +321,7 @@ version = {python_string(self.schema.version) if self.schema.version else None}
 {self.gen_typedefs()}
 # Class references
 {self.gen_references()}
-
+{self.gen_array_helper()}
 {self.gen_classdefs()}
 
 # Enumerations
@@ -640,6 +642,160 @@ version = {python_string(self.schema.version) if self.schema.version else None}
         rval.append(f"class {typname}({superclass}):{desc}\n\t{self.gen_type_meta(typ)}\n\n")
         emitted_types.append(typ.name)
 
+    def _has_array_slots(self) -> bool:
+        """Return True if any generated class has a slot with an array specification."""
+        for cls in self.schema.classes.values():
+            if cls.imported_from or self.is_class_unconstrained(cls):
+                continue
+            for slot in self.domain_slots(cls):
+                if slot.array is not None:
+                    return True
+            if not (cls.mixin or cls.abstract):
+                for pkey in self.primary_keys_for(cls):
+                    if self.schema.slots[pkey].array is not None:
+                        return True
+        return False
+
+    def gen_array_helper(self) -> str:
+        """Emit module-level NDArray normalization helper when the schema uses ``array:``."""
+        if not self._has_array_slots():
+            return ""
+        return """
+
+def _normalize_array(
+    value: Any,
+    slot_name: str,
+    min_dims: int = 1,
+    max_dims: Optional[int] = None,
+    dimensions: tuple[tuple[Optional[int], Optional[int], Optional[int]], ...] = (),
+    coerce: Optional[Any] = None,
+) -> list[Any]:
+    leaf_depth: list[Optional[int]] = [None]
+    max_list_depth: list[int] = [-1]
+
+    def _walk(val: Any, depth: int) -> Any:
+        if isinstance(val, list):
+            if max_dims is not None and depth >= max_dims:
+                raise ValueError(
+                    f"Slot '{slot_name}' exceeds maximum_number_dimensions ({max_dims})"
+                )
+            if leaf_depth[0] is not None and depth >= leaf_depth[0]:
+                raise ValueError(
+                    f"Slot '{slot_name}' has inconsistent array depth: "
+                    f"found nested list at depth {depth}, expected scalar leaf at depth {leaf_depth[0]}"
+                )
+            if depth > max_list_depth[0]:
+                max_list_depth[0] = depth
+            if depth < len(dimensions):
+                exact_c, min_c, max_c = dimensions[depth]
+                n = len(val)
+                if exact_c is not None and n != exact_c:
+                    raise ValueError(
+                        f"Slot '{slot_name}' dimension {depth} expected exact cardinality {exact_c}, got {n}"
+                    )
+                if min_c is not None and n < min_c:
+                    raise ValueError(
+                        f"Slot '{slot_name}' dimension {depth} expected minimum cardinality {min_c}, got {n}"
+                    )
+                if max_c is not None and n > max_c:
+                    raise ValueError(
+                        f"Slot '{slot_name}' dimension {depth} expected maximum cardinality {max_c}, got {n}"
+                    )
+            return [_walk(item, depth + 1) for item in val]
+        if depth == 0:
+            raise ValueError(
+                f"Slot '{slot_name}' expected a list for array value, got {type(val).__name__}"
+            )
+        if depth < min_dims:
+            raise ValueError(
+                f"Slot '{slot_name}' expected at least {min_dims} dimensions, found scalar at depth {depth}"
+            )
+        if depth <= max_list_depth[0]:
+            raise ValueError(
+                f"Slot '{slot_name}' has inconsistent array depth: "
+                f"found scalar leaf at depth {depth}, but nested list exists at depth {max_list_depth[0]}"
+            )
+        if leaf_depth[0] is None:
+            leaf_depth[0] = depth
+        elif leaf_depth[0] != depth:
+            raise ValueError(
+                f"Slot '{slot_name}' has inconsistent array depth: "
+                f"found scalar leaf at depth {depth}, expected depth {leaf_depth[0]}"
+            )
+        return coerce(val) if coerce is not None else val
+
+    return _walk(value, 0)
+"""
+
+    @staticmethod
+    def _nest_list(depth: int, inner: str) -> str:
+        return ("list[" * depth) + inner + ("]" * depth)
+
+    def _array_dimensions_spec(
+        self, array: ArrayExpression
+    ) -> tuple[int, int | None, tuple[tuple[int | None, int | None, int | None], ...]]:
+        """Validate ``array`` and return ``(min_dims, max_dims, dimension_cardinalities)``."""
+        ArrayValidator.validate(array)
+        dims = tuple(
+            (d.exact_cardinality, d.minimum_cardinality, d.maximum_cardinality) for d in (array.dimensions or [])
+        )
+        exact = array.exact_number_dimensions
+        min_d = array.minimum_number_dimensions
+        max_d = array.maximum_number_dimensions
+        has_max = max_d is not None and max_d is not False
+
+        if exact is not None:
+            eff_min = exact
+            eff_max: int | None = exact
+        elif dims and min_d is None and max_d is None:
+            eff_min = len(dims)
+            eff_max = len(dims)
+        else:
+            eff_min = max(1, len(dims), min_d if min_d is not None else 0)
+            eff_max = max_d if has_max else None
+
+        return eff_min, eff_max, dims
+
+    def _array_range_type(self, array: ArrayExpression, element_type: str) -> str:
+        """Return Python 3.11+-compatible nested ``list``/``Union`` type annotation for ``array``."""
+        ArrayValidator.validate(array)
+        dims = array.dimensions or []
+        exact = array.exact_number_dimensions
+        min_d = array.minimum_number_dimensions
+        max_d = array.maximum_number_dimensions
+        has_bounded = exact is not None or min_d is not None or max_d is not None
+        has_max = max_d is not None and max_d is not False
+        effective_exact = (
+            exact if exact is not None else (min_d if (min_d is not None and has_max and min_d == max_d) else None)
+        )
+
+        if not dims and not has_bounded:
+            return "list[Any]"
+
+        if not dims and has_bounded:
+            if effective_exact is not None:
+                return self._nest_list(effective_exact, element_type)
+            if not has_max and (min_d is None or min_d <= 1):
+                return "list[Any]"
+            if has_max:
+                lo = min_d if min_d is not None else 1
+                ranges = [self._nest_list(k, element_type) for k in range(lo, max_d + 1)]
+                return ranges[0] if len(ranges) == 1 else f"Union[{', '.join(ranges)}]"
+            return self._nest_list(min_d - 1, "list[Any]")
+
+        if dims and not has_bounded:
+            return self._nest_list(len(dims), element_type)
+
+        # Complex dimensions: parameterized outer axes + bounded/unbounded inner dimensions
+        if effective_exact is not None:
+            return self._nest_list(effective_exact, element_type)
+        if not has_max:
+            min_total = max(len(dims), min_d if min_d is not None else 0)
+            return self._nest_list(min_total, "Any")
+        lo = max(len(dims), min_d if min_d is not None else len(dims))
+        ranges = [self._nest_list(k, element_type) for k in range(lo, max_d + 1)]
+        return ranges[0] if len(ranges) == 1 else f"Union[{', '.join(ranges)}]"
+
     def gen_classdefs(self) -> str:
         """Create class definitions for all non-mixin classes in the model
         Note that apply_to classes are transformed to mixins
@@ -825,6 +981,18 @@ version = {python_string(self.schema.version) if self.schema.version else None}
         positional_allowed = False  # Force everything to be tag values
 
         range_type, parent_type, _ = self.class_reference_type(slot, cls)
+        if slot.array is not None:
+            array_type = self._array_range_type(slot.array, range_type)
+            if slot.multivalued:
+                if slot.required:
+                    return f"list[{array_type}]", (None if positional_allowed else "None")
+                else:
+                    return f"Optional[list[{array_type}]]", "empty_list()"
+            elif slot.required:
+                return array_type, (None if positional_allowed else "None")
+            else:
+                return f"Optional[{array_type}]", "None"
+
         pkey = self.class_identifier(slot.range)
         # Special case, inlined, identified range
         if pkey and slot.inlined and slot.multivalued:
@@ -1262,6 +1430,147 @@ version = {python_string(self.schema.version) if self.schema.version else None}
         rlines.append("")
         return "\n\t\t".join(rlines)
 
+    def _gen_array_postinit(self, cls: ClassDefinition, slot: SlotDefinition) -> str:
+        """Generate ``__post_init__`` validation and leaf coercion for an ``array:`` slot."""
+        eff_min, eff_max, dims = self._array_dimensions_spec(slot.array)
+        aliased_slot_name = self.slot_name(slot.name)
+        rlines: list[str] = []
+
+        if slot.required:
+            rlines.append(f"if self._is_empty(self.{aliased_slot_name}):")
+            rlines.append(f'\tself.MissingRequiredField("{aliased_slot_name}")')
+
+        coerce_expr: str | None = None
+        helper_lines: list[str] = []
+
+        branch_slots = None
+        require_exactly_one = False
+        if not slot.multivalued and not slot.designates_type:
+            if slot.any_of:
+                branch_slots = self._boolean_combinator_branch_slots(slot, list(slot.any_of))
+            elif slot.exactly_one_of:
+                branch_slots = self._boolean_combinator_branch_slots(slot, list(slot.exactly_one_of))
+                require_exactly_one = True
+
+        if branch_slots is not None:
+            has_unconstrained = any(
+                (bslot.range in self.schema.classes and self.is_class_unconstrained(self.schema.classes[bslot.range]))
+                or (bslot.range in self.schema.enums and not self.schema.enums[bslot.range].permissible_values)
+                for bslot in branch_slots
+            )
+            if not has_unconstrained:
+                branch_names = [self.class_reference_type(bslot, cls)[2] for bslot in branch_slots]
+                seen_names: set[str] = set()
+                dedup_branch_slots: list[SlotDefinition] = []
+                dedup_names: list[str] = []
+                for bslot, bname in zip(branch_slots, branch_names):
+                    if bname not in seen_names:
+                        seen_names.add(bname)
+                        dedup_branch_slots.append(bslot)
+                        dedup_names.append(bname)
+                tuple_str = ", ".join(dedup_names) + ("," if len(dedup_names) == 1 else "")
+                union_label = f"Union[{', '.join(dedup_names)}]" if len(dedup_names) > 1 else dedup_names[0]
+                lambdas = ", ".join(
+                    f"lambda: {self._boolean_combinator_coercion_expr(bslot, bname)}"
+                    for bslot, bname in zip(dedup_branch_slots, dedup_names)
+                )
+                if len(dedup_branch_slots) == 1:
+                    lambdas += ","
+                fn_name = f"_coerce_{aliased_slot_name}"
+                helper_lines.append(f"def {fn_name}(value: Any) -> Any:")
+                helper_lines.append(f"\tif isinstance(value, ({tuple_str})):")
+                helper_lines.append("\t\treturn value")
+                if not require_exactly_one:
+                    helper_lines.append(f"\tfor _coerce in ({lambdas}):")
+                    helper_lines.append("\t\ttry:")
+                    helper_lines.append("\t\t\treturn _coerce()")
+                    helper_lines.append("\t\texcept (ValueError, TypeError):")
+                    helper_lines.append("\t\t\tcontinue")
+                    helper_lines.append(
+                        f'\traise ValueError(f"None of the candidate types {union_label} could be constructed '
+                        f'from {{value!r}} for slot {aliased_slot_name}")'
+                    )
+                else:
+                    helper_lines.append("\t_matches = []")
+                    helper_lines.append(f"\tfor _coerce in ({lambdas}):")
+                    helper_lines.append("\t\ttry:")
+                    helper_lines.append("\t\t\t_matches.append(_coerce())")
+                    helper_lines.append("\t\texcept (ValueError, TypeError):")
+                    helper_lines.append("\t\t\tcontinue")
+                    helper_lines.append("\tif len(_matches) == 1:")
+                    helper_lines.append("\t\treturn _matches[0]")
+                    helper_lines.append("\telif len(_matches) == 0:")
+                    helper_lines.append(
+                        f'\t\traise ValueError(f"None of the candidate types {union_label} could be constructed '
+                        f'from {{value!r}} for slot {aliased_slot_name}")'
+                    )
+                    helper_lines.append("\telse:")
+                    helper_lines.append(
+                        f'\t\traise ValueError(f"Value {{value!r}} for slot {aliased_slot_name} ambiguously matches '
+                        f"{{len(_matches)}} candidate types in exactly_one_of (expected exactly 1): "
+                        f'{{[type(_m).__name__ for _m in _matches]}}")'
+                    )
+                coerce_expr = fn_name
+        else:
+            is_unconstrained = slot.range in self.schema.classes and self.is_class_unconstrained(
+                self.schema.classes[slot.range]
+            )
+            is_open_enum = slot.range in self.schema.enums and not self.schema.enums[slot.range].permissible_values
+            if not is_unconstrained and not is_open_enum:
+                _, _, base_type_name = self.class_reference_type(slot, cls)
+                if slot.range in self.schema.classes and not self.schema.classes[slot.range].slots:
+                    coerce_expr = f"lambda v: v if isinstance(v, {base_type_name}) else {base_type_name}()"
+                elif (
+                    (self.class_identifier(slot.range) and not slot.inlined)
+                    or slot.range in self.schema.types
+                    or slot.range in self.schema.enums
+                ):
+                    coerce_expr = f"lambda v: v if isinstance(v, {base_type_name}) else {base_type_name}(v)"
+                else:
+                    coerce_expr = f"lambda v: v if isinstance(v, {base_type_name}) else {base_type_name}(**as_dict(v))"
+
+        args = [f"slot_name={python_string(aliased_slot_name)}"]
+        if eff_min != 1:
+            args.append(f"min_dims={eff_min}")
+        if eff_max is not None:
+            args.append(f"max_dims={eff_max}")
+        if dims:
+            args.append(f"dimensions={dims!r}")
+        if coerce_expr is not None:
+            args.append(f"coerce={coerce_expr}")
+        args_str = ", ".join(args)
+
+        if slot.multivalued:
+            if not slot.required:
+                rlines.append(f"if self.{aliased_slot_name} is None:")
+                rlines.append(f"\tself.{aliased_slot_name} = []")
+                rlines.append(f"elif not isinstance(self.{aliased_slot_name}, list):")
+                rlines.append(
+                    f"\traise ValueError(f\"Slot '{aliased_slot_name}' must be a list of arrays, "
+                    f'got {{type(self.{aliased_slot_name}).__name__}}")'
+                )
+            else:
+                rlines.append(f"if not isinstance(self.{aliased_slot_name}, list):")
+                rlines.append(
+                    f"\traise ValueError(f\"Slot '{aliased_slot_name}' must be a list of arrays, "
+                    f'got {{type(self.{aliased_slot_name}).__name__}}")'
+                )
+            rlines.extend(helper_lines)
+            rlines.append(
+                f"self.{aliased_slot_name} = [_normalize_array(v, {args_str}) for v in self.{aliased_slot_name}]"
+            )
+        elif slot.required:
+            rlines.extend(helper_lines)
+            rlines.append(f"self.{aliased_slot_name} = _normalize_array(self.{aliased_slot_name}, {args_str})")
+        else:
+            rlines.append(f"if self.{aliased_slot_name} is not None:")
+            for line in helper_lines:
+                rlines.append(f"\t{line}")
+            rlines.append(f"\tself.{aliased_slot_name} = _normalize_array(self.{aliased_slot_name}, {args_str})")
+
+        rlines.append("")
+        return "\n\t\t".join(rlines)
+
     def gen_postinit(self, cls: ClassDefinition, slot: SlotDefinition) -> str | None:
         """Generate python post init rules for slot in class"""
         rlines: list[str] = []
@@ -1274,6 +1583,9 @@ version = {python_string(self.schema.version) if self.schema.version else None}
             rlines.append(f"\tself.{aliased_slot_name} = sfx(str(self.id))")
             rlines.append("")
             return "\n\t\t".join(rlines)
+
+        if slot.array is not None:
+            return self._gen_array_postinit(cls, slot)
 
         # any_of/exactly_one_of range unions: this must be checked before the
         # is_class_unconstrained short-circuit below, since a slot like
