@@ -122,6 +122,40 @@ left out as well, so an ontology without the facet admits more values, never few
 
 ``equals_string`` on a literal becomes an ``owl:oneOf`` of that one literal.
 
+Bounds
+^^^^^^
+
+``minimum_value``, ``maximum_value`` and ``equals_number`` become the facets ``xsd:minInclusive``
+and ``xsd:maxInclusive`` of the built-in datatype that the range is or derives from. For a type
+without one, that is the datatype of the ``base`` of the type. A facet restricts one value space (`OWL 2 §7.5
+<https://www.w3.org/TR/owl2-syntax/#Datatype_Restrictions>`__), so a bound of another datatype would
+admit no value at all:
+
+* Numbers other than ``xsd:float`` and ``xsd:double`` share the value space ``owl:real`` (`§4.1
+  <https://www.w3.org/TR/owl2-syntax/#Real_Numbers.2C_Decimal_Numbers.2C_and_Integers>`__). Their
+  bounds are ``xsd:decimal`` literals, or ``xsd:integer`` literals if both the range and the bound
+  are integers.
+* ``xsd:float`` and ``xsd:double`` are two further value spaces (`§4.2
+  <https://www.w3.org/TR/owl2-syntax/#Floating-Point_Numbers>`__), as are ``xsd:dateTime`` and
+  ``xsd:dateTimeStamp`` (`§4.7 <https://www.w3.org/TR/owl2-syntax/#Time_Instants>`__). Their bounds
+  have the datatype of the range.
+
+OWL 2 has no facet for the bounds of other ranges, such as ``xsd:date``, which is not in its datatype
+map, or for a pattern on numbers. These are left out with a warning, in the same way as a pattern that
+XML Schema cannot express. If a slot has several ranges, a facet restricts the values of those that have
+it: ``minimum_value: 0`` on integers and strings gives ``xsd:integer[>= 0] or xsd:string``. The
+property of a slot without a ``range`` has the default range, those that classes give it in
+``slot_usage``, and those of its sub-properties, as each of their values is one of the slot too.
+
+The ontology must not define a built-in datatype (`§11.2
+<https://www.w3.org/TR/owl2-syntax/#The_Restrictions_on_the_Axiom_Closure>`__). So a type that has the
+``uri`` of one and a pattern or a bound that restricts it gets the IRI of its name. For example, ``Phone:
+{uri: xsd:string, pattern: "^[0-9]+$"}`` becomes the datatype ``ex:Phone``, defined as ``xsd:string[pattern
+"[0-9]+"]``. In RDF data, its values still have the datatype ``xsd:string``. A bound that the datatype
+implies, such as ``minimum_value: 0`` for ``xsd:nonNegativeInteger``, restricts nothing. If a class, an enum
+or another type has that IRI already, the pattern and the bounds are left out with a warning; give the type a
+``uri`` of its own then.
+
 Annotation values
 ^^^^^^^^^^^^^^^^^
 

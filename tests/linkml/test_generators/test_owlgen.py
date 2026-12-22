@@ -12,7 +12,7 @@ from rdflib.compare import isomorphic
 from rdflib.namespace import OWL, RDF, SH, XSD
 
 from linkml import METAMODEL_CONTEXT_URI
-from linkml.generators.owlgen import MetadataProfile, OwlSchemaGenerator
+from linkml.generators.owlgen import MetadataProfile, OwlSchemaGenerator, is_implied_bound
 from linkml.generators.pythongen import PythonGenerator
 from linkml.generators.rdfgen import RDFGenerator
 from linkml.generators.shaclgen import ShaclGenerator
@@ -4744,3 +4744,523 @@ def test_every_operator_of_a_condition_is_translated_or_leaves_its_expression_ou
     not_a_constraint = {"recommended", "multivalued", "inlined", "inlined_as_list", "unit", "implicit_prefix"}
     operators = {f.name for f in fields(SlotExpression)} - not_a_constraint
     assert operators - translated == set(OwlSchemaGenerator._UNTRANSLATED_OPERATORS)
+
+
+_BOUNDS_SCHEMA = """
+id: https://example.org/bounds
+name: bounds
+prefixes:
+  ex: https://example.org/
+  owl: http://www.w3.org/2002/07/owl#
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+default_range: string
+imports: [linkml:types]
+types:
+  Percent: {typeof: decimal, uri: ex:Percent, minimum_value: 0}
+  Count: {typeof: integer, uri: xsd:positiveInteger}
+  Stamp: {typeof: datetime, uri: xsd:dateTimeStamp}
+  Phone: {typeof: string, uri: xsd:string, pattern: "^[0-9]+$"}
+  Mobile: {typeof: Phone, uri: ex:Mobile}
+  Link: {typeof: string, uri: xsd:anyURI}
+  Hash: {typeof: string, uri: xsd:hexBinary}
+  Size: {base: int, minimum_value: 1}
+  Ratio: {typeof: decimal, uri: owl:rational}
+"""
+
+
+def _blank_nodes(g: Graph, expression: BNode | URIRef) -> set[BNode]:
+    """The blank nodes that an OWL expression consists of."""
+    pending, seen = [expression], set()
+    while pending:
+        node = pending.pop()
+        if isinstance(node, BNode) and node not in seen:
+            seen.add(node)
+            pending += g.objects(node, None)
+    return seen
+
+
+def _range_restrictions(slot: str) -> set[tuple[str, str, str, str]]:
+    """The facets that the range of a slot *slot* states: the restricted datatype, the facet, its value and datatype."""
+    schema = (
+        _BOUNDS_SCHEMA
+        + f"slots:\n  value: {{{slot}}}\nclasses:\n  Thing: {{slots: [value]}}\n  Anything: {{class_uri: linkml:Any}}\n"
+    )
+    g = OwlSchemaGenerator(schema, metaclasses=False, type_objects=False, metadata=False).as_graph()
+    found = set()
+    for node in _blank_nodes(g, g.value(URIRef("https://example.org/value"), RDFS.range)):
+        for datatype in g.objects(node, OWL.onDatatype):
+            for facet_node in Collection(g, g.value(node, OWL.withRestrictions)):
+                for facet, value in g.predicate_objects(facet_node):
+                    value_type = value.datatype or XSD.string
+                    found.add((datatype.fragment, facet.fragment, str(value.value), value_type.fragment))
+    return found
+
+
+@pytest.mark.parametrize(
+    ("slot", "expected"),
+    [
+        # all numbers but those of xsd:float and xsd:double are in one value space (OWL 2 §4.1, §4.2)
+        ("range: decimal, minimum_value: 0", {("decimal", "minInclusive", "0", "decimal")}),
+        ("range: decimal, maximum_value: -273.15", {("decimal", "maxInclusive", "-273.15", "decimal")}),
+        ("range: integer, minimum_value: 1", {("integer", "minInclusive", "1", "integer")}),
+        ("range: integer, minimum_value: 0.5", {("decimal", "minInclusive", "0.5", "decimal")}),
+        ("range: Count, minimum_value: 0", {("integer", "minInclusive", "0", "integer")}),
+        ("range: float, minimum_value: 0", {("float", "minInclusive", "0.0", "float")}),
+        ("range: double, maximum_value: 1.5", {("double", "maxInclusive", "1.5", "double")}),
+        (
+            "range: decimal, equals_number: 5",
+            {("decimal", "minInclusive", "5", "decimal"), ("decimal", "maxInclusive", "5", "decimal")},
+        ),
+        # a type with an IRI of its own has the datatype it derives from
+        ("range: Percent, maximum_value: 100", {("decimal", "maxInclusive", "100", "decimal")}),
+        # §4.7
+        (
+            "range: datetime, minimum_value: '2020-01-01T00:00:00'",
+            {("dateTime", "minInclusive", "2020-01-01 00:00:00", "dateTime")},
+        ),
+        # an operand has the ranges of the expression it is in
+        (
+            "all_of: [{range: decimal}, {any_of: [{minimum_value: 10}, {maximum_value: -10}]}]",
+            {("decimal", "minInclusive", "10", "decimal"), ("decimal", "maxInclusive", "-10", "decimal")},
+        ),
+        # one restriction for each value space
+        (
+            "minimum_value: 0, any_of: [{range: integer}, {range: decimal}, {range: double}]",
+            {("decimal", "minInclusive", "0", "decimal"), ("double", "minInclusive", "0.0", "double")},
+        ),
+        # §4.6: an xsd:anyURI is no xsd:string
+        ("range: Link, pattern: '^a$'", {("anyURI", "pattern", "a", "string")}),
+        # a type without a ``uri`` has the datatype of its ``base``
+        ("range: Size, maximum_value: 9", {("integer", "maxInclusive", "9", "integer")}),
+        # §4.1: 1/3 is an owl:rational, but no xsd:decimal
+        ("range: Ratio, minimum_value: 0", {("rational", "minInclusive", "0", "decimal")}),
+        # only the values of a range that has the facet are restricted
+        (
+            "minimum_value: 0, any_of: [{range: integer}, {range: string}]",
+            {("integer", "minInclusive", "0", "integer")},
+        ),
+        # both bounds of an expression count
+        (
+            "range: integer, equals_number: 5, minimum_value: 6",
+            {
+                ("integer", "minInclusive", "5", "integer"),
+                ("integer", "maxInclusive", "5", "integer"),
+                ("integer", "minInclusive", "6", "integer"),
+            },
+        ),
+    ],
+)
+def test_facet_restricts_the_datatype_of_the_range(slot: str, expected: set[tuple[str, str, str, str]]) -> None:
+    """A facet belongs to the datatype it restricts (OWL 2 §7.5). Another one would allow no value at all."""
+    assert _range_restrictions(slot) == expected
+
+
+@pytest.mark.parametrize(
+    "slot",
+    [
+        "range: date, minimum_value: '2020-01-01'",
+        "range: string, minimum_value: 5",
+        "minimum_value: 5",
+        "range: integer, pattern: '^1'",
+        "range: Stamp, minimum_value: '2020-01-01T00:00:00'",
+        "range: decimal, minimum_value: .inf",
+        "range: decimal, minimum_value: many",
+        "range: decimal, minimum_value: INF",
+        "range: double, minimum_value: '1e400'",
+        "range: Hash, pattern: '^a'",
+    ],
+)
+def test_facet_without_a_datatype_of_owl_is_left_out(slot: str, caplog) -> None:
+    """OWL 2 has no such facet for the range (§4), for example none for ``xsd:date``. A negation needs the facet too."""
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.owlgen"):
+        assert _range_restrictions(slot) == set()
+        assert any("of slot 'value' is left out for the range" in m for m in caplog.messages)
+        caplog.clear()
+        assert _range_restrictions(f"range: string, none_of: [{{{slot}}}]") == set()
+        assert "The none_of of slot 'value' is left out, as OWL cannot state a constraint in it" in caplog.messages
+
+
+def test_facet_of_any_value_is_left_out(caplog) -> None:
+    """The default range does not stand in for the range ``linkml:Any``, which has values of all datatypes."""
+    slot = "range: Anything, all_of: [{pattern: '^a'}, {any_of: [{minimum_value: 5}, {minimum_value: 7}]}]"
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.owlgen"):
+        assert _range_restrictions(slot) == set()
+    assert (
+        "minInclusive 5 of slot 'value' is left out for the range Anything, as OWL cannot state it" in caplog.messages
+    )
+
+
+def _local_name(iri: URIRef) -> str:
+    """The part of *iri* after the last ``#`` or ``/``."""
+    return iri.split("#")[-1].split("/")[-1]
+
+
+def _datatype_definitions(types: str) -> dict[str, set[str]]:
+    """The datatypes that the ontology of a schema with *types* defines, with the names and facet values they use."""
+    schema = _BOUNDS_SCHEMA.split("types:")[0] + f"types:\n{types}"
+    g = OwlSchemaGenerator(schema, metaclasses=False, type_objects=False, metadata=False).as_graph()
+    assert not [x for x in g.subjects(OWL.equivalentClass, None) if str(x).startswith(str(XSD))]  # OWL 2 §11.2
+    definitions = {}
+    for datatype, definition in g.subject_objects(OWL.equivalentClass):
+        assert (datatype, RDF.type, RDFS.Datatype) in g
+        nodes = _blank_nodes(g, definition)
+        predicates = {OWL.onDatatype, RDF.first, XSD.pattern, XSD.minInclusive}
+        used = {o for s, p, o in g if s in nodes and p in predicates and not isinstance(o, BNode)}
+        used = used or {definition}
+        definitions[_local_name(datatype)] = {_local_name(x) if isinstance(x, URIRef) else str(x) for x in used}
+    return definitions
+
+
+@pytest.mark.parametrize(
+    ("types", "expected"),
+    [
+        pytest.param(
+            "  Phone: {typeof: string, uri: xsd:string, pattern: '^[0-9]$'}\n  Mobile: {typeof: Phone}\n",
+            {"Phone": {"string", "[0-9]"}, "Mobile": {"Phone", "string", "[0-9]"}},
+            id="built-in-with-a-pattern",
+        ),
+        pytest.param("  Text: {typeof: string, uri: xsd:string}\n", {}, id="built-in-as-it-is"),
+        pytest.param(
+            "  Count: {typeof: integer, uri: xsd:nonNegativeInteger, minimum_value: 0}\n"
+            "  Level: {typeof: integer, uri: xsd:byte, minimum_value: -128, maximum_value: 300}\n",
+            {},
+            id="built-in-with-implied-bounds",
+        ),
+        pytest.param(
+            "  Count: {typeof: integer, uri: xsd:nonNegativeInteger, minimum_value: 1}\n"
+            "  Total: {typeof: Count, uri: xsd:nonNegativeInteger}\n"
+            "  Rank: {typeof: Count, uri: xsd:positiveInteger}\n",
+            {"Count": {"nonNegativeInteger", "integer", "1"}, "Total": {"nonNegativeInteger", "integer", "1"}},
+            id="built-in-with-a-narrower-bound",
+        ),
+        pytest.param("  Size: {base: int, minimum_value: 1}\n", {"Size": {"integer", "1"}}, id="base-without-a-uri"),
+        pytest.param(
+            "  Size: {base: int, uri: ex:Size, minimum_value: 1}\n  Small: {typeof: Size, uri: ex:Small}\n",
+            {"Size": {"integer", "1"}, "Small": {"Size", "integer", "1"}},
+            id="base-with-a-uri",
+        ),
+        pytest.param("  Size: {base: int, pattern: '^a'}\n", {"Size": {"integer"}}, id="base-without-the-facet"),
+        pytest.param(
+            "  Code: {typeof: string, uri: undeclared:code, pattern: '^a$'}\n",
+            {"undeclared:code": {"string", "a"}},
+            id="undeclared-prefix",
+        ),
+        pytest.param(
+            "  Hash: {typeof: string, uri: xsd:hexBinary, pattern: '^[0-9A-F]+$'}\n",
+            {"Hash": {"hexBinary"}},
+            id="built-in-without-the-facet",
+        ),
+    ],
+)
+def test_definition_of_a_type(types: str, expected: dict[str, set[str]]) -> None:
+    """A type that restricts a built-in datatype is defined under its own IRI, as OWL 2 §11.2 allows no other one."""
+    assert _datatype_definitions(types) == expected
+
+
+@pytest.mark.parametrize(
+    ("datatype", "least", "greatest"),
+    [
+        ("integer", None, None),
+        ("nonPositiveInteger", None, 0),
+        ("negativeInteger", None, -1),
+        ("long", -9223372036854775808, 9223372036854775807),
+        ("int", -2147483648, 2147483647),
+        ("short", -32768, 32767),
+        ("byte", -128, 127),
+        ("nonNegativeInteger", 0, None),
+        ("unsignedLong", 0, 18446744073709551615),
+        ("unsignedInt", 0, 4294967295),
+        ("unsignedShort", 0, 65535),
+        ("unsignedByte", 0, 255),
+        ("positiveInteger", 1, None),
+        ("decimal", None, None),
+        ("double", None, None),
+    ],
+)
+def test_implied_bounds_of_the_builtin_datatypes(datatype: str, least: int | None, greatest: int | None) -> None:
+    """A bound is implied from the limit of the datatype on (XML Schema 1.1 Part 2 §3.4.13 to §3.4.25)."""
+    for facet, limit, inside in ((XSD.minInclusive, least, 1), (XSD.maxInclusive, greatest, -1)):
+        if limit is None:
+            assert not [n for n in (-(10**30), -1, 0, 1, 10**30) if is_implied_bound(facet, n, XSD[datatype])]
+        else:
+            assert is_implied_bound(facet, limit, XSD[datatype])
+            assert is_implied_bound(facet, limit - inside, XSD[datatype])
+            assert not is_implied_bound(facet, limit + inside, XSD[datatype])
+
+
+def test_bound_of_a_time_is_not_read_as_a_number(caplog) -> None:
+    """The bound of a type of ``xsd:dateTime`` is stated without a message."""
+    types = "  Recent: {typeof: datetime, uri: xsd:dateTime, minimum_value: 2020-01-01T00:00:00}\n"
+    with caplog.at_level(logging.WARNING):
+        assert _datatype_definitions(types) == {"Recent": {"dateTime", "2020-01-01T00:00:00"}}
+    assert not [r for r in caplog.records if r.name.startswith("rdflib")]
+
+
+@pytest.mark.parametrize(
+    ("bounds", "expected"),
+    [
+        ("minimum_value: 0", XSD.nonNegativeInteger),
+        ("minimum_value: -1", XSD.nonNegativeInteger),
+        ("minimum_value: 1", URIRef("https://example.org/Count")),
+        ("maximum_value: 0", URIRef("https://example.org/Count")),
+        ("equals_number: 0", URIRef("https://example.org/Count")),
+    ],
+)
+def test_implied_bound_keeps_the_builtin_datatype(bounds: str, expected: URIRef) -> None:
+    """The range is the built-in datatype itself, unless the type has fewer values."""
+    schema = _BOUNDS_SCHEMA.split("types:")[0] + "slots:\n  count: {range: count}\n"
+    schema += f"types:\n  count: {{typeof: integer, uri: xsd:nonNegativeInteger, {bounds}}}\n"
+    g = OwlSchemaGenerator(schema, metaclasses=False, type_objects=False, metadata=False).as_graph()
+    assert g.value(URIRef("https://example.org/count"), RDFS.range) == expected
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        "types:\n  other: {typeof: string, uri: ex:Quantity, pattern: '^a'}\n",
+        "types:\n  Quantity: {typeof: integer, uri: xsd:integer, maximum_value: 3}\n",
+        "classes:\n  Quantity: {}\n",
+        "enums:\n  Quantity: {permissible_values: {a: }}\n",
+        "enums:\n  Unit: {permissible_values: {a: {meaning: ex:Quantity}}}\n",
+        "classes:\n  Thing: {instantiates: [ex:Quantity]}\n",
+        "classes:\n  value: {instantiates: [ex:Quantity]}\n",  # with the name of a slot
+        "instantiates: [ex:Quantity]\n",
+    ],
+    ids=[
+        "uri-of-a-type",
+        "name-of-a-type",
+        "class",
+        "enum",
+        "permissible-value",
+        "instantiated-class",
+        "class-and-slot",
+        "schema",
+    ],
+)
+def test_type_does_not_take_the_iri_of_another_element(other: str, caplog) -> None:
+    """The IRI from the name of a type can be that of a class, which no datatype can have (OWL 2 §5.8.1)."""
+    quantity = "types:\n  quantity: {typeof: decimal, uri: xsd:decimal, minimum_value: 0}\n"
+    schema = _BOUNDS_SCHEMA.split("types:")[0] + "slots:\n  value: {range: quantity}\n"
+    schema += quantity + other.removeprefix("types:\n")
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.owlgen"):
+        g = OwlSchemaGenerator(schema, metaclasses=False, type_objects=False, metadata=False).as_graph()
+    assert g.value(URIRef("https://example.org/value"), RDFS.range) == XSD.decimal
+    assert not list(g.triples((XSD.decimal, OWL.equivalentClass, None)))
+    assert [m for m in caplog.messages if m.startswith("The constraints of type 'quantity' are left out")]
+
+
+@pytest.mark.parametrize("uri", ["ex:Big", "xsd:integer"])
+@pytest.mark.parametrize("excluded", ["Big", "Child"])
+@pytest.mark.parametrize("operator", ["any_of", "all_of", "none_of", "exactly_one_of"])
+def test_operator_of_a_type_is_not_negated(operator: str, excluded: str, uri: str, caplog) -> None:
+    """An operator of a type has no translation, so a negation of the type would exclude too many values."""
+    types = f"  Big: {{typeof: integer, uri: '{uri}', {operator}: [{{minimum_value: 5}}]}}\n  Child: {{typeof: Big}}\n"
+    schema = f"{_BOUNDS_SCHEMA}{types}slots:\n  value: {{range: integer, none_of: [{{range: {excluded}}}]}}\n"
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.owlgen"):
+        g = OwlSchemaGenerator(schema, metaclasses=False, type_objects=False, metadata=False).as_graph()
+    assert set(g.objects(URIRef("https://example.org/value"), RDFS.range)) == {XSD.integer}
+    assert f"The {operator} of type 'Big' has no OWL translation" in caplog.messages
+
+
+@pytest.mark.parametrize(
+    ("default_range", "usage_range", "expected"),
+    [
+        ("float", "integer", {("float", "0.0"), ("integer", "0")}),
+        ("decimal", "integer", {("decimal", "0")}),
+        ("string", "double", {("double", "0.0")}),
+    ],
+)
+def test_bound_of_a_slot_without_a_range_allows_the_ranges_of_its_classes(default_range, usage_range, expected) -> None:
+    """The default range only stands in for a missing range, so a class may give the slot another one."""
+    schema = (
+        _BOUNDS_SCHEMA.replace("default_range: string", f"default_range: {default_range}")
+        + f"""slots:
+  value: {{minimum_value: 0}}
+classes:
+  Thing: {{slots: [value], slot_usage: {{value: {{range: {usage_range}}}}}}}
+"""
+    )
+    g = OwlSchemaGenerator(schema, metaclasses=False, type_objects=False, metadata=False).as_graph()
+    value_range = g.value(URIRef("https://example.org/value"), RDFS.range)
+    nodes = _blank_nodes(g, value_range)
+    bounds = {(o.datatype.fragment, str(o)) for s, o in g.subject_objects(XSD.minInclusive) if s in nodes}
+    assert {(d, str(float(v)) if d in ("float", "double") else v) for d, v in bounds} == expected
+    assert (XSD.string in {o for node in nodes for o in g.objects(node)}) == (default_range == "string")
+
+
+@pytest.mark.parametrize("parent", ["is_a: value", "mixins: [value]"])
+@pytest.mark.parametrize(
+    ("child_range", "usage"), [("range: decimal", ""), ("title: t", "slot_usage: {part: {range: decimal}}")]
+)
+def test_bound_of_a_slot_without_a_range_allows_the_ranges_of_its_sub_properties(parent, child_range, usage) -> None:
+    """Each value of a sub-property is a value of its super-property (OWL 2 §9.3.1)."""
+    schema = (
+        _BOUNDS_SCHEMA
+        + f"""slots:
+  value: {{minimum_value: 0}}
+  part: {{{parent}, {child_range}}}
+classes:
+  Whole: {{slots: [value], slot_usage: {{value: {{range: integer}}}}}}
+  Part: {{slots: [part], {usage}}}
+"""
+    )
+    g = OwlSchemaGenerator(schema, metaclasses=False, type_objects=False, metadata=False).as_graph()
+    value = URIRef("https://example.org/value")
+    assert (URIRef("https://example.org/part"), RDFS.subPropertyOf, value) in g
+    nodes = _blank_nodes(g, g.value(value, RDFS.range))
+    assert {o for node in nodes for o in g.objects(node, OWL.onDatatype)} == {XSD.decimal}  # includes the integers
+
+
+@pytest.mark.parametrize(
+    "elements",
+    [
+        "  part: {is_a: value, range: decimal}\nclasses:\n  Base: {slots: [value, part]}\n",
+        "classes:\n  Base: {slots: [value]}\n  Sub: {is_a: Base, slot_usage: {value: {range: decimal}}}\n",
+        "classes:\n  Base: {slots: [value]}\n  Sub: {is_a: Base, slot_usage: {value: {range: Base}}}\n",
+    ],
+    ids=["sub-property", "subclass", "subclass-with-nodes"],
+)
+def test_bound_in_a_class_without_a_range_has_the_default_range(elements: str) -> None:
+    """The default range is the range of the slot in the class, as without a bound."""
+    schema = _BOUNDS_SCHEMA.replace("default_range: string", "default_range: integer")
+    schema += f"slots:\n  value: {{minimum_value: 0}}\n{elements}"
+    g = OwlSchemaGenerator(schema, metaclasses=False, type_objects=False, metadata=False).as_graph()
+    restrictions = set(g.objects(URIRef("https://example.org/Base"), RDFS.subClassOf))
+    restrictions &= set(g.subjects(OWL.onProperty, URIRef("https://example.org/value")))
+    fillers = [x for r in restrictions for x in g.objects(r, OWL.allValuesFrom)]
+    assert [g.value(x, OWL.onDatatype) for x in fillers] == [XSD.integer]
+
+
+@pytest.mark.parametrize(
+    "elements",
+    [
+        "classes:\n  Base: {slots: [value]}\n  Sub: {is_a: Base, slot_usage: {value: {range: decimal}}}\n",
+        "  part: {is_a: value, range: decimal}\nclasses:\n  Base: {slots: [value, part]}\n"
+        "  Sub: {is_a: Base, slot_usage: {value: {range: integer}}}\n",
+        "classes:\n  Base: {mixin: true, slots: [value]}\n"
+        "  Sub: {mixins: [Base], slot_usage: {value: {range: decimal}}}\n",
+    ],
+    ids=["subclass", "sub-property", "mixin"],
+)
+def test_bound_in_a_class_without_any_range_allows_the_ranges_below(elements: str) -> None:
+    """Without a default range, the class restricts the data property to a data range (OWL 2 §8.4.2)."""
+    schema = _BOUNDS_SCHEMA.replace("default_range: string\n", "")
+    schema += f"slots:\n  value: {{minimum_value: 0}}\n{elements}"
+    g = OwlSchemaGenerator(schema, metaclasses=False, type_objects=False, metadata=False).as_graph()
+    value = URIRef("https://example.org/value")
+    assert (value, RDF.type, OWL.DatatypeProperty) in g
+    restrictions = set(g.objects(URIRef("https://example.org/Base"), RDFS.subClassOf))
+    restrictions &= set(g.subjects(OWL.onProperty, value))
+    (filler,) = [x for r in restrictions for x in g.objects(r, OWL.allValuesFrom)]
+    bounded, other = sorted(Collection(g, g.value(filler, OWL.unionOf)), key=lambda x: x == XSD.string)
+    assert (g.value(bounded, OWL.onDatatype), other) == (XSD.decimal, XSD.string)
+
+
+@pytest.mark.parametrize("node_range", ["Thing", "Color"])
+@pytest.mark.parametrize("slot", ["value", "part"])
+def test_bound_of_a_slot_ignores_the_nodes_that_a_class_gives_it(slot: str, node_range: str) -> None:
+    """A data property has no nodes as values, whatever range a class states."""
+    schema = (
+        _BOUNDS_SCHEMA.replace("default_range: string", "default_range: integer")
+        + f"""slots:
+  value: {{minimum_value: 0}}
+  part: {{is_a: value}}
+enums:
+  Color: {{permissible_values: {{red: }}}}
+classes:
+  Thing: {{slots: [value, part]}}
+  Other: {{slots: [{slot}], slot_usage: {{{slot}: {{range: {node_range}}}}}}}
+"""
+    )
+    g = OwlSchemaGenerator(schema, metaclasses=False, type_objects=False, metadata=False).as_graph()
+    value_range = g.value(URIRef("https://example.org/value"), RDFS.range)
+    assert g.value(value_range, OWL.onDatatype) == XSD.integer
+
+
+def test_bound_of_a_slot_ignores_children_that_are_no_sub_properties() -> None:
+    """An object property is not below a data property, so the class it has as its range does not matter."""
+    schema = (
+        _BOUNDS_SCHEMA.replace("default_range: string", "default_range: integer")
+        + """slots:
+  value: {minimum_value: 0}
+  who: {is_a: value, range: Thing}
+classes:
+  Thing: {slots: [value, who]}
+"""
+    )
+    g = OwlSchemaGenerator(schema, metaclasses=False, type_objects=False, metadata=False).as_graph()
+    value = URIRef("https://example.org/value")
+    assert not list(g.objects(URIRef("https://example.org/who"), RDFS.subPropertyOf))
+    assert list(g.objects(g.value(value, RDFS.range), OWL.onDatatype)) == [XSD.integer]
+
+
+def test_bound_in_a_condition_with_a_range(caplog) -> None:
+    """The range of a condition replaces the one that the slot has in its classes, so its bound has a datatype."""
+    schema = (
+        _BOUNDS_SCHEMA
+        + """slots:
+  value: {}
+classes:
+  Thing: {slots: [value]}
+  Big: {is_a: Thing, any_of: [{slot_conditions: {value: {range: integer, minimum_value: 5}}}]}
+"""
+    )
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.owlgen"):
+        g = OwlSchemaGenerator(schema, metaclasses=False, type_objects=False, metadata=False).as_graph()
+    facets = g.value(predicate=RDF.first, object=g.value(predicate=XSD.minInclusive, object=Literal(5)))
+    assert g.value(g.value(predicate=OWL.withRestrictions, object=facets), OWL.onDatatype) == XSD.integer
+    assert not [m for m in caplog.messages if "is left out" in m]
+
+
+@pytest.mark.parametrize("cyclic", ["is_a: other", "mixins: [value]"])
+def test_bound_of_a_slot_in_a_cycle(cyclic: str) -> None:
+    """A slot below itself is visited once."""
+    schema = (
+        _BOUNDS_SCHEMA
+        + f"""slots:
+  value: {{minimum_value: 0, {cyclic}}}
+  other: {{is_a: value}}
+classes:
+  Thing: {{slots: [other], slot_usage: {{other: {{range: integer}}}}}}
+"""
+    )
+    g = OwlSchemaGenerator(schema, metaclasses=False, type_objects=False, metadata=False).as_graph()
+    nodes = _blank_nodes(g, g.value(URIRef("https://example.org/value"), RDFS.range))
+    assert XSD.integer in {o for node in nodes for o in g.objects(node, OWL.onDatatype)}
+
+
+@pytest.mark.parametrize(
+    "slot_type",
+    ["{base: str, uri: ex:T, union_of: [integer, string], pattern: '^a'}", "{typeof: date_or_datetime, pattern: '^2'}"],
+    ids=["union_of", "type-of-linkml-types"],
+)
+def test_base_is_not_the_datatype_of_a_type_with_other_values(slot_type: str) -> None:
+    """A union has the values of its members, and ``date_or_datetime`` has dates, which are no strings either."""
+    schema = f"{_BOUNDS_SCHEMA}  T: {slot_type}\nslots:\n  value: {{range: T}}\n"
+    g = OwlSchemaGenerator(schema, metaclasses=False, type_objects=False, metadata=False).as_graph()
+    definitions = set(g.objects(URIRef("https://example.org/T"), OWL.equivalentClass))
+    assert definitions <= {URIRef("https://w3id.org/linkml/DateOrDatetime")}
+
+
+def test_type_of_an_import_that_is_not_merged_is_declared(tmp_path) -> None:
+    """OWL 2 §5.8.1: an ontology declares the datatypes it uses, or the kind of the property is not known."""
+    types, rest = _BOUNDS_SCHEMA.split("types:")
+    imported = types.replace("name: bounds", "name: imported").replace("example.org/bounds", "example.org/imported")
+    (tmp_path / "imported.yaml").write_text(f"{imported}types:{rest}")
+    schema = types.replace("linkml:types", "linkml:types, imported") + "slots:\n  value: {range: Phone}\n"
+    (tmp_path / "main.yaml").write_text(schema)
+    options = {"metaclasses": False, "type_objects": False, "metadata": False}
+    g = OwlSchemaGenerator(str(tmp_path / "main.yaml"), **options, mergeimports=False).as_graph()
+    phone = g.value(URIRef("https://example.org/value"), RDFS.range)
+    assert (phone, RDF.type, RDFS.Datatype) in g
+    assert not list(g.objects(phone, OWL.equivalentClass))  # the ontology of the import defines it
+
+
+def test_types_of_slots_are_vacuous_restrictions_once_stated() -> None:
+    """With a datatype of its own, a type with a pattern is stated once, as the range of the property."""
+    schema = _BOUNDS_SCHEMA + "slots:\n  value: {range: Phone}\nclasses:\n  Thing: {slots: [value]}\n"
+    options = {"metaclasses": False, "type_objects": False, "metadata": False}
+    g = OwlSchemaGenerator(schema, **options, skip_vacuous_local_range_axioms=True).as_graph()
+    assert g.value(URIRef("https://example.org/value"), RDFS.range) == URIRef("https://example.org/Phone")
+    assert not list(g.triples((None, OWL.allValuesFrom, None)))

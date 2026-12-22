@@ -1,11 +1,14 @@
 """Generate OWL ontology representation of a LinkML schema."""
 
 import logging
+import math
 import os
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, field
+from datetime import datetime
+from decimal import Decimal
 from enum import Enum, unique
 from typing import Any, ClassVar, TypeAlias, TypeVar
 
@@ -63,6 +66,107 @@ _T = TypeVar("_T")
 
 SWRL = rdflib.Namespace("http://www.w3.org/2003/11/swrl#")
 SWRLB = rdflib.Namespace("http://www.w3.org/2003/11/swrlb#")
+
+# The datatypes of the OWL 2 datatype map whose values the facets used here can restrict (OWL 2 §4).
+_INTEGER_LIMITS: dict[URIRef, tuple[int | None, int | None]] = {  # XML Schema 1.1 Part 2 §3.4.13 to §3.4.25
+    XSD.integer: (None, None),
+    XSD.nonPositiveInteger: (None, 0),
+    XSD.negativeInteger: (None, -1),
+    XSD.long: (-(2**63), 2**63 - 1),
+    XSD.int: (-(2**31), 2**31 - 1),
+    XSD.short: (-(2**15), 2**15 - 1),
+    XSD.byte: (-(2**7), 2**7 - 1),
+    XSD.nonNegativeInteger: (0, None),
+    XSD.unsignedLong: (0, 2**64 - 1),
+    XSD.unsignedInt: (0, 2**32 - 1),
+    XSD.unsignedShort: (0, 2**16 - 1),
+    XSD.unsignedByte: (0, 2**8 - 1),
+    XSD.positiveInteger: (1, None),
+}
+_INTEGERS = frozenset(_INTEGER_LIMITS)
+_REALS = _INTEGERS | {OWL.real, OWL.rational, XSD.decimal}  # §4.1
+_FLOATS = frozenset({XSD.float, XSD.double})  # §4.2: their values are no real numbers
+_STRINGS = frozenset(  # §4.3
+    {RDF.PlainLiteral}
+    | {XSD[name] for name in ("string", "normalizedString", "token", "language", "Name", "NCName", "NMTOKEN")}
+)
+_INSTANTS = frozenset({XSD.dateTime, XSD.dateTimeStamp})  # §4.7
+_FACET_DATATYPES = _REALS | _FLOATS | _STRINGS | _INSTANTS | {XSD.anyURI}
+# The datatype of the values of a type without a built-in one, by its ``base``
+_BASE_DATATYPES = {t.__name__: Literal(t()).datatype or XSD.string for t in (str, int, float, Decimal)}
+
+_LINKML_TYPES = "https://w3id.org/linkml/types"
+
+
+def _finite_number(value: Any) -> Decimal | None:
+    """Return the number *value*, or None if it is none that ``xsd:double`` can hold, such as infinity."""
+    double = Literal(str(value), datatype=XSD.double)
+    if double.ill_typed or not math.isfinite(double.value):
+        return None
+    number = Decimal(str(value))
+    return number if bool(number) == bool(double.value) else None
+
+
+def is_implied_bound(facet: URIRef, value: Any, datatype: URIRef) -> bool:
+    """Whether every value of the built-in *datatype* meets the bound *value*.
+
+    >>> is_implied_bound(XSD.minInclusive, 0, XSD.nonNegativeInteger)
+    True
+    >>> is_implied_bound(XSD.minInclusive, 1, XSD.nonNegativeInteger)
+    False
+    >>> is_implied_bound(XSD.maxInclusive, 300, XSD.byte)
+    True
+    """
+    least, greatest = _INTEGER_LIMITS.get(datatype, (None, None))
+    limit = least if facet == XSD.minInclusive else greatest
+    number = None if limit is None or value is None else _finite_number(value)
+    if number is None:
+        return False
+    return number <= limit if facet == XSD.minInclusive else number >= limit
+
+
+def facet_restriction(facet: URIRef, value: Any, datatype: URIRef | None) -> tuple[URIRef, Literal] | None:
+    """Return the datatype and the facet literal that restrict the values of *datatype*, or None if OWL 2 has none.
+
+    A bound only restricts the value space it belongs to (OWL 2 §7.5). All numbers except those of ``xsd:float``
+    and ``xsd:double`` are in one value space, ``owl:real`` (§4.1), so a bound that is no integer also restricts
+    integers.
+
+    >>> facet_restriction(XSD.minInclusive, 0, XSD.decimal)[1].n3()
+    '"0"^^<http://www.w3.org/2001/XMLSchema#decimal>'
+    >>> facet_restriction(XSD.minInclusive, 5.0, XSD.positiveInteger)[1].n3()
+    '"5"^^<http://www.w3.org/2001/XMLSchema#integer>'
+    >>> facet_restriction(XSD.minInclusive, 0.5, XSD.integer)[1].n3()
+    '"0.5"^^<http://www.w3.org/2001/XMLSchema#decimal>'
+    >>> facet_restriction(XSD.minInclusive, 1e-07, XSD.float)[1].n3()
+    '"1e-07"^^<http://www.w3.org/2001/XMLSchema#float>'
+    >>> facet_restriction(XSD.minInclusive, "2026-01-01", XSD.date) is None  # not in the datatype map
+    True
+    >>> facet_restriction(XSD.minInclusive, "INF", XSD.double) is None  # no number
+    True
+    >>> facet_restriction(XSD.pattern, "[0-9]+", XSD.integer) is None  # no facet of numbers
+    True
+    """
+    if facet == XSD.pattern:
+        on_datatype = XSD.string if datatype in _STRINGS else datatype
+        return (on_datatype, Literal(value)) if datatype in _STRINGS or datatype == XSD.anyURI else None
+    if datatype in _REALS | _FLOATS:
+        number = _finite_number(value)
+        if number is None:
+            return None
+        if datatype in _INTEGERS and number == number.to_integral_value():
+            bound = Literal(int(number))
+        else:
+            # the lexical forms of xsd:decimal have no exponent
+            bound = Literal(format(number, "f"), datatype=datatype if datatype in _FLOATS else XSD.decimal)
+        # owl:real and owl:rational have values that are no xsd:decimal
+        return (datatype if datatype in (OWL.real, OWL.rational) else bound.datatype), bound
+    if datatype in _INSTANTS:
+        bound = Literal(value.isoformat() if isinstance(value, datetime) else str(value), datatype=XSD.dateTime)
+        if bound.ill_typed or (datatype == XSD.dateTimeStamp and bound.value.tzinfo is None):
+            return None
+        return datatype, Literal(str(bound), datatype=datatype)
+    return None
 
 
 @unique
@@ -188,8 +292,12 @@ class OwlSchemaGenerator(Generator):
     _UNTRANSLATED_OPERATORS: ClassVar[tuple[str, ...]] = ("array", "bindings", "enum_range", "equals_expression")
     """The constraints of a slot expression that are not translated to OWL"""
 
+    _defined_types: set[str] = field(default_factory=set, init=False, repr=False)
+    """Types that restrict a built-in datatype and get the IRI of their name (:meth:`_types_to_define`)"""
+
     _lossy_types: set[str] = field(default_factory=set, init=False, repr=False)
-    """Types whose definition leaves out a pattern"""
+    """Types whose definition leaves out a facet"""
+
     _literal_enums: dict[str, bool] = field(default_factory=dict, init=False, repr=False)
     """Whether each enum is a datatype (:meth:`_enum_is_literal`), by name"""
 
@@ -563,15 +671,12 @@ class OwlSchemaGenerator(Generator):
         # initialize the rdflib Graph where all axiom triples will be added
         graph = Graph(identifier=base)
         self.graph = graph
+        self._defined_types = self._types_to_define()
         # With type_objects, a type is a class that carries no facets.
         self._lossy_types = (
             set()
             if self.type_objects
-            else {
-                name
-                for name in sv.all_types(imports=True)
-                if (pattern := sv.induced_type(name).pattern) is not None and regex_as_xsd(pattern) is None
-            }
+            else {name for name in sv.all_types(imports=True) if self._type_loses_a_facet(sv.induced_type(name))}
         )
         for prefix in self.metamodel.schema.emit_prefixes:
             self.graph.bind(prefix, self.metamodel.namespaces[prefix])
@@ -1144,7 +1249,7 @@ class OwlSchemaGenerator(Generator):
                     pass
                 elif range and OWL.Thing not in owltypes and not (False in kinds and self._values_are_literals(range)):
                     if range in sv.all_types():
-                        x = self._referenced_type_uri(range)
+                        x = self._referenced_type(range)
                     elif range in sv.all_enums():
                         x = self._enum_uri(range)
                     elif range in sv.all_classes():
@@ -1359,6 +1464,7 @@ class OwlSchemaGenerator(Generator):
         owl_types: set[OWL_TYPE] | None = None,
         definite: bool = False,
         owner: ClassDefinition | None = None,
+        outer_ranges: frozenset[str] | None = None,
     ) -> OWL_EXPRESSION | None:
         """
         Take a ClassExpression and SlotExpression combination and transform to a node.
@@ -1369,6 +1475,7 @@ class OwlSchemaGenerator(Generator):
         :param owl_types:
         :param definite: the form of the range expressions, see :meth:`transform_class_expression`
         :param owner: the class whose slot *main_slot* is, see :meth:`transform_class_expression`
+        :param outer_ranges: the ranges of the expression that *slot* is in; by default those of *main_slot*
         :return:
         """
         sv = self.schemaview
@@ -1376,6 +1483,9 @@ class OwlSchemaGenerator(Generator):
             if not isinstance(slot, SlotDefinition):
                 raise ValueError(f"Must pass main slot for {slot}")
             main_slot = slot
+        if outer_ranges is None:
+            outer_ranges = self._slot_ranges(main_slot, owner or cls)
+        ranges = self._value_ranges(slot, outer_ranges)
 
         owl_exprs: list[OWL_EXPRESSION] = []
         for operator in self._UNTRANSLATED_OPERATORS:
@@ -1400,7 +1510,7 @@ class OwlSchemaGenerator(Generator):
 
         if slot.all_members:
             all_members_expr = self.transform_class_slot_expression(
-                cls, slot.all_members, main_slot, owl_types, definite, owner
+                cls, slot.all_members, main_slot, owl_types, definite, owner, ranges
             )
             if all_members_expr:
                 owl_exprs.append(all_members_expr)
@@ -1413,7 +1523,10 @@ class OwlSchemaGenerator(Generator):
         def operands(
             exprs: Sequence[AnonymousSlotExpression], definite: bool = definite
         ) -> list[OWL_EXPRESSION | None]:
-            return [self.transform_class_slot_expression(cls, x, main_slot, owl_types, definite, owner) for x in exprs]
+            return [
+                self.transform_class_slot_expression(cls, x, main_slot, owl_types, definite, owner, ranges)
+                for x in exprs
+            ]
 
         def union() -> OWL_VALUE | None:
             nodes = operands(slot.any_of)
@@ -1465,7 +1578,7 @@ class OwlSchemaGenerator(Generator):
                 self.slot_is_literal_map[main_slot.name].add(literal)
                 this_owl_types.add(RDFS.Literal if literal else OWL.Thing)
                 if not self._type_values_are_nodes(slot_range):
-                    owl_exprs.append(self._referenced_type_uri(slot_range))
+                    owl_exprs.append(self._referenced_type(slot_range))
             elif slot_range in sv.all_enums(imports=True):
                 if self._enum_is_literal(sv.get_enum(slot_range)):
                     self.slot_is_literal_map[main_slot.name].add(True)
@@ -1496,6 +1609,7 @@ class OwlSchemaGenerator(Generator):
         constraints_exprs, constraints_owltypes = self.add_constraints(
             slot,
             is_literal=is_literal,
+            ranges=ranges,
             range_enum=range_enum,
             condition_on=main_slot.name if in_expression else None,
         )
@@ -1510,6 +1624,7 @@ class OwlSchemaGenerator(Generator):
         self,
         element: SlotDefinition | AnonymousSlotExpression | TypeDefinition | AnonymousTypeExpression,
         is_literal: bool | None = None,
+        ranges: frozenset[str] = frozenset({""}),
         range_enum: EnumDefinition | None = None,
         condition_on: str | None = None,
     ) -> tuple[list[OWL_EXPRESSION], set[OWL_TYPE]]:
@@ -1517,23 +1632,21 @@ class OwlSchemaGenerator(Generator):
 
         :param element: a slot, a slot expression or a type
         :param is_literal: whether the values are literals, if that is known
+        :param ranges: the ranges that the values can have, see :meth:`_slot_ranges`
         :param range_enum: the enum that the values belong to
         :param condition_on: for an operand or a condition, the name of its slot, for the warning about a
             constraint that is left out
         :return: the expressions and their OWL types
         """
+        sv = self.schemaview
         owl_types: set[OWL_TYPE] = set()
         owl_exprs: list[OWL_EXPRESSION] = []
-        graph = self.graph
-        constraints = {
-            XSD.minInclusive: element.minimum_value,
-            XSD.maxInclusive: element.maximum_value,
-            # facets of non-literal values are skipped below
-            XSD.pattern: self._xsd_pattern(element, on_literals=is_literal is not False),
-        }
-        if element.equals_number is not None:
-            constraints[XSD.minInclusive] = element.equals_number
-            constraints[XSD.maxInclusive] = element.equals_number
+        name = f"{'type' if isinstance(element, TypeDefinition) else 'slot'} {condition_on or element.name!r}"
+        # facets of non-literal values are skipped below
+        constraints = [
+            *self._bounds(element),
+            (XSD.pattern, self._xsd_pattern(element, on_literals=is_literal is not False)),
+        ]
         if element.equals_string is not None:
             equals_string = element.equals_string
             if is_literal is not False:
@@ -1558,7 +1671,7 @@ class OwlSchemaGenerator(Generator):
             if one_of_expr:
                 owl_exprs.append(one_of_expr)
                 owl_types.add(RDFS.Literal)
-        for constraint_prop, constraint_val in constraints.items():
+        for constraint_prop, constraint_val in constraints:
             if is_literal is not None and not is_literal:
                 # In LinkML, it is permissible to have a literal constraints on slots that refer to
                 # other objects. E.g. a pattern on a in_organization slot which refers to an Organization
@@ -1568,29 +1681,149 @@ class OwlSchemaGenerator(Generator):
                 # See: https://github.com/linkml/linkml/issues/1841
                 if constraint_val is not None:
                     self._omissions += 1
-                    if condition_on:
-                        logger.warning(
-                            f"{constraint_prop.fragment} {constraint_val!r} in a condition on slot {condition_on!r} "
-                            "has no OWL translation, as its values are not literals"
-                        )
+                    logger.warning(
+                        f"{constraint_prop.fragment} {constraint_val!r} of {name} has no OWL translation, "
+                        "as its values are not literals"
+                    )
                 continue
-            if constraint_val is not None:
-                owl_types.add(RDFS.Literal)
-                dr = BNode()
-                graph.add((dr, RDF.type, RDFS.Datatype))
-                if isinstance(constraint_val, float):
-                    graph.add((dr, OWL.onDatatype, XSD.float))
-                elif isinstance(constraint_val, int):
-                    graph.add((dr, OWL.onDatatype, XSD.integer))
-                else:
-                    graph.add((dr, OWL.onDatatype, XSD.string))
-                listnode = BNode()
-                x = BNode()
-                Collection(graph, listnode, [x])
-                graph.add((dr, OWL.withRestrictions, listnode))
-                graph.add((x, constraint_prop, Literal(constraint_val)))
-                owl_exprs.append(dr)
+            if constraint_val is None:
+                continue
+            datatypes = {x: self._facet_datatype(x) for x in ranges}
+            unrestricted = {
+                x for x in ranges if facet_restriction(constraint_prop, constraint_val, datatypes[x]) is None
+            }
+            if unrestricted:
+                self._omissions += 1
+                logger.warning(
+                    f"{constraint_prop.fragment} {constraint_val!r} of {name} is left out for the range "
+                    f"{', '.join(sorted(x or 'string' for x in unrestricted))}, as OWL cannot state it"
+                )
+            literal_types = {x for x in unrestricted if not x or x in sv.all_types() and self._values_are_literals(x)}
+            if unrestricted == ranges or unrestricted != literal_types:
+                continue
+            owl_types.add(RDFS.Literal)
+            restricted = {datatypes[x] for x in ranges - unrestricted}
+            if restricted & (_REALS - _INTEGERS):
+                restricted -= _INTEGERS  # next to other real numbers an integer is one of them
+            restrictions = {facet_restriction(constraint_prop, constraint_val, x) for x in restricted}
+            exprs = [
+                self._datatype_restriction(datatype, [self._facet(constraint_prop, bound)])
+                for datatype, bound in sorted(restrictions)
+            ]
+            exprs += [self._referenced_type(x) if x else XSD.string for x in sorted(literal_types)]
+            owl_exprs.append(self._union_of(exprs, owl_types={RDFS.Literal}))
         return owl_exprs, owl_types
+
+    @staticmethod
+    def _bounds(
+        element: SlotDefinition | AnonymousSlotExpression | TypeDefinition | AnonymousTypeExpression,
+    ) -> list[tuple[URIRef, Any]]:
+        """The least and the greatest values that *element* states, if any, each with the facet that states it."""
+        return [
+            (XSD.minInclusive, element.equals_number),
+            (XSD.maxInclusive, element.equals_number),
+            (XSD.minInclusive, element.minimum_value),
+            (XSD.maxInclusive, element.maximum_value),
+        ]
+
+    _UNTRANSLATED_TYPE_OPERATORS: ClassVar[tuple[str, ...]] = (*CLASS_EXPRESSION_OPERATORS, "union_of")
+    """The operators of a type that :meth:`add_type` leaves out."""
+
+    def _type_loses_a_facet(self, typ: TypeDefinition) -> bool:
+        """Whether OWL cannot state a bound or the pattern of the type *typ*, or this generator one of its operators."""
+        sv = self.schemaview
+        pattern = None if typ.pattern is None else regex_as_xsd(typ.pattern)
+        datatype = self._facet_datatype(typ.name)
+        ancestors = [sv.get_type(x) for x in sv.type_ancestors(typ.name, reflexive=True)]
+        return (
+            (typ.pattern is not None and pattern is None)
+            or (self._restricts_builtin(typ) and typ.name not in self._defined_types)
+            # an induced type does not have the operators of its ancestors
+            or any(getattr(x, operator) for x in ancestors for operator in self._UNTRANSLATED_TYPE_OPERATORS)
+            or any(
+                facet_restriction(facet, value, datatype) is None
+                for facet, value in [*self._bounds(typ), (XSD.pattern, pattern)]
+                if value is not None
+            )
+        )
+
+    def _facet_datatype(self, range_name: str) -> URIRef | None:
+        """The datatype whose facets restrict the values of the range *range_name*, if there is one.
+
+        That is the first built-in datatype that a type is or derives from. If there is none, it is that of the
+        ``base``, unless the type has the values of other types (``union_of``) or derives from a type of
+        ``linkml:types``, such as ``date_or_datetime``, whose values are no strings. The empty name stands for
+        strings, see :meth:`_slot_ranges`.
+        """
+        sv = self.schemaview
+        if not range_name:
+            return XSD.string
+        if range_name not in sv.all_types():
+            return None
+        ancestors = [sv.get_type(x) for x in sv.type_ancestors(range_name, reflexive=True)]
+        builtin = next((x for t in ancestors if self._is_reserved(x := self._type_uri(t.name, native=False))), None)
+        if builtin is not None:
+            return builtin if builtin in _FACET_DATATYPES else None
+        if any(t.union_of or t.from_schema == _LINKML_TYPES for t in ancestors):
+            return None
+        return _BASE_DATATYPES.get(sv.induced_type(range_name).base)
+
+    def _value_ranges(
+        self, expr: SlotDefinition | AnonymousSlotExpression, outer: frozenset[str | None] = frozenset()
+    ) -> frozenset[str | None]:
+        """The ranges that the values of *expr* can have: its own, else those of its operands, else *outer*.
+
+        The operands of an expression with the range ``linkml:Any`` can narrow it.
+        """
+        if expr.range:
+            outer = frozenset({expr.range})
+            if not self._is_any(expr.range):
+                return outer
+        outer = frozenset().union(*(self._value_ranges(x) for x in expr.all_of)) or outer
+        branches = (self._value_ranges(x, outer) for x in [*expr.any_of, *expr.exactly_one_of])
+        return frozenset().union(*branches) or outer
+
+    def _stated_ranges(
+        self, slot: SlotDefinition, owner: ClassDefinition | AnonymousClassExpression | None
+    ) -> frozenset[str | None]:
+        """The ranges that *slot*, as it is in *owner*, gives its values, with ``None`` for the default range."""
+        named_slot = copy(self._named_slot(slot, owner))
+        is_default = named_slot.range == self.schemaview.schema.default_range
+        if is_default and not self._declared_slot_range(self._top_slot(slot)):
+            named_slot.range = None  # SchemaView gives an induced slot the default range
+        return self._value_ranges(named_slot, frozenset({None}))
+
+    def _slot_ranges(
+        self, slot: SlotDefinition, owner: ClassDefinition | AnonymousClassExpression | None
+    ) -> frozenset[str]:
+        """The ranges that the values of *slot* can have in the class *owner*, or else in any class.
+
+        A slot that states no range has the default range, or ``""`` if the schema has none, which stands for
+        strings. If a class gives it another one, the values of its property can have both. A value of a sub-property
+        is one of its super-properties too (OWL 2 §9.3.1), so the ranges of its sub-properties count as well. In
+        *owner*, the default range is the range of the slot. Without one, those that its subclasses state count.
+        """
+        sv = self.schemaview
+        ranges = self._stated_ranges(slot, owner)
+        pending, seen = [slot], {self._top_slot(slot).name}
+        while pending and not (isinstance(owner, ClassDefinition) and sv.schema.default_range):
+            current = pending.pop()
+            stated = self._stated_ranges(current, owner if current is slot else None)
+            ranges |= stated
+            if None not in stated:
+                continue
+            name = self._top_slot(current).name
+            in_owner = current is slot and isinstance(owner, ClassDefinition)
+            classes = map(sv.get_class, sv.class_descendants(owner.name)) if in_owner else sv.all_classes().values()
+            users = (x for x in classes if name in sv.class_slots(x.name))
+            ranges = ranges.union(*(self._stated_ranges(current, user) for user in users))
+            # no object property is below a data property, the only kind whose values have facets
+            children = [x for x in map(sv.get_slot, sv.slot_children(name)) if False not in self._range_kinds(x)]
+            pending += [x for x in children if x.name not in seen]
+            seen.update(x.name for x in children)
+        names = frozenset((sv.schema.default_range or "") if x is None else x for x in ranges)
+        # no value of a data property is a node, whatever a class states; linkml:Any has literals too
+        return frozenset(x for x in names if not x or self._values_are_literals(x) or self._is_any(x)) or names
 
     def _one_of_nodes(self, values: Sequence[str], enum: EnumDefinition | None) -> list[OWL_EXPRESSION]:
         """State that a node is one of *values*: permissible values of *enum*, else IRIs or CURIEs.
@@ -1650,11 +1883,67 @@ class OwlSchemaGenerator(Generator):
             logger.warning(f"Pattern {pattern!r} has no XML Schema equivalent; no xsd:pattern is generated for it")
         return xsd_pattern
 
-    def _referenced_type_uri(self, name: str) -> URIRef:
-        """Return the URI of a type an expression refers to, counting the pattern its definition leaves out."""
+    def _referenced_type(self, name: str) -> URIRef:
+        """Return the IRI of the type *name* for an expression, and count a facet its definition loses as omitted.
+
+        The datatype is declared, as the type may be one of an import that is not merged (OWL 2 §5.8.1). No ontology
+        is generated for ``linkml:types``.
+        """
         if name in self._lossy_types:
             self._omissions += 1
-        return self._type_uri(name)
+        type_uri = self._type_uri(name)
+        if (
+            not self.type_objects
+            and not self._is_reserved(type_uri)
+            and self.schemaview.get_type(name).from_schema != _LINKML_TYPES
+        ):
+            self.graph.add((type_uri, RDF.type, RDFS.Datatype))
+        return type_uri
+
+    def _is_reserved(self, iri: URIRef) -> bool:
+        """Whether *iri* belongs to the reserved vocabulary (OWL 2 §2.4)."""
+        return str(iri).startswith(self._RESERVED_NAMESPACES)
+
+    def _restricts_builtin(self, typ: TypeDefinition) -> bool:
+        """Whether the type *typ* has the ``uri`` of a datatype that must not be defined, but not all of its values."""
+        datatype = self._type_uri(typ.name, native=False)
+        if typ.uri is None or not self._is_reserved(datatype):
+            return False
+        induced = self.schemaview.induced_type(typ.name)
+        bounds = [value for facet, value in self._bounds(induced) if not is_implied_bound(facet, value, datatype)]
+        stated = [induced.pattern, induced.structured_pattern, induced.equals_string, induced.equals_string_in or None]
+        return any(value is not None for value in [*bounds, *stated])
+
+    def _types_to_define(self) -> set[str]:
+        """The types that restrict a built-in datatype and get the IRI of their name, like a type without a ``uri``.
+
+        The ontology must not define a built-in datatype (OWL 2 §11.2), so its restriction needs another IRI. That of
+        the name is not available if a class (§5.8.1), an enum or another type has it.
+        """
+        if self.type_objects:
+            return set()  # every type is a class with the IRI of its name
+        sv = self.schemaview
+        types = {typ.name for typ in sv.all_types().values() if self._restricts_builtin(typ)}
+        elements: list[Element | PermissibleValue] = [*sv.schema_map.values()]
+        for elements_of_a_kind in (sv.all_classes, sv.all_slots, sv.all_enums, sv.all_types, sv.all_subsets):
+            elements += elements_of_a_kind().values()
+        iris = Counter(self._class_uri(name) for name in sv.all_classes())
+        iris.update(self._type_uri(name, native=name in types) for name in sv.all_types())
+        for name, enum in sv.all_enums().items():
+            iris[self._enum_uri(name)] += 1
+            metatype = self._get_metatype(enum, self.default_permissible_value_type)
+            values = enum.permissible_values.values()
+            classes = [pv for pv in values if self._get_metatype(pv, metatype) == OWL.Class]
+            iris.update(self._permissible_value_uri(pv, self._enum_uri(name), enum) for pv in classes)
+            elements += values
+        iris.update(URIRef(sv.expand_curie(x)) for element in elements for x in element.instantiates)
+        defined = {name for name in types if iris[self._type_uri(name, native=True)] == 1}
+        for name in sorted(types - defined):
+            logger.warning(
+                f"The constraints of type {name!r} are left out, as another element has the IRI "
+                f"{self._type_uri(name, native=True)} too; the type needs a uri of its own"
+            )
+        return defined
 
     def add_slot(self, slot: SlotDefinition, attribute: bool = False) -> None:
         # determine if this is a slot that has been induced by slot_usage; if so
@@ -1804,7 +2093,7 @@ class OwlSchemaGenerator(Generator):
 
     def add_type(self, typ: TypeDefinition) -> None:
         type_uri = self._type_uri(typ.name)
-        if typ.from_schema == "https://w3id.org/linkml/types":
+        if typ.from_schema == _LINKML_TYPES:
             return
 
         self._add_instantiates(typ, type_uri)
@@ -1835,18 +2124,22 @@ class OwlSchemaGenerator(Generator):
                 self.graph.add((type_uri, RDFS.subClassOf, restr))
         else:
             self.graph.add((type_uri, RDF.type, RDFS.Datatype))
-            eq_conjunctions = []
-            if typ.typeof and type_uri != self._type_uri(typ.typeof):
-                # self.graph.add((type_uri, OWL.equivalentClass, self._type_uri(typ.typeof)))
-                eq_conjunctions.append(self._type_uri(typ.typeof))
-                # self.graph.add((type_uri, RDFS.subClassOf, self._type_uri(typ.typeof)))
-            if typ.uri and type_uri != URIRef(self.schemaview.expand_curie(typ.uri)):
-                eq_conjunctions.append(URIRef(self.schemaview.expand_curie(typ.uri)))
-                # self.graph.add(
-                #    (type_uri, OWL.equivalentClass, URIRef(self.schemaview.expand_curie(typ.uri)))
-                # )
-            constraints_exprs, _ = self.add_constraints(typ, is_literal=True)
+            for operator in self._UNTRANSLATED_TYPE_OPERATORS:
+                if getattr(typ, operator):
+                    logger.warning(f"The {operator} of type {typ.name!r} has no OWL translation")
+            if self._is_reserved(type_uri):
+                # built in, so the ontology must not define it (OWL 2 §11.2)
+                return
+            eq_conjunctions: list[OWL_EXPRESSION] = []
+            if typ.name in self._defined_types:
+                eq_conjunctions.append(self._type_uri(typ.name, native=False))
+                typ = self.schemaview.induced_type(typ.name)
+            elif typ.typeof and type_uri != self._type_uri(typ.typeof):
+                eq_conjunctions.append(self._referenced_type(typ.typeof))
+            constraints_exprs, _ = self.add_constraints(typ, is_literal=True, ranges=frozenset({typ.name}))
             eq_conjunctions.extend(constraints_exprs)
+            if not eq_conjunctions and typ.name in self._lossy_types and (base := self._facet_datatype(typ.name)):
+                eq_conjunctions.append(base)  # a datatype needs a definition (§11.2), also without its facets
             ixn = self._intersection_of(eq_conjunctions)
             if ixn:
                 self.graph.add((type_uri, OWL.equivalentClass, ixn))
@@ -2642,10 +2935,10 @@ class OwlSchemaGenerator(Generator):
             return URIRef(self.schemaview.expand_curie(f"{default_prefix}:{scn}"))
 
     def _type_uri(self, tn: TypeDefinitionName, native: bool | None = None) -> URIRef:
-        if native is None:
-            # never use native unless type shadowing with objects is enabled
-            native = self.type_objects
         t = self.schemaview.get_type(tn)
+        if native is None:
+            # never use native unless type shadowing with objects is enabled or the type restricts a built-in datatype
+            native = self.type_objects or tn in self._defined_types
         expanded = self.schemaview.get_uri(t, expand=True, native=native)
         if expanded.startswith("xsd:"):
             # TODO: fix upstream in schemaview; default_curi_maps is different on windows

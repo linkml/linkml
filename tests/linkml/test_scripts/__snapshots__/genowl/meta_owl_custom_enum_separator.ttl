@@ -13,7 +13,6 @@
 @prefix schema1: <http://schema.org/> .
 dcterms:title a owl:AnnotationProperty .
 xsd:integer a rdfs:Datatype .
-xsd:string a rdfs:Datatype .
 skos:altLabel a owl:AnnotationProperty .
 skos:closeMatch a owl:AnnotationProperty .
 skos:definition a owl:AnnotationProperty .
@@ -51,6 +50,8 @@ linkml:tests\/core\/Agent a owl:Class ;
 	skos:definition "a provence-generating agent" ;
 	skos:exactMatch prov:Agent ;
 	skos:inScheme linkml:tests\/core .
+linkml:tests\/core\/PhoneNumberType a rdfs:Datatype ;
+	owl:equivalentClass xsd:string .
 linkml:tests\/core\/acted_on_behalf_of a owl:ObjectProperty ;
 	rdfs:label "acted on behalf of" ;
 	rdfs:range linkml:tests\/core\/Agent ;
