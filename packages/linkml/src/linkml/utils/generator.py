@@ -170,6 +170,8 @@ class Generator(GeneratorBase, metaclass=abc.ABCMeta):
     """
     _loaded_schemaview: ClassVar[SchemaView | None] = None
     """SchemaView built by :meth:`type_schemaview` for a SchemaLoader-based generator."""
+    _declared_class_uris: ClassVar[dict[str, str] | None] = None
+    """Declared class_uri per class before SchemaLoader overwrites it under useuris=False."""
 
     @property
     def namespaces(self) -> Namespaces | None:
@@ -333,6 +335,7 @@ class Generator(GeneratorBase, metaclass=abc.ABCMeta):
             self.source_file_size = gen.source_file_size
             self.schema_location = gen.schema_location
             self.schema_defaults = gen.schema_defaults
+            self._declared_class_uris = gen._declared_class_uris or {}
             self.logger = gen.logger
         else:
             if isinstance(schema, SchemaDefinition):
@@ -358,6 +361,7 @@ class Generator(GeneratorBase, metaclass=abc.ABCMeta):
             self._namespaces = loader.namespaces
             self.base_dir = loader.base_dir
             self.importmap = loader.importmap
+            self._declared_class_uris = loader.declared_class_uris
             self.source_file_data = loader.source_file_date
             self.source_file_size = loader.source_file_size
             self.schema_location = loader.schema_location
