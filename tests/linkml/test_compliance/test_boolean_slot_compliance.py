@@ -215,7 +215,7 @@ def test_slot_exactly_one_of(framework, data_name, value, is_valid):
         core_elements=["exactly_one_of", "minimum_value", "maximum_value"],
     )
     expected_behavior = ValidationBehavior.IMPLEMENTS
-    if framework not in [JSON_SCHEMA, OWL]:
+    if framework not in [JSON_SCHEMA, OWL, PYDANTIC]:
         expected_behavior = ValidationBehavior.INCOMPLETE
     check_data(
         schema,
@@ -295,7 +295,7 @@ def test_slot_all_of(framework, data_name, value, is_valid):
         core_elements=["all_of", "minimum_value", "maximum_value"],
     )
     expected_behavior = ValidationBehavior.IMPLEMENTS
-    if framework not in [JSON_SCHEMA, OWL]:
+    if framework not in [JSON_SCHEMA, OWL, PYDANTIC]:
         expected_behavior = ValidationBehavior.INCOMPLETE
     check_data(
         schema,
@@ -362,7 +362,7 @@ def test_slot_none_of(framework, data_name, value, is_valid):
         core_elements=["none_of", "minimum_value", "maximum_value"],
     )
     expected_behavior = ValidationBehavior.IMPLEMENTS
-    if framework not in [JSON_SCHEMA, OWL]:
+    if framework not in [JSON_SCHEMA, OWL, PYDANTIC]:
         expected_behavior = ValidationBehavior.INCOMPLETE
     check_data(
         schema,
@@ -1560,7 +1560,7 @@ def test_class_boolean_with_expressions(
             {"range": "integer", "minimum_value": 5},
             {"range": "string", "equals_string": "y"},
             "matches_str",
-            "x",
+            "y",
             True,
             False,
         ),
