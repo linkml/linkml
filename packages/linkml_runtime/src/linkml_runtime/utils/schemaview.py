@@ -11,7 +11,7 @@ import warnings
 from collections import defaultdict, deque
 from collections.abc import Iterable
 from copy import copy, deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from functools import lru_cache
 from pathlib import Path, PurePath
@@ -276,6 +276,8 @@ class SchemaView:
     ## private vars --------
     # cached hash
     _hash: int | None = None
+    # the modifications count, the namespaces and the schema_map keys that _loaded_namespaces built them from
+    _namespaces_snapshot: tuple[int, Namespaces, set[SchemaDefinitionName]] | None = field(default=None, repr=False)
 
     def __init__(
         self,
@@ -379,7 +381,7 @@ class SchemaView:
             from linkml_runtime.loaders.yaml_loader import YAMLLoader
 
             return YAMLLoader().load(mapped, target_class=SchemaDefinition)
-        sname = map_import(importmap, self.namespaces, imp)
+        sname = map_import(importmap, self._loaded_namespaces, imp)
         if from_schema.source_file and not is_absolute_path(sname):
             base_dir = os.path.dirname(from_schema.source_file)
         else:
@@ -466,7 +468,7 @@ class SchemaView:
         importmap = self._resolved_importmap()
         # an in-memory schema dict has no location of its own, and a mapping hit on sn means an
         # importmap/CURIE entry governs this key; both resolve against the origin schema
-        if isinstance(importmap.get(str(sn)), dict) or map_import(importmap, self.namespaces, sn) != sn:
+        if isinstance(importmap.get(str(sn)), dict) or map_import(importmap, self._loaded_namespaces, sn) != sn:
             return self.load_import(sn)
         importer = self.schema_map.get(importer_sn)
         # without a source_file there is no directory to resolve the import against
@@ -614,15 +616,41 @@ class SchemaView:
 
         Note: the output of this function will differ, depending on whether any functions that process imports have been run.
 
+        The result is a copy of the map that import resolution uses, so a change to it does not
+        change how imports resolve.
+
         :return: namespaces
         :rtype: Namespaces
         """
-        namespaces = Namespaces()
-        for cmap in self.schema.default_curi_maps:
-            namespaces.add_prefixmap(cmap, include_defaults=False)
-        for s in self.schema_map.values():
-            for prefix in s.prefixes.values():
-                namespaces[prefix.prefix_prefix] = prefix.prefix_reference
+        return self._loaded_namespaces().copy()
+
+    def _loaded_namespaces(self) -> Namespaces:
+        """Return the namespaces of the schemas loaded so far.
+
+        Import resolution calls this rather than :meth:`namespaces`: a cached result taken
+        while imports are still loading would lack the prefixes of the schemas loaded after it.
+
+        The map is kept between calls and extended with the schemas loaded since the last one.
+        ``schema_map`` only grows while imports load, in order, so the result is the same as a
+        full rebuild. A modification of the view starts a new map.
+
+        :return: namespaces
+        :rtype: Namespaces
+        """
+        snapshot = self._namespaces_snapshot
+        if snapshot is None or snapshot[0] != self.modifications:
+            namespaces = Namespaces()
+            for cmap in self.schema.default_curi_maps:
+                namespaces.add_prefixmap(cmap, include_defaults=False)
+            snapshot = (self.modifications, namespaces, set())
+            self._namespaces_snapshot = snapshot
+        _, namespaces, seen = snapshot
+        for sn, s in self.schema_map.items():
+            if sn not in seen:
+                for prefix in s.prefixes.values():
+                    namespaces[prefix.prefix_prefix] = prefix.prefix_reference
+                # marked only once added, so a prefix that fails is raised again on the next call
+                seen.add(sn)
         return namespaces
 
     @deprecated("Use `all_classes` instead")
