@@ -153,6 +153,9 @@ class RDFLibDumper(Dumper):
             if slot.identifier:
                 continue
             slot_uri = URIRef(schemaview.get_uri(slot, expand=True))
+            # Only a type designator whose predicate is rdf:type adds the node's rdf:type.
+            if slot.designates_type and slot_uri == RDF.type:
+                type_added = True
             if slot.multivalued and slot.list_elements_ordered:
                 # emit an ordered rdf:List (rdf:first/rdf:rest) so element order is part
                 # of the RDF semantics and survives canonicalization. This applies to
@@ -162,14 +165,10 @@ class RDFLibDumper(Dumper):
                 list_head = BNode()
                 Collection(graph, list_head, nodes)
                 graph.add((element_uri, slot_uri, list_head))
-                if slot.designates_type:
-                    type_added = True
                 continue
             for v in vs:
                 v_node = self.inject_triples(v, schemaview, graph, slot.range)
                 graph.add((element_uri, slot_uri, v_node))
-                if slot.designates_type:
-                    type_added = True
         if not type_added:
             graph.add((element_uri, RDF.type, URIRef(schemaview.get_uri(cn, expand=True))))
         return element_uri
