@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from linkml.validator.cli import cli
+from linkml.validator.cli import Config, cli
 
 VALID_PERSON_1 = {"id": "id:1", "name": "John Doe", "age": 35}
 VALID_PERSON_2 = {"id": "id:2", "name": "Jane Smith", "age": 25, "telephone": "555-555-5550"}
@@ -346,6 +346,116 @@ data_sources:
     assert result.exception is None
     assert "No issues found" in result.output
     assert result.exit_code == 0
+
+
+def test_config_data_sources_invalid_data(tmp_path, cli_runner):
+    """Verify --config data_sources validates invalid data when no positional args are passed."""
+    data_path = tmp_path / "invalid.yaml"
+    data_path.write_text("id: id:1\nname: John Doe\nage: not-an-integer\n")
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(
+        f"""\
+schema: {PERSONINFO_SCHEMA}
+target_class: Person
+data_sources:
+  - {data_path}
+"""
+    )
+
+    result = cli_runner.invoke(cli, ["--config", str(config_path)])
+    assert result.exit_code == 1
+    assert "[ERROR]" in result.output
+    assert "/age" in result.output
+    assert "No issues found" not in result.output
+
+
+def test_config_data_sources_valid_data(tmp_path, cli_runner):
+    """Verify --config data_sources passes on valid data when no positional args are passed."""
+    data_path = tmp_path / "valid.yaml"
+    data_path.write_text("id: id:1\nname: John Doe\nage: 35\n")
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(
+        f"""\
+schema: {PERSONINFO_SCHEMA}
+target_class: Person
+data_sources:
+  - {data_path}
+"""
+    )
+
+    result = cli_runner.invoke(cli, ["--config", str(config_path)])
+    assert result.exception is None
+    assert result.exit_code == 0
+    assert "No issues found" in result.output
+
+
+def test_config_data_sources_dict_loader(tmp_path, cli_runner):
+    """Verify dict-shaped loader entries (e.g. YamlLoader) in --config data_sources are executed."""
+    valid_path = tmp_path / "valid_data"
+    valid_path.write_text("id: id:1\nname: John Doe\nage: 35\n")
+    valid_config = tmp_path / "valid_config.yaml"
+    valid_config.write_text(
+        f"""\
+schema: {PERSONINFO_SCHEMA}
+target_class: Person
+data_sources:
+  - YamlLoader:
+      source: {valid_path}
+"""
+    )
+
+    valid_result = cli_runner.invoke(cli, ["--config", str(valid_config)])
+    assert valid_result.exception is None
+    assert valid_result.exit_code == 0
+    assert "No issues found" in valid_result.output
+
+    invalid_path = tmp_path / "invalid_data"
+    invalid_path.write_text("id: id:1\nname: John Doe\nage: not-an-integer\n")
+    invalid_config = tmp_path / "invalid_config.yaml"
+    invalid_config.write_text(
+        f"""\
+schema: {PERSONINFO_SCHEMA}
+target_class: Person
+data_sources:
+  - YamlLoader:
+      source: {invalid_path}
+"""
+    )
+
+    invalid_result = cli_runner.invoke(cli, ["--config", str(invalid_config)])
+    assert invalid_result.exit_code == 1
+    assert "[ERROR]" in invalid_result.output
+    assert "/age" in invalid_result.output
+    assert "No issues found" not in invalid_result.output
+
+
+def test_config_data_sources_empty(tmp_path, cli_runner):
+    """Verify --config with empty data_sources and no positional files fails clearly."""
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(
+        f"""\
+schema: {PERSONINFO_SCHEMA}
+target_class: Person
+data_sources: []
+"""
+    )
+
+    result = cli_runner.invoke(cli, ["--config", str(config_path)])
+    assert result.exit_code == 1
+    assert "No data files specified." in result.output
+
+
+def test_config_data_sources_coerces_iterables_to_reusable_list():
+    """Verify Config.data_sources coerces generators and tuples into a reusable list."""
+    from_gen = Config(data_sources=(x for x in ["a.yaml", "b.yaml"]))
+    assert isinstance(from_gen.data_sources, list)
+    assert list(from_gen.data_sources) == ["a.yaml", "b.yaml"]
+    assert list(from_gen.data_sources) == ["a.yaml", "b.yaml"]
+
+    from_tuple = Config(data_sources=("a.yaml",))
+    assert isinstance(from_tuple.data_sources, list)
+    assert list(from_tuple.data_sources) == ["a.yaml"]
+    assert list(from_tuple.data_sources) == ["a.yaml"]
 
 
 # --- tests for --allow-null-for-optional-enums  ---

@@ -22,7 +22,7 @@ from linkml_runtime.loaders import yaml_loader
 class Config(BaseModel):
     schema_path: str | Path | None = Field(alias="schema", default=None)
     target_class: str | None = None
-    data_sources: Iterable[str | dict[str, dict[str, str]]] = []
+    data_sources: list[str | dict[str, dict[str, str]]] = []
     plugins: dict[str, dict[str, Any] | None] | None = {"JsonschemaValidationPlugin": {"closed": True}}
 
 
@@ -278,7 +278,7 @@ def cli(
             cfg.plugins["JsonschemaValidationPlugin"] = {}
         cfg.plugins["JsonschemaValidationPlugin"]["allow_null_for_optional_enums"] = True
 
-    if not data_sources and not list(cfg.data_sources):
+    if not data_sources and not cfg.data_sources:
         raise click.ClickException(
             "No data files specified.\n\n"
             "  Validate a schema:  linkml validate schema.yaml\n"
