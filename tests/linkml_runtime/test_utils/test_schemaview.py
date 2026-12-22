@@ -1890,6 +1890,14 @@ def test_expand_curie_invalid_input(sv_empty: SchemaView, uri: str) -> None:
         sv_empty.expand_curie(uri)
 
 
+@pytest.mark.parametrize("value", ["Person", "./Person", "https://example.org/café", "bad_prefix:1", "a b"])
+def test_expand_curie_unresolved_policy(sv_empty: SchemaView, value: str) -> None:
+    """Only non-strict expansion leaves unresolved non-URIs for the caller to interpret."""
+    with pytest.raises(ValueError):
+        sv_empty.expand_curie(value, strict=True)
+    assert sv_empty.expand_curie(value, strict=False) == value
+
+
 @pytest.mark.parametrize("local_id", ["resource", "resource:part", "resource/path#fragment"])
 def test_expand_curie_registered_prefix(sv_empty: SchemaView, local_id: str) -> None:
     """Registered CURIE prefixes still expand to their declared URI bases."""
@@ -1956,6 +1964,7 @@ def test_expand_curie_imported_default_curi_maps(
         assert view.namespaces()[prefix] == prefix_reference
         expected = prefix_reference + local_id
     assert view.expand_curie(uri) == expected
+    assert view.expand_curie(uri, strict=False) == expected
 
 
 @pytest.mark.parametrize(
@@ -1977,6 +1986,7 @@ def test_expand_curie_fallback(sv_empty: SchemaView, uri: str, expected: str) ->
         )
     )
     assert sv_empty.expand_curie(uri, fallback=fallback) == expected
+    assert sv_empty.expand_curie(uri, fallback=fallback, strict=False) == expected
 
 
 def test_uris_without_default_prefix() -> None:

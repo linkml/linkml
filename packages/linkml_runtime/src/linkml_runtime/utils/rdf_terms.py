@@ -204,8 +204,7 @@ def link_iri(sv: SchemaView, value: str) -> str | None:
     """
     # Resolve CURIE prefixes without enforcing RFC 3986 URI syntax,
     # since RDF IRIs may contain non-ASCII characters (RFC 3987).
-    expanded = sv._expand_curie_prefix(value)
-    iri = value if expanded is None else expanded
+    iri = sv.expand_curie(value, strict=False)
     return iri if _SCHEME.match(iri) else None
 
 

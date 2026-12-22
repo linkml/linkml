@@ -44,7 +44,8 @@ from linkml_runtime.linkml_model.meta import (
 from linkml_runtime.utils.formatutils import camelcase, underscore
 from linkml_runtime.utils.introspection import package_schemaview
 from linkml_runtime.utils.rdf_canonicalize import canonicalize_rdf_graph
-from linkml_runtime.utils.rdf_terms import type_term, value_term
+from linkml_runtime.utils.rdf_terms import checked_iri, link_iri, type_term, value_term
+from linkml_runtime.utils.uri_validator import validate_uri_reference
 
 logger = logging.getLogger(__name__)
 
@@ -1182,13 +1183,13 @@ class OwlSchemaGenerator(Generator):
             elif is_literal:
                 constraints[XSD.pattern] = equals_string
             else:
-                try:
-                    eq_uri = URIRef(sv.expand_curie(equals_string))
-                except ValueError:
-                    # equals_string is a bare name or uses an unregistered prefix;
-                    # treat it as a relative URI reference (rdflib resolves against the base)
-                    eq_uri = URIRef(equals_string)
-                owl_exprs.append(eq_uri)
+                iri = link_iri(sv, equals_string)
+                if iri is None:
+                    # Preserve relative references for resolution against the document base.
+                    if not validate_uri_reference(equals_string):
+                        raise ValueError(f"Invalid relative reference in equals_string: {equals_string!r}")
+                    iri = equals_string
+                owl_exprs.append(checked_iri(iri, f"equals_string {equals_string!r}"))
         if element.equals_string_in:
             equals_string_in = element.equals_string_in
             literals = [Literal(s) for s in equals_string_in]

@@ -1158,6 +1158,34 @@ def test_children_are_mutually_disjoint(
         assert members == {EX[name] for name in child_names}
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("ex:Person", "https://example.org/Person"),
+        ("urn:example:Person", "urn:example:Person"),
+        ("https://example.org/café", "https://example.org/café"),
+        ("Person", "Person"),
+        ("./Person", "./Person"),
+    ],
+)
+def test_object_equals_string_reference(value: str, expected: str) -> None:
+    """Object constraints expand CURIEs but preserve IRIs and relative references."""
+    schema = SchemaDefinition(id="https://example.org/", name="example", prefixes={"ex": "https://example.org/"})
+    generator = OwlSchemaGenerator(schema)
+    expressions, _ = generator.add_constraints(AnonymousSlotExpression(equals_string=value), is_literal=False)
+    assert expressions == [URIRef(expected)]
+
+
+@pytest.mark.parametrize("value", ["invalid value", "./bad%zz", "https://example.org/a b", "ex:bad value"])
+def test_object_equals_string_invalid_reference(value: str) -> None:
+    """An invalid identifier must not become an unchecked URIRef."""
+    schema = SchemaDefinition(id="https://example.org/", name="example", prefixes={"ex": "https://example.org/"})
+    generator = OwlSchemaGenerator(schema)
+    with pytest.raises(ValueError, match="equals_string") as error:
+        generator.add_constraints(AnonymousSlotExpression(equals_string=value), is_literal=False)
+    assert value in str(error.value)
+
+
 # equals_string on an enum-ranged slot (is_literal=None) must not silently
 # drop the constraint; it should produce an owl:oneOf expression with a Literal.
 

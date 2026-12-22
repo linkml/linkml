@@ -13,7 +13,7 @@ URI expansion compatibility note
 
 .. important::
 
-   **Public API behavior change:** :meth:`SchemaView.expand_curie` now raises
+   **Public API behavior change:** By default, :meth:`SchemaView.expand_curie` now raises
    :class:`ValueError` when an input cannot be expanded through registered
    prefixes or declared ``default_curi_maps`` and is not a syntactically valid
    absolute URI. Previously, such inputs were returned unchanged. This affects
@@ -35,8 +35,12 @@ resolves it; an unregistered prefix does not, by itself, cause an error.
 Callers are responsible for supplying the intended identifier and registering
 the appropriate namespace when a value is intended as a CURIE.
 
-**Migration:** Code relying on unchanged bare names or relative references
-should supply an absolute URI or a CURIE with a registered prefix instead.
+**Migration:** If your caller handles unresolved values itself, use
+``sv.expand_curie(value, strict=False)``. This still expands registered prefixes
+and consults context maps and the fallback view, but returns any unresolved
+input unchanged, including relative references and non-ASCII IRIs. Neither mode
+validates the result of a successful prefix expansion.
+
 To obtain a URI for a schema element name, use :meth:`SchemaView.get_uri` with
 ``expand=True`` rather than passing the bare name to ``expand_curie``. Callers
 accepting invalid input should handle :class:`ValueError`.

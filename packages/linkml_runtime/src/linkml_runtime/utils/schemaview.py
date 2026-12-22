@@ -1545,8 +1545,8 @@ class SchemaView:
         uri = self.get_uri(e, imports=imports)
         return self.compress_uri(uri)
 
-    def expand_curie(self, uri: str, *, fallback: SchemaView | None = None) -> str:
-        """Expand a registered CURIE or return a syntactically valid absolute URI.
+    def expand_curie(self, uri: str, *, fallback: SchemaView | None = None, strict: bool = True) -> str:
+        """Expand a registered CURIE, requiring an absolute URI by default if no prefix resolves.
 
         Resolution order:
 
@@ -1556,27 +1556,29 @@ class SchemaView:
            every schema in the schema_map (the schema itself and its imports).
         3. If a *fallback* SchemaView is provided, try its namespaces and
            ``default_curi_maps`` using the same rules.
-        4. If the prefix is still unresolved but *uri* is a syntactically valid
-           absolute URI according to RFC 3986, return it unchanged. An authority
-           component is not required, and schemes need not be registered.
+        4. If no prefix resolves, return *uri* unchanged when ``strict=False``
+           or when it is a syntactically valid absolute URI according to RFC 3986.
+           An authority component is not required, and schemes need not be registered.
         5. Otherwise, raise :exc:`ValueError`.
 
         URI schemes and CURIE prefixes overlap syntactically. Registered prefixes
         take precedence; otherwise, a value such as ``UNREG:C`` is accepted as an
         absolute URI rather than rejected as an unknown CURIE prefix.
 
-        :param uri: A CURIE or full URI string.
+        :param uri: The value to expand.
         :param fallback: Additional prefix-resolution context to try before URI
             passthrough. This SchemaView's prefixes take precedence over the fallback.
-        :return: A full URI string.
-        :raises ValueError: When *uri* cannot be expanded through a registered
-            prefix or an explicitly declared ``default_curi_maps`` entry and is
-            not a syntactically valid absolute URI.
+        :param strict: Require unresolved inputs to be absolute URIs. Set to False
+            to leave their interpretation to the caller. Neither mode validates
+            the result of a successful prefix expansion.
+        :return: The expanded value or the original input if no prefix resolves.
+        :raises ValueError: If strict mode is enabled and *uri* is neither
+            expandable nor a syntactically valid absolute URI.
         """
         expanded = self._expand_curie_prefix(uri, fallback=fallback)
         if expanded is not None:
             return expanded
-        if validate_uri(uri):
+        if not strict or validate_uri(uri):
             return uri
         if validate_uri_reference(uri):
             raise ValueError(f"'{uri}' is a relative reference, not a valid absolute URI")
