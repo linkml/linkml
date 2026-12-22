@@ -56,6 +56,12 @@ Mapping
     - it should be understood that OWL follows the Open World
       Assumption, thus OWL reasoners enforce a weaker model
 
+* The boolean expressions of a class become superclasses of it (``owl:unionOf``,
+  ``owl:intersectionOf``, ``owl:complementOf``). A restriction with ``owl:allValuesFrom`` also
+  holds without a value, so a condition that requires its slot, or that is negated, also states a
+  cardinality: ``none_of`` with ``maximum_value: 0`` on ``depth`` excludes the instances that have
+  a ``depth`` of at most 0, not those without one (see Class-level expressions and absent slots in
+  `Advanced features <https://linkml.io/linkml/schemas/advanced.html>`_)
 * By default both ``is_a`` and ``mixins`` are mapped to ``rdfs:subClassOf``
 
     - Use ``--mixins-as-expressions`` to treat mixins as existential axioms
