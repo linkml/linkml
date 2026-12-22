@@ -16,6 +16,13 @@ from jinja2 import ChoiceLoader, Environment, FileSystemLoader, Template
 
 from linkml._version import __version__
 from linkml.generators.common.lifecycle import LifecycleMixin
+from linkml.generators.common.naming import (
+    check_keyword_collisions,
+    check_python_name,
+    check_python_type,
+    escape_python_keyword,
+)
+from linkml.generators.common.python_literals import python_string
 from linkml.generators.common.subproperty import get_subproperty_values
 from linkml.generators.common.type_designators import get_accepted_type_designator_values, get_type_designator_value
 from linkml.generators.oocodegen import OOCodeGenerator
@@ -37,6 +44,8 @@ from linkml.utils.generator import shared_arguments
 from linkml_runtime.linkml_model.meta import (
     ClassDefinition,
     ElementName,
+    EnumDefinition,
+    EnumDefinitionName,
     SchemaDefinition,
     SlotDefinition,
     TypeDefinition,
@@ -60,7 +69,7 @@ def _get_pyrange(t: TypeDefinition, sv: SchemaView) -> str:
         pyrange = _get_pyrange(sv.get_type(t.typeof), sv)
     if pyrange is None:
         raise Exception(f"No python type for range: {t.name} // {t}")
-    return pyrange
+    return check_python_type(pyrange, t.name)
 
 
 DEFAULT_IMPORTS = (
@@ -167,8 +176,7 @@ def make_valid_python_identifier(name: str) -> str:
         identifier = f"field_{identifier}"
 
     # Ensure it's not a keyword
-    if keyword.iskeyword(identifier):
-        identifier = f"{identifier}_"
+    identifier = escape_python_keyword(identifier)
 
     # Ensure it's not empty
     if not identifier:
@@ -422,6 +430,12 @@ class PydanticGenerator(OOCodeGenerator, LifecycleMixin):
             logger.error(f"Error compiling generated python code: {e}")
             raise e
 
+    def generate_enums(self, all_enums: dict[EnumDefinitionName, EnumDefinition]) -> dict:
+        enums = super().generate_enums(all_enums)
+        for enum_name, enum in enums.items():
+            check_python_name(enum["name"], "Enum", enum_name)
+        return enums
+
     def _get_classes(self, sv: SchemaView) -> tuple[list[ClassDefinition], list[ClassDefinition] | None]:
         all_classes = sv.all_classes(imports=True).values()
 
@@ -484,7 +498,7 @@ class PydanticGenerator(OOCodeGenerator, LifecycleMixin):
         pyclass = PydanticClass(
             name=class_python_name,
             bases=self.class_bases.get(class_python_name, PydanticBaseModel.default_name),
-            description=cls.description.replace('"', '\\"') if cls.description is not None else None,
+            description=cls.description,
         )
 
         imports = self._get_imports(cls) if self.split else None
@@ -504,6 +518,8 @@ class PydanticGenerator(OOCodeGenerator, LifecycleMixin):
             result = result.merge(slot)
 
         slot_results = self.after_generate_slots(slot_results, self.schemaview)
+        # A field whose name was changed, such as from_ for the slot from, keeps the slot name as its alias
+        check_keyword_collisions(cls.name, [slot.attribute.alias or slot.attribute.name for slot in slot_results])
         attributes = {slot.attribute.name: slot.attribute for slot in slot_results}
 
         result.cls.attributes = attributes
@@ -586,7 +602,7 @@ class PydanticGenerator(OOCodeGenerator, LifecycleMixin):
             if "alias" in slot_args:
                 del slot_args["alias"]
 
-        slot_args["description"] = slot.description.replace('"', '\\"') if slot.description is not None else None
+        slot_args["description"] = slot.description
         predef = self.predefined_slot_values.get(self._get_class_python_name(cls.name), {}).get(slot.name, None)
         if predef is not None:
             slot_args["predefined"] = str(predef)
@@ -669,7 +685,7 @@ class PydanticGenerator(OOCodeGenerator, LifecycleMixin):
                     slot = sv.induced_slot(slot_name, class_def.name)
                     if slot.designates_type:
                         target_value = get_type_designator_value(sv, slot, class_def)
-                        slot_values[class_python_name][slot.name] = f'"{target_value}"'
+                        slot_values[class_python_name][slot.name] = python_string(target_value)
                         if slot.multivalued:
                             slot_values[class_python_name][slot.name] = (
                                 "[" + slot_values[class_python_name][slot.name] + "]"
@@ -810,13 +826,13 @@ class PydanticGenerator(OOCodeGenerator, LifecycleMixin):
         if slot_def.designates_type:
             pyrange = (
                 "Literal["
-                + ",".join(['"' + x + '"' for x in get_accepted_type_designator_values(sv, slot_def, class_def)])
+                + ",".join([python_string(x) for x in get_accepted_type_designator_values(sv, slot_def, class_def)])
                 + "]"
             )
         elif slot_def.equals_string:
-            pyrange = f'Literal["{slot_def.equals_string}"]'
+            pyrange = f"Literal[{python_string(slot_def.equals_string)}]"
         elif slot_def.equals_string_in:
-            pyrange = "Literal[" + ", ".join([f'"{a_string}"' for a_string in slot_def.equals_string_in]) + "]"
+            pyrange = "Literal[" + ", ".join([python_string(a_string) for a_string in slot_def.equals_string_in]) + "]"
         elif (
             self.expand_subproperty_of
             and slot_def.subproperty_of
@@ -892,7 +908,7 @@ class PydanticGenerator(OOCodeGenerator, LifecycleMixin):
         :return: Literal type string e.g. 'Literal["related_to", "causes", ...]'
         """
         values = get_subproperty_values(self.schemaview, slot_def)
-        return "Literal[" + ", ".join([f'"{v}"' for v in values]) + "]"
+        return "Literal[" + ", ".join([python_string(v) for v in values]) + "]"
 
     def _clean_injected_classes(self, injected_classes: list[str | type]) -> list[str] | None:
         """Get source, deduplicate, and dedent injected classes"""
@@ -1136,6 +1152,11 @@ class PydanticGenerator(OOCodeGenerator, LifecycleMixin):
         # enums
         enums = self.before_generate_enums(list(sv.all_enums().values()), sv)
         enums = self.generate_enums({e.name: e for e in enums})
+        # An enum with no permissible values is a str subclass, which needs a core schema
+        # for pydantic to validate it and to generate its JSON Schema.
+        if any(not enum["values"] for enum in enums.values()):
+            imports += Import(module="pydantic", objects=[ObjectImport(name="GetCoreSchemaHandler")])
+            imports += Import(module="pydantic_core", objects=[ObjectImport(name="core_schema")])
 
         base_model = PydanticBaseModel(
             extra_fields=self.extra_fields,
@@ -1239,7 +1260,8 @@ class PydanticGenerator(OOCodeGenerator, LifecycleMixin):
         Args:
             schema (str, :class:`.Path` , :class:`.SchemaDefinition` ): Main schema to generate
             output_path (str, :class:`.Path` ): Python ``.py`` module to generate main schema to
-            split_pattern (str): Pattern to use to generate module names, see :attr:`.PydanticGenerator.split_pattern`
+            split_pattern (str): Pattern to use to generate module names. Defaults to
+                :attr:`.PydanticGenerator.split_pattern`
             split_context (dict): Additional variables to pass into jinja context when generating module import names.
 
         Returns:
@@ -1255,9 +1277,10 @@ class PydanticGenerator(OOCodeGenerator, LifecycleMixin):
         # Main schema
         # --------------------------------------------------
         gen_kwargs = kwargs
-        gen_kwargs.update(
-            {"split": True, "split_pattern": split_pattern, "split_context": split_context, "split_mode": split_mode}
-        )
+        gen_kwargs.update({"split": True, "split_context": split_context, "split_mode": split_mode})
+        # Without a split_pattern of its own, the generator keeps its default one.
+        if split_pattern is not None:
+            gen_kwargs["split_pattern"] = split_pattern
         generator = cls(schema, **gen_kwargs)
         # Generate the initial schema to figure out which of the imported schema actually need
         # to be generated
