@@ -148,7 +148,7 @@ will generate the following constraint:
       id AS record_id,
       categories AS invalid_value
   FROM "Organization"
-  WHERE "Organization".categories NOT IN ('non profit', 'for profit')
+  WHERE "Organization".categories IS NOT NULL AND ("Organization".categories NOT IN ('non profit', 'for profit'))
 
 Constraint: Pattern
 ^^^^^^^^^^^^^^^^^^^
@@ -176,7 +176,7 @@ will generate the following constraint (SQLite dialect):
       id AS record_id,
       primary_email AS invalid_value
   FROM "Person"
-  WHERE "Person".primary_email NOT REGEXP '^\S+@[\S+\.]+\S+'
+  WHERE "Person".primary_email IS NOT NULL AND "Person".primary_email NOT REGEXP '^\S+@[\S+\.]+\S+'
 
 
 Constraint: Identifier / Key
