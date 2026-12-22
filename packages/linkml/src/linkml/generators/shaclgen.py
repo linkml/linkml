@@ -417,7 +417,12 @@ class ShaclGenerator(Generator):
                             else:
                                 prop_pv(SH.nodeKind, SH.BlankNodeOrIRI)
                     elif r in sv.all_types():
-                        self._add_type(prop_pv, r)
+                        if s.designates_type and slot_uri == RDF.type:
+                            # A type designator on rdf:type names a class by its IRI, whatever its range,
+                            # as the RDF dumper writes it.
+                            prop_pv(SH.nodeKind, SH.IRI)
+                        else:
+                            self._add_type(prop_pv, r)
                     elif r in sv.all_enums():
                         self._add_enum(g, prop_pv, r)
                     else:

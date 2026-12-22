@@ -80,6 +80,10 @@ Disallow empty titles on schema elements.
 
 Disallow `slot_usage` definitions where the name of the slot does not refer to an existing slot of the class.
 
+### no_literal_rdf_type ⭐
+
+Disallow a range with literal values, such as `string`, on a slot whose `slot_uri` is `rdf:type`. The object of `rdf:type` is a class, named by its IRI, but the JSON-LD context gives the values of such a slot as literals, so a record's type is a string. This includes a [type designator](type-designators.md) with a `string` range. Use `uriorcurie` or `uri` instead.
+
 ### no_xsd_int_type ⭐
 
 Disallow use of `uri: xsd:int` in type definitions. In nearly all cases, `xsd:integer` should be used instead.

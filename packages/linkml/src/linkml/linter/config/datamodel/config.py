@@ -1,5 +1,4 @@
 # Auto generated from config.yaml by pythongen.py version: 0.0.1
-# Generation date: 2026-06-26T12:49:40
 # Schema: linter-config
 #
 # id: https://w3id.org/linkml/linter/config
@@ -25,7 +24,7 @@ from rdflib import Namespace, URIRef
 from linkml_runtime.linkml_model.types import Boolean, String
 from linkml_runtime.utils.metamodelcore import Bool
 
-metamodel_version = "1.11.0"
+metamodel_version = "1.12.0"
 version = None
 
 # Namespaces
@@ -83,6 +82,7 @@ class Rules(YAMLRoot):
     no_empty_title: Optional[Union[dict, "NoEmptyTitleConfig"]] = None
     no_invalid_slot_group: Optional[Union[dict, "RuleConfig"]] = None
     no_invalid_slot_usage: Optional[Union[dict, "RuleConfig"]] = None
+    no_literal_rdf_type: Optional[Union[dict, "RuleConfig"]] = None
     no_undeclared_slots: Optional[Union[dict, "RuleConfig"]] = None
     no_undeclared_subsets: Optional[Union[dict, "RuleConfig"]] = None
     no_undeclared_ranges: Optional[Union[dict, "RuleConfig"]] = None
@@ -107,6 +107,9 @@ class Rules(YAMLRoot):
 
         if self.no_invalid_slot_usage is not None and not isinstance(self.no_invalid_slot_usage, RuleConfig):
             self.no_invalid_slot_usage = RuleConfig(**as_dict(self.no_invalid_slot_usage))
+
+        if self.no_literal_rdf_type is not None and not isinstance(self.no_literal_rdf_type, RuleConfig):
+            self.no_literal_rdf_type = RuleConfig(**as_dict(self.no_literal_rdf_type))
 
         if self.no_undeclared_slots is not None and not isinstance(self.no_undeclared_slots, RuleConfig):
             self.no_undeclared_slots = RuleConfig(**as_dict(self.no_undeclared_slots))
@@ -461,6 +464,15 @@ slots.rules__no_invalid_slot_usage = Slot(
     name="rules__no_invalid_slot_usage",
     curie=LINTCFG.curie("no_invalid_slot_usage"),
     model_uri=LINTCFG.rules__no_invalid_slot_usage,
+    domain=None,
+    range=Optional[Union[dict, RuleConfig]],
+)
+
+slots.rules__no_literal_rdf_type = Slot(
+    uri=LINTCFG.no_literal_rdf_type,
+    name="rules__no_literal_rdf_type",
+    curie=LINTCFG.curie("no_literal_rdf_type"),
+    model_uri=LINTCFG.rules__no_literal_rdf_type,
     domain=None,
     range=Optional[Union[dict, RuleConfig]],
 )
