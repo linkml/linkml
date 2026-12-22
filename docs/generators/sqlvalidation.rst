@@ -16,7 +16,7 @@ When executed against a database, the query returns a table listing all constrai
 
 - **table_name**: The class/table name where the violation occurred
 - **column_name**: The slot/column name that violated the constraint
-- **constraint_type**: Type of constraint violated (required, range, pattern, enum, identifier, key, unique_key)
+- **constraint_type**: Type of constraint violated (required, range, pattern, enum, identifier, key, unique_key, rule)
 - **record_id**: ID of the violating record
 - **invalid_value**: The value that violates the constraint
 
@@ -249,6 +249,53 @@ would generate the following constraint:
       GROUP BY name, primary_email
       HAVING count(*) > 1
   )
+
+Constraint: Rules
+^^^^^^^^^^^^^^^^^
+
+For classes with ``rules``, the generated query reports records that satisfy the rule's ``preconditions`` but
+violate its ``postconditions``. A rule without ``preconditions`` applies to every row. The postcondition slots are
+reported as a comma-separated ``column_name``, and their values are returned as a pipe-separated ``invalid_value``.
+A schema like this
+
+.. code-block:: yaml
+
+  classes:
+    Person:
+      attributes:
+        id:
+          identifier: true
+        age:
+          range: integer
+        status:
+      rules:
+        - preconditions:
+            slot_conditions:
+              age:
+                minimum_value: 18
+          postconditions:
+            slot_conditions:
+              status:
+                equals_string: adult
+
+will generate the following constraint:
+
+.. code-block:: sql
+
+  SELECT
+      'Person' AS table_name,
+      'status' AS column_name,
+      'rule' AS constraint_type,
+      id AS record_id,
+      status AS invalid_value
+  FROM "Person"
+  WHERE "Person".age >= 18 AND ("Person".status != 'adult' OR "Person".status IS NULL)
+
+Preconditions are combined with ``AND``, and a postcondition is considered violated when any of its slot conditions
+fails. Supported slot conditions are ``equals_string``, ``equals_number``, ``equals_string_in``,
+``minimum_value``, ``maximum_value``, ``pattern`` and ``required``. Class-level ``any_of``, ``all_of``, ``none_of``
+and ``exactly_one_of`` expressions are not supported; the generator logs a warning and skips rules it cannot
+translate.
 
 
 Docs
