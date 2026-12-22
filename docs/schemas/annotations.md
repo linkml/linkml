@@ -136,7 +136,8 @@ intent, but does not yet enforce validation.
 The declared range also decides how gen-owl and gen-shacl (with `--include-annotations`) write an
 annotation value, by the rule that applies to slot values (see {ref}`links-and-uri-references`): a
 `nodeidentifier` or `uri` value becomes an IRI, or a blank node for a `_:` label; a `string` value stays
-text and carries the language of `--default-language`; a `curie` value stays a string; and the value of
+text and carries the language of `--default-language`, unless its property holds no text, such as
+`owl:versionInfo` or `dcterms:identifier`; a `curie` value stays a string; and the value of
 an enum-ranged slot is written as the permissible value's text.
 
 ```yaml
@@ -160,7 +161,8 @@ gen-owl then writes `mymetamodel:review "A very useful class that is well define
 `mymetamodel:reviewer <https://orcid.org/0000-0002-1825-0097>` on the class. A value that cannot be a
 term of the declared kind, such as a relative reference for a `uri` slot, is an error. Without a
 declaration the generators keep their earlier behaviour: gen-owl writes every annotation value as a
-string, and gen-shacl writes a value containing a colon as an IRI.
+string, except that the value of an ontology property such as `owl:priorVersion` becomes an IRI, and
+gen-shacl writes a value containing a colon as an IRI.
 
 ## Other uses of instantiates
 

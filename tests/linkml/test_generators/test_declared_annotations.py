@@ -12,10 +12,12 @@ from pathlib import Path
 import pytest
 import yaml
 from pyshacl import validate
-from rdflib import DCTERMS, RDF, RDFS, SH, XSD, BNode, Graph, Literal, URIRef
+from rdflib import DCTERMS, OWL, RDF, RDFS, SH, XSD, BNode, Graph, Literal, URIRef
 
+from linkml.generators.common.annotations import text_language
 from linkml.generators.owlgen import OwlSchemaGenerator
 from linkml.generators.shaclgen import ShaclGenerator
+from linkml_runtime.utils.introspection import package_schemaview
 from linkml_runtime.utils.rdf_canonicalize import RDFCanonicalizationWarning
 
 EX = "https://example.org/"
@@ -192,13 +194,18 @@ def test_value_of_the_wrong_kind_fails(generator, value, message):
 
 
 def test_native_metadata_follows_the_metamodel_range():
-    """``see_also`` and ``source`` are ``uriorcurie`` (IRIs); ``license`` is a string; ``created_on`` a datetime."""
+    """``see_also`` and ``source`` are ``uriorcurie`` (IRIs); ``license``, ``conforms_to``,
+    ``version``, and ``in_language`` stay untagged string literals (never ``@en``);
+    ``created_on`` is a datetime."""
     schema = yaml.safe_load(SCHEMA)
     schema.update(
         {
+            "version": "1.2.0",
+            "in_language": "de",
             "see_also": ["ex:docs"],
             "source": "https://example.org/source",
             "license": "https://creativecommons.org/licenses/by/4.0/",
+            "conforms_to": "https://example.org/spec",
             "created_on": "2026-10-21T10:00:00",
         }
     )
@@ -206,10 +213,126 @@ def test_native_metadata_follows_the_metamodel_range():
     ontology = URIRef(EX + "model")
     assert set(graph.objects(ontology, RDFS.seeAlso)) == {URIRef(EX + "docs")}
     assert set(graph.objects(ontology, DCTERMS.source)) == {URIRef("https://example.org/source")}
-    assert set(graph.objects(ontology, DCTERMS.license)) == {Literal(schema["license"], lang="en")}
+    assert set(graph.objects(ontology, DCTERMS.license)) == {Literal(schema["license"])}
+    assert set(graph.objects(ontology, DCTERMS.conformsTo)) == {Literal(schema["conforms_to"])}
+    assert set(graph.objects(ontology, URIRef("http://purl.org/pav/version"))) == {Literal("1.2.0")}
+    assert set(graph.objects(ontology, URIRef("http://schema.org/inLanguage"))) == {Literal("de")}
     assert set(graph.objects(ontology, URIRef("http://purl.org/pav/createdOn"))) == {
         Literal("2026-10-21T10:00:00", datatype=XSD.dateTime)
     }
+
+
+def test_every_written_string_metaslot_is_classified():
+    """A string metaslot that ``gen-owl`` writes is natural-language text, or its property takes no language tag.
+
+    A metaslot that the metamodel adds fails this test until it is assigned to one of the two.
+    """
+    msv = package_schemaview("linkml_runtime.linkml_model.meta")
+    metaslots = [msv.induced_slot(name) for name in OwlSchemaGenerator.excludable_metaslots(msv)]
+    untagged = {
+        slot.name
+        for slot in metaslots
+        if slot.range in OwlSchemaGenerator._LANGUAGE_TAGGABLE_RANGES
+        and text_language(URIRef(msv.get_uri(slot, native=False, expand=True)), "en") is None
+    }
+    written = {slot.name for slot in metaslots if slot.range in OwlSchemaGenerator._LANGUAGE_TAGGABLE_RANGES}
+    assert untagged == {"version", "license", "conforms_to", "in_language"}
+    assert written - untagged == {
+        "alias",
+        "aliases",
+        "comments",
+        "description",
+        "keywords",
+        "name",
+        "notes",
+        "title",
+    }
+
+
+@pytest.mark.parametrize("generator", ["owl", "shacl"])
+@pytest.mark.parametrize("declared", [False, True])
+@pytest.mark.parametrize(
+    ("tag", "language"),
+    [
+        ("owl:versionInfo", None),
+        ("dcterms:identifier", None),
+        ("dc:identifier", None),
+        ("dc:language", None),
+        ("schema:inLanguage", None),
+        ("dcterms:creator", "en"),
+    ],
+)
+def test_only_text_carries_the_default_language(generator, declared, tag, language):
+    """Versions, identifiers and language codes are in no natural language (RFC 5646), also if a metaclass declares
+    the annotation as a string."""
+    schema = {
+        "id": EX + "model",
+        "name": "model",
+        "prefixes": {
+            "ex": EX,
+            "linkml": "https://w3id.org/linkml/",
+            "owl": str(OWL),
+            "dcterms": str(DCTERMS),
+            "schema": "http://schema.org/",
+            "dc": "http://purl.org/dc/elements/1.1/",
+        },
+        "default_prefix": "ex",
+        "imports": ["linkml:types"],
+        "classes": {
+            "Metadata": {"attributes": {"declared": {"slot_uri": tag, "range": "string"}}},
+            "Thing": {"annotations": {tag: "c1"}, "instantiates": ["ex:Metadata"] if declared else []},
+        },
+    }
+    graph = _graph(yaml.safe_dump(schema), generator)
+    prefix, name = tag.split(":")
+    predicate = URIRef(schema["prefixes"][prefix] + name)
+    assert set(graph.objects(URIRef(EX + "Thing"), predicate)) == {Literal("c1", lang=language)}
+
+
+def test_owl_ontology_properties_and_technical_annotations(caplog):
+    """OWL 2 built-in ontology properties (rdfs:range owl:Ontology) emit checked IRIs
+    for valid IRIs/CURIEs and warn on invalid values (relative, blank node, whitespace);
+    technical annotations stay untagged while linguistic annotations keep default_language."""
+    schema = {
+        "id": EX + "model/v2",
+        "name": "model",
+        "prefixes": {
+            "ex": EX,
+            "linkml": "https://w3id.org/linkml/",
+            "owl": str(OWL),
+            "dcterms": str(DCTERMS),
+        },
+        "default_prefix": "ex",
+        "imports": ["linkml:types"],
+        "annotations": {
+            "owl:priorVersion": "https://example.org/model/v1",
+            "owl:backwardCompatibleWith": "ex:model/v1",
+            "owl:versionIRI": "ex:model/v2.1",
+            "owl:incompatibleWith": "https://example.org/bad path",
+            "owl:versionInfo": "v2",
+            "dcterms:identifier": "https://example.org/model",
+            "dcterms:creator": "The Example Team",
+        },
+    }
+    with caplog.at_level("WARNING"):
+        graph = _graph(yaml.safe_dump(schema), "owl")
+    ontology = URIRef(EX + "model/v2")
+    assert set(graph.objects(ontology, OWL.priorVersion)) == {URIRef("https://example.org/model/v1")}
+    assert set(graph.objects(ontology, OWL.backwardCompatibleWith)) == {URIRef(EX + "model/v1")}
+    assert set(graph.objects(ontology, OWL.versionIRI)) == {URIRef(EX + "model/v2.1")}
+    assert set(graph.objects(ontology, OWL.incompatibleWith)) == {Literal("https://example.org/bad path")}
+    assert "not a valid IRI or CURIE" in caplog.text
+    assert set(graph.objects(ontology, OWL.versionInfo)) == {Literal("v2")}
+    assert set(graph.objects(ontology, DCTERMS.identifier)) == {Literal("https://example.org/model")}
+    assert set(graph.objects(ontology, DCTERMS.creator)) == {Literal("The Example Team", lang="en")}
+
+    # Blank nodes, relative references, numbers and booleans on owl:priorVersion also fall back safely.
+    for bad in ("_:b1", "./v1", "not a valid iri", 1.5, True):
+        caplog.clear()
+        schema["annotations"]["owl:priorVersion"] = bad
+        g2 = _graph(yaml.safe_dump(schema), "owl")
+        assert set(g2.objects(ontology, OWL.priorVersion)) == {Literal(bad)}
+        assert f"{bad!r} is not a valid IRI or CURIE" in caplog.text
 
 
 def test_native_link_uses_the_schema_prefixes_without_a_types_import():

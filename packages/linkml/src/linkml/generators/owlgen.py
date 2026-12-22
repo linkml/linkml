@@ -19,7 +19,7 @@ from rdflib.plugin import plugins as rdflib_plugins
 
 from linkml import METAMODEL_NAMESPACE_NAME
 from linkml._version import __version__
-from linkml.generators.common.annotations import declared_annotation
+from linkml.generators.common.annotations import ONTOLOGY_IRI_PROPERTIES, declared_annotation, text_language
 from linkml.utils.deprecation import XSD_ANYURI_AS_IRI_OPTION, deprecation_warning
 from linkml.utils.generator import Generator, shared_arguments
 from linkml.utils.language_tags import LanguageTagResolver
@@ -563,7 +563,8 @@ class OwlSchemaGenerator(Generator):
                 metaslot_value = [metaslot_value]
             for v in metaslot_value:
                 if metaslot_range in msv.all_types():
-                    obj = self._metaslot_term(metaslot_range, v, lang, f"{metaslot_name} of {uri}")
+                    text_lang = text_language(metaslot_uri, lang)
+                    obj = self._metaslot_term(metaslot_range, v, text_lang, f"{metaslot_name} of {uri}")
                 elif metaslot_range in msv.all_subsets():
                     obj = Literal(v)  # TODO
                 else:
@@ -602,11 +603,25 @@ class OwlSchemaGenerator(Generator):
                 if k_uri == k:
                     k_uri = None
             if k_uri:
-                if isinstance(v.value, str):
-                    obj = self._literal(v.value, e)
+                pred_uri = URIRef(k_uri)
+                if pred_uri in ONTOLOGY_IRI_PROPERTIES:
+                    obj = self._ontology_iri_annotation(v.value, pred_uri, uri)
+                elif isinstance(v.value, str):
+                    obj = Literal(v.value, lang=text_language(pred_uri, lang))
                 else:
                     obj = Literal(v.value)
-                self.graph.add((uri, URIRef(k_uri), obj))
+                self.graph.add((uri, pred_uri, obj))
+
+    def _ontology_iri_annotation(self, value: Any, predicate: URIRef, owner: URIRef) -> URIRef | Literal:
+        """Return the IRI that *value*, an IRI or a CURIE, gives for an ontology property.
+
+        Any other value is written as a literal, with a warning.
+        """
+        try:
+            return value_term(self.metamodel_schemaview, "uriorcurie", self.schemaview.expand_curie(str(value)))
+        except ValueError:
+            logger.warning(f"{predicate} of {owner}: {value!r} is not a valid IRI or CURIE; written as a literal")
+            return Literal(value)
 
     def _metaslot_term(
         self, range_name: str, value: Any, language: str | None, origin: str
