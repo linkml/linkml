@@ -304,10 +304,20 @@ class ProjectGenerator:
                 if "output" in schema_gen_args:
                     schema_gen_args["output"] = schema_gen_args["output"].format(name=name, parent=parent_dir)
 
+                # Pass project-level mergeimports to the constructor when set
+                # (with per-generator schema_gen_args able to override it),
+                # since generators such as ProtoGenerator and OwlSchemaGenerator
+                # read self.mergeimports during construction. When unset (None),
+                # leave it out so generators retain their own default (True).
                 # Some generators (e.g. JavaGenerator) accept an arg only in
                 # serialize(), not in their constructor; keep this generator's
                 # serialize-only keys out of the constructor call.
-                constructor_args = {k: v for k, v in schema_gen_args.items() if k not in gen_config.serialize_only}
+                raw_constructor_args = (
+                    {"mergeimports": config.mergeimports, **schema_gen_args}
+                    if config.mergeimports is not None
+                    else schema_gen_args
+                )
+                constructor_args = {k: v for k, v in raw_constructor_args.items() if k not in gen_config.serialize_only}
                 gen = gen_config.generator(local_path, **constructor_args)
 
                 serialize_args = {"mergeimports": config.mergeimports}
