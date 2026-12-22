@@ -1036,43 +1036,35 @@ class OwlSchemaGenerator(Generator):
                 continue
 
             ### Cardinality axioms
-            # determine min_card
-            if slot.minimum_cardinality is not None:
-                min_card = slot.minimum_cardinality
-            elif top_slot.minimum_cardinality is not None:
-                min_card = top_slot.minimum_cardinality
-            elif (
-                slot.required or top_slot.required or slot.identifier or slot.key or top_slot.identifier or top_slot.key
-            ):
-                min_card = 1
-            else:
-                min_card = 0
-            # determine max_card
-            if slot.maximum_cardinality is not None:
-                max_card = slot.maximum_cardinality
-            elif top_slot.maximum_cardinality is not None:
-                max_card = top_slot.maximum_cardinality
-            elif not slot.multivalued and not top_slot.multivalued:
-                max_card = 1
-            else:
-                max_card = None  # unbounded
+            # The induced slot has what the slot inherits. What the class itself states applies in addition: its
+            # slot_conditions, and its slot_usage, which may name the slot in its underscored form.
+            induced = sv.induced_slot(named_slot.name, cls.name) if named_slot.name in sv.all_slots() else slot
+            stated = [entries[slot.name] for entries in (cls.slot_usage, cls.slot_conditions) if slot.name in entries]
+            constraints = [induced, *stated]
+            min_card = max(
+                int(bool(c.required or c.identifier or c.key))
+                if c.minimum_cardinality is None
+                else c.minimum_cardinality
+                for c in constraints
+            )
+            upper_bounds = [c.maximum_cardinality for c in constraints if c.maximum_cardinality is not None]
+            multivalued = [c.multivalued for c in constraints if c.multivalued is not None]
             # warn if explicit cardinality bounds are set without multivalued
-            if (
-                (
-                    slot.minimum_cardinality is not None
-                    or slot.maximum_cardinality is not None
-                    or top_slot.minimum_cardinality is not None
-                    or top_slot.maximum_cardinality is not None
-                )
-                and not slot.multivalued
-                and not top_slot.multivalued
-            ):
+            if not multivalued and (upper_bounds or any(c.minimum_cardinality is not None for c in constraints)):
                 logger.warning(
                     f"Slot '{slot.name}' has minimum_cardinality or maximum_cardinality set "
                     f"but multivalued is not set; assuming multivalued=True."
                 )
+            if False in multivalued or not (multivalued or upper_bounds):
+                upper_bounds.append(1)
+            max_card = min(upper_bounds, default=None)  # None: unbounded
+            if max_card is not None and min_card > max_card:
+                logger.warning(
+                    f"Class '{cls.name}' cannot have an instance: slot '{slot.name}' needs at least {min_card} "
+                    f"and at most {max_card} values."
+                )
             # generate axioms
-            if self.consolidate_cardinality_axioms and min_card is not None and min_card == max_card:
+            if self.consolidate_cardinality_axioms and min_card == max_card:
                 owl_exprs.append(self._add_cardinality_restriction(slot_uri, OWL.cardinality, min_card))
             else:
                 if not (self.skip_vacuous_min_zero_cardinality_axioms and min_card == 0):

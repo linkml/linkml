@@ -7,11 +7,12 @@ from typing import Any
 import pytest
 from rdflib import RDFS, SKOS, BNode, Graph, Literal, Namespace, URIRef
 from rdflib.collection import Collection
-from rdflib.namespace import OWL, RDF, XSD
+from rdflib.namespace import OWL, RDF, SH, XSD
 
 from linkml import METAMODEL_CONTEXT_URI
 from linkml.generators.owlgen import MetadataProfile, OwlSchemaGenerator
 from linkml.generators.rdfgen import RDFGenerator
+from linkml.generators.shaclgen import ShaclGenerator
 from linkml_runtime.linkml_model import SlotDefinition
 from linkml_runtime.linkml_model.meta import (
     AnonymousClassExpression,
@@ -2631,3 +2632,201 @@ def test_conditions_filled_with_the_default_range_record_no_kind_of_property(cap
             """
         )
     assert not any("Ambiguous type" in msg for msg in caplog.messages)
+
+
+_CARDINALITY_SCHEMA = """
+id: https://example.org/cardinality
+name: cardinality
+prefixes:
+  ex: https://example.org/cardinality/
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+default_range: string
+imports:
+  - linkml:types
+slots:
+  many: {multivalued: true}
+  by_is_a: {is_a: many}
+  by_mixin: {mixins: [many]}
+  still_many: {is_a: many, multivalued: false}
+  needed: {required: true}
+  by_needed: {is_a: needed}
+  bounded: {multivalued: true, minimum_cardinality: 2, maximum_cardinality: 3}
+  capped: {is_a: many, maximum_cardinality: 2}
+  up_to_five: {multivalued: true}
+  key_like: {identifier: true}
+  by_key_like: {is_a: key_like}
+  by_bounded: {is_a: bounded}
+  refined: {}
+  refined_by_mixin: {}
+  optional_here: {required: true}
+  conditioned: {multivalued: true}
+  integer_code: {required: true, range: integer}
+  spaced name: {}
+  from_zero: {multivalued: true}
+  not_listed: {multivalued: true}
+  by_integer_code: {is_a: integer_code}
+classes:
+  Mixin:
+    mixin: true
+    slot_usage:
+      refined_by_mixin: {multivalued: true}
+      not_listed: {required: true}
+  Parent:
+    slots:
+      - by_is_a
+      - by_mixin
+      - still_many
+      - by_needed
+      - by_bounded
+      - capped
+      - up_to_five
+      - by_key_like
+      - refined
+      - refined_by_mixin
+      - optional_here
+      - by_integer_code
+      - spaced name
+      - from_zero
+    attributes:
+      attribute: {multivalued: true}
+    slot_usage:
+      refined: {multivalued: true}
+      optional_here: {required: false}
+      up_to_five: {maximum_cardinality: 5}
+      from_zero: {minimum_cardinality: 0, maximum_cardinality: 5}
+  Child:
+    is_a: Parent
+    mixins: [Mixin]
+    slot_usage:
+      refined: {description: Refined without repeating what it inherits.}
+      refined_by_mixin: {description: Refined without repeating what it inherits.}
+      attribute: {description: Refined without repeating what it inherits.}
+  Single:
+    is_a: Parent
+    slot_usage:
+      refined: {multivalued: false}
+      up_to_five: {multivalued: false}
+      spaced_name: {required: true}
+      from_zero: {required: true}
+  Conditioned:
+    slots: [conditioned, needed, refined_by_mixin, many]
+    slot_conditions:
+      conditioned: {minimum_cardinality: 2, maximum_cardinality: 3}
+      needed: {description: A condition without bounds.}
+      refined_by_mixin: {required: true}
+      many: {multivalued: false}
+  Other:
+    attributes:
+      attribute: {}
+"""
+
+
+def _owl_cardinality(graph: Graph, cls: str, slot: str) -> tuple[int, int | None]:
+    """The least and the greatest number of values that the axioms of *cls* itself allow *slot*."""
+    ns = Namespace("https://example.org/cardinality/")
+    restrictions = [r for r in graph.objects(ns[cls], RDFS.subClassOf) if (r, OWL.onProperty, ns[slot]) in graph]
+    lower = [int(n) for r in restrictions for n in graph.objects(r, OWL.minCardinality)]
+    upper = [int(n) for r in restrictions for n in graph.objects(r, OWL.maxCardinality)]
+    assert restrictions
+    return max(lower, default=0), min(upper, default=None)
+
+
+@pytest.mark.parametrize(
+    ("cls", "slot", "expected"),
+    [
+        ("Parent", "by_is_a", (0, None)),
+        ("Parent", "by_mixin", (0, None)),
+        ("Parent", "still_many", (0, None)),
+        ("Parent", "by_needed", (1, 1)),
+        ("Parent", "by_bounded", (2, 3)),
+        ("Parent", "capped", (0, 2)),
+        ("Parent", "optional_here", (0, 1)),
+        ("Parent", "refined", (0, None)),
+        ("Child", "refined", (0, None)),
+        ("Child", "refined_by_mixin", (0, None)),
+        ("Child", "attribute", (0, None)),
+        ("Single", "refined", (0, 1)),
+        ("Other", "attribute", (0, 1)),
+    ],
+)
+def test_cardinality_is_that_of_the_induced_slot(cls: str, slot: str, expected: tuple[int, int | None]) -> None:
+    """A slot inherits from its ancestors, and a refined slot from the refinements of the class's ancestors.
+    An inherited ``multivalued: true`` stays true, since booleans combine with OR (LinkML specification, Combine
+    Slots). gen-shacl counts the same."""
+    graph = OwlSchemaGenerator(_CARDINALITY_SCHEMA, metaclasses=False, type_objects=False).as_graph()
+    assert _owl_cardinality(graph, cls, slot) == expected
+
+    shapes = ShaclGenerator(_CARDINALITY_SCHEMA).as_graph()
+    ns = Namespace("https://example.org/cardinality/")
+    (shape,) = (p for p in shapes.objects(ns[cls], SH.property) if (p, SH.path, ns[slot]) in shapes)
+    counts = [shapes.value(shape, bound) for bound in (SH.minCount, SH.maxCount)]
+    assert (int(counts[0] or 0), None if counts[1] is None else int(counts[1])) == expected
+
+
+@pytest.mark.parametrize(
+    ("cls", "slot", "expected"),
+    [
+        ("Parent", "by_key_like", (1, 1)),
+        ("Parent", "up_to_five", (0, 5)),
+        ("Single", "up_to_five", (0, 1)),
+        ("Conditioned", "conditioned", (2, 3)),
+        ("Conditioned", "needed", (1, 1)),
+        ("Conditioned", "refined_by_mixin", (1, 1)),
+        ("Conditioned", "many", (0, 1)),
+        ("Single", "spaced_name", (1, 1)),
+        ("Single", "from_zero", (1, 5)),
+        ("Mixin", "not_listed", (1, None)),
+    ],
+)
+def test_cardinality_that_gen_shacl_does_not_state(cls: str, slot: str, expected: tuple[int, int | None]) -> None:
+    """An identifier is required. What a class itself states in ``slot_usage``, also under the underscored name of the
+    slot, and in ``slot_conditions`` can only narrow what the slot inherits."""
+    graph = OwlSchemaGenerator(_CARDINALITY_SCHEMA, metaclasses=False, type_objects=False).as_graph()
+    assert _owl_cardinality(graph, cls, slot) == expected
+
+
+def test_inherited_required_goes_with_the_inherited_range() -> None:
+    """A required value outside the range that the slot inherits would make the class unsatisfiable."""
+    graph = OwlSchemaGenerator(_CARDINALITY_SCHEMA, metaclasses=False, type_objects=False).as_graph()
+    ns = Namespace("https://example.org/cardinality/")
+    restrictions = [
+        r for r in graph.objects(ns.Parent, RDFS.subClassOf) if (r, OWL.onProperty, ns.by_integer_code) in graph
+    ]
+    assert _owl_cardinality(graph, "Parent", "by_integer_code") == (1, 1)
+    assert [f for r in restrictions for f in graph.objects(r, OWL.allValuesFrom)] == [XSD.integer]
+
+
+def test_inherited_multivalued_gives_no_warning_about_bounds(caplog) -> None:
+    """The bounds of a slot that inherits ``multivalued: true`` need no assumption."""
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.owlgen"):
+        OwlSchemaGenerator(_CARDINALITY_SCHEMA, metaclasses=False, type_objects=False).as_graph()
+    assert not [m for m in caplog.messages if "multivalued is not set" in m]
+
+
+@pytest.mark.parametrize(
+    ("slot", "warning"),
+    [
+        ("{maximum_cardinality: 3}", "multivalued is not set"),
+        ("{multivalued: false, minimum_cardinality: 2}", "cannot have an instance"),
+        ("{multivalued: true, minimum_cardinality: 2, maximum_cardinality: 3}", None),
+    ],
+)
+def test_contradictory_bounds_give_a_warning(caplog, slot: str, warning: str | None) -> None:
+    """Bounds without ``multivalued`` need an assumption, and bounds that exclude each other leave no instance."""
+    schema = f"""
+id: https://example.org/bounds
+name: bounds
+prefixes: {{linkml: https://w3id.org/linkml/}}
+default_range: string
+imports: [linkml:types]
+classes:
+  C:
+    attributes:
+      a: {slot}
+"""
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.owlgen"):
+        OwlSchemaGenerator(schema, metaclasses=False, type_objects=False).as_graph()
+    warnings = [m for m in caplog.messages if "multivalued is not set" in m or "cannot have an instance" in m]
+    assert len(warnings) == (0 if warning is None else 1)
+    assert all(warning in m for m in warnings)
