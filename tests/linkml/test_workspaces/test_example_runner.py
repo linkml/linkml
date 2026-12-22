@@ -6,10 +6,13 @@ Test example runner using a simulated setup.
  - input/counter_examples
 """
 
+import logging
+
 import pytest
+from click.testing import CliRunner
 from prefixmaps.io.parser import load_multi_context
 
-from linkml.workspaces.example_runner import ExampleRunner
+from linkml.workspaces.example_runner import ExampleRunner, cli
 from linkml_runtime import SchemaView
 from linkml_runtime.linkml_model import ClassDefinition, SlotDefinition
 
@@ -131,3 +134,105 @@ def test_example_runner_non_defaults(example_runner):
     assert "Container-002.ttl" in example_runner.summary.outputs
     assert "Container-001" not in md
     assert "Container-002" in md
+
+
+def test_multi_format_yaml_only_counter_examples_no_warning(example_runner, caplog, tmp_path):
+    """Do not warn about missing counter-examples when at least one input format matches."""
+    example_runner.input_formats = ["json", "yaml"]
+    example_runner.output_formats = ["yaml"]
+    with caplog.at_level(logging.WARNING, logger="linkml.workspaces.example_runner"):
+        example_runner.process_examples()
+
+    assert "Person-with-no-id" in example_runner.summary.inputs
+    assert not [r for r in caplog.records if "No counter examples found" in r.message]
+
+    # Confirm YAML counter-examples are still validated when json is also configured.
+    bad_counter_examples_dir = tmp_path / "counter_examples_with_valid_file"
+    bad_counter_examples_dir.mkdir()
+    (bad_counter_examples_dir / "Person-valid.yaml").write_text("id: P:1\nname: valid person\n")
+    example_runner.counter_example_input_directory = bad_counter_examples_dir
+    example_runner.output_directory = tmp_path / "out_valid_counter"
+    with pytest.raises(ValueError, match="succeeded validation"):
+        example_runner.process_examples()
+
+
+def test_cli_multi_format_yaml_only_counter_examples_no_warning(input_path, tmp_path, caplog):
+    """CLI with --input-formats json --input-formats yaml must not emit false counter-example warnings."""
+    runner = CliRunner()
+    out_dir = tmp_path / "out"
+    summary_file = tmp_path / "summary.md"
+    with caplog.at_level(logging.WARNING, logger="linkml.workspaces.example_runner"):
+        result = runner.invoke(
+            cli,
+            [
+                "--schema",
+                str(input_path("personinfo.yaml")),
+                "--input-directory",
+                str(input_path("examples")),
+                "--counter-example-input-directory",
+                str(input_path("counter_examples")),
+                "--output-directory",
+                str(out_dir),
+                "--input-formats",
+                "json",
+                "--input-formats",
+                "yaml",
+                "--output-formats",
+                "yaml",
+                "--output",
+                str(summary_file),
+            ],
+        )
+
+    assert result.exit_code == 0, result.output
+    assert "Person-with-no-id" in summary_file.read_text()
+    assert not [r for r in caplog.records if "No counter examples found" in r.message]
+
+
+def test_warns_once_when_no_counter_examples_match_any_format(example_runner, caplog, tmp_path):
+    """Warn exactly once when no counter-examples match any configured input format."""
+    empty_counter_dir = tmp_path / "empty_counter_examples"
+    empty_counter_dir.mkdir()
+    example_runner.counter_example_input_directory = empty_counter_dir
+    example_runner.input_formats = ["json", "yaml"]
+    example_runner.output_formats = ["yaml"]
+
+    with caplog.at_level(logging.WARNING, logger="linkml.workspaces.example_runner"):
+        example_runner.process_examples()
+
+    warnings = [r.message for r in caplog.records if "No counter examples found" in r.message]
+    assert warnings == [f"No counter examples found in {empty_counter_dir}"]
+
+
+def test_warns_once_when_counter_examples_do_not_match_configured_format(example_runner, caplog):
+    """Warn once when counter-examples exist only in formats excluded from input_formats."""
+    example_runner.input_formats = ["json"]
+    example_runner.output_formats = ["yaml"]
+
+    with caplog.at_level(logging.WARNING, logger="linkml.workspaces.example_runner"):
+        example_runner.process_examples()
+
+    warnings = [r.message for r in caplog.records if "No counter examples found" in r.message]
+    assert warnings == [f"No counter examples found in {example_runner.counter_example_input_directory}"]
+
+
+def test_default_counter_example_directory_logs_resolved_path(input_path, tmp_path, monkeypatch, caplog):
+    """When counter_example_input_directory is None, log the resolved default directory instead of None."""
+    (tmp_path / "examples").mkdir()
+    (tmp_path / "counter_examples").mkdir()
+    monkeypatch.chdir(tmp_path)
+
+    runner = ExampleRunner(
+        schemaview=SchemaView(input_path("personinfo.yaml")),
+        counter_example_input_directory=None,
+        output_directory=tmp_path / "out",
+        input_formats=["json", "yaml"],
+        output_formats=["yaml"],
+    )
+    with caplog.at_level(logging.WARNING, logger="linkml.workspaces.example_runner"):
+        runner.process_examples()
+
+    expected_dir = tmp_path / "counter_examples"
+    warnings = [r.message for r in caplog.records if "No counter examples found" in r.message]
+    assert warnings == [f"No counter examples found in {expected_dir}"]
+    assert "None" not in warnings[0]
