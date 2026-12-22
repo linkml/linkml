@@ -13,6 +13,13 @@ from rdflib import URIRef
 
 import linkml
 from linkml._version import __version__
+from linkml.generators.common.naming import check_python_name, check_python_type, escape_python_keyword
+from linkml.generators.common.python_literals import (
+    python_comment,
+    python_raw_pattern,
+    python_string,
+    python_triple_quoted,
+)
 from linkml.generators.pydanticgen.template import Import, Imports, ObjectImport
 from linkml.generators.python.python_ifabsent_processor import PythonIfAbsentProcessor
 from linkml.utils.deprecation import deprecated_fields, deprecation_warning
@@ -20,6 +27,7 @@ from linkml.utils.generator import Generator, shared_arguments
 from linkml_runtime import SchemaView
 from linkml_runtime.linkml_model import linkml_files
 from linkml_runtime.linkml_model.meta import (
+    AnonymousSlotExpression,
     ClassDefinition,
     ClassDefinitionName,
     DefinitionName,
@@ -33,6 +41,7 @@ from linkml_runtime.linkml_model.meta import (
 from linkml_runtime.utils.compile_python import compile_python
 from linkml_runtime.utils.formatutils import be, camelcase, sfx, split_col, underscore, wrapped_annotation
 from linkml_runtime.utils.metamodelcore import builtinnames
+from linkml_runtime.utils.namespaces import _prefix_to_python_var as _safe_python_identifier
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +66,7 @@ class PythonGenerator(Generator):
     # ObjectVars
     gen_classvars: bool = True
     gen_slots: bool = True
+
     genmeta: bool = False
     dataclass_repr: bool = False
     """
@@ -73,7 +83,10 @@ class PythonGenerator(Generator):
         if isinstance(self.schema, Path):
             self.schema = str(self.schema)
         self.sourcefile = self.schema
-        self.schemaview = SchemaView(self.schema, base_dir=self.base_dir)
+        # Forward importmap so URI-style imports (e.g. ``ex:schema/core`` backed
+        # by ``--importmap``) resolve to local files instead of falling through
+        # to HTTP on the first lazy access via ``PythonIfAbsentProcessor``.
+        self.schemaview = SchemaView(self.schema, base_dir=self.base_dir, importmap=self.importmap)
         self.ifabsent_processor = PythonIfAbsentProcessor(self.schemaview)
         super().__post_init__()
         if self.format is None:
@@ -91,9 +104,28 @@ class PythonGenerator(Generator):
         argument, so schema lookups and URI resolution are unaffected.
         """
         pyname = super().slot_name(name)
-        if keyword.iskeyword(pyname):
-            pyname += "_"
-        return pyname
+        return check_python_name(escape_python_keyword(pyname), "Slot", name)
+
+    def check_element_names(self) -> None:
+        """Check class, type and enum names, and the base and repr of each type, before they are written as code.
+
+        Slot names are checked where they are used, because an alias can replace them.
+
+        :raises ValueError: if one of them cannot be a Python name
+        """
+        for kind, elements in (
+            ("Class", self.schema.classes),
+            ("Type", self.schema.types),
+            ("Enum", self.schema.enums),
+        ):
+            for element in elements.values():
+                check_python_name(camelcase(element.name), kind, element.name)
+        for typ in self.schema.types.values():
+            if typ.base:
+                for part in typ.base.split("."):
+                    check_python_name(part, f"Base {typ.base!r} of type", typ.name)
+            if typ.repr:
+                check_python_type(typ.repr, typ.name)
 
     def compile_module(self, **kwargs) -> ModuleType:
         """
@@ -141,6 +173,7 @@ class PythonGenerator(Generator):
                 self.emit_prefixes.add(type_prefix)
 
     def gen_schema(self) -> str:
+        self.check_element_names()
         all_imports = Imports()
         # generic imports
         all_imports = (
@@ -251,26 +284,32 @@ class PythonGenerator(Generator):
 
         split_description = ""
         if self.schema.description:
-            split_description = "\n#   ".join(d for d in self.schema.description.split("\n") if d is not None)
+            description = self.schema.description.replace("\r\n", "\n").replace("\r", "\n")
+            split_description = "\n#   ".join(description.split("\n"))
+        # The generation_date line is omitted when the timestamp is suppressed, but the rest
+        # of the metadata banner is still emitted.
+        generation_date = (
+            f"# Generation date: {python_comment(self.schema.generation_date)}\n" if self.schema.generation_date else ""
+        )
+        source_file = python_comment(self.schema.source_file)
         head = (
-            f"""# Auto generated from {self.schema.source_file} by {self.generatorname} version: {self.generatorversion}
-# Generation date: {self.schema.generation_date}
-# Schema: {self.schema.name}
+            f"""# Auto generated from {source_file} by {self.generatorname} version: {self.generatorversion}
+{generation_date}# Schema: {python_comment(self.schema.name)}
 #
 """
-            if self.metadata and self.schema.generation_date
+            if self.metadata
             else ""
         )
 
-        return f"""{head}# id: {self.schema.id}
+        return f"""{head}# id: {python_comment(self.schema.id)}
 # description: {split_description}
-# license: {be(self.schema.license)}
+# license: {python_comment(be(self.schema.license))}
 
 {all_imports.render()}
 {self.gen_imports()}
 
-metamodel_version = "{self.schema.metamodel_version}"
-version = {'"' + self.schema.version + '"' if self.schema.version else None}
+metamodel_version = {python_string(self.schema.metamodel_version)}
+version = {python_string(self.schema.version) if self.schema.version else None}
 
 # Namespaces
 {self.gen_namespaces()}
@@ -285,7 +324,7 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
 
 # Enumerations
 {self.gen_enumerations()}
-
+{self.gen_post_enum_references()}
 # Slots
 {self.gen_slotdefs()}"""
 
@@ -329,6 +368,9 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
                     innerself.v.setdefault(". " + path, set()).add(name)
 
             def values(self) -> dict[str, list[str]]:
+                for module in self.v:
+                    for part in module.lstrip(". ").split("."):
+                        check_python_name(part, "Import", module)
                 return {k: sorted(self.v[k]) for k in sorted(self.v.keys())}
 
         def add_type_ref(typ: TypeDefinition) -> None:
@@ -344,23 +386,37 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
         def add_enum_ref(e: EnumDefinition) -> None:
             rval.add_element(e)
 
+        def add_one_range(range_name: str, inlined: bool) -> None:
+            if not range_name:
+                return
+            if range_name in self.schema.types:
+                add_type_ref(self.schema.types[range_name])
+            elif range_name in self.schema.enums:
+                add_enum_ref(self.schema.enums[range_name])
+            else:
+                cls = self.schema.classes[range_name]
+                if cls.imported_from:
+                    if self.class_identifier(cls):
+                        identifier_range = self.class_identifier_path(cls, False)[-1]
+                        if identifier_range in self.schema.types:
+                            add_type_ref(TypeDefinition(identifier_range))
+                        else:
+                            rval.add_entry(cls.imported_from, identifier_range)
+                    if inlined:
+                        rval.add_element(cls)
+
         def add_slot_range(slot: SlotDefinition) -> None:
-            if slot.range:
-                if slot.range in self.schema.types:
-                    add_type_ref(self.schema.types[slot.range])
-                elif slot.range in self.schema.enums:
-                    add_enum_ref(self.schema.enums[slot.range])
-                else:
-                    cls = self.schema.classes[slot.range]
-                    if cls.imported_from:
-                        if self.class_identifier(cls):
-                            identifier_range = self.class_identifier_path(cls, False)[-1]
-                            if identifier_range in self.schema.types:
-                                add_type_ref(TypeDefinition(identifier_range))
-                            else:
-                                rval.add_entry(cls.imported_from, identifier_range)
-                        if slot.inlined:
-                            rval.add_element(cls)
+            add_one_range(slot.range, bool(slot.inlined))
+            # any_of/exactly_one_of branches can each declare their own range (e.g. a
+            # boolean branch needing `Bool` from linkml_runtime.utils.metamodelcore),
+            # which the bare `slot.range` check above never sees. Each branch's own
+            # inlined status is resolved via the same priority rules as the
+            # postinit/annotation codegen (_resolve_branch_inlined), so the two
+            # can't end up importing a class that the generated code never
+            # actually references (or vice versa).
+            for branch in list(slot.any_of) + list(slot.exactly_one_of):
+                branch_range = branch.range if branch.range else slot.range
+                add_one_range(branch_range, self._resolve_branch_inlined(branch, branch_range))
 
         rval = ImportList(self.schema_location)
         for typ in self.schema.types.values():
@@ -396,11 +452,13 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
 
     def gen_namespaces(self) -> str:
         dflt_prefix = self._default_curie_or_uri()
-        dflt = f"CurieNamespace('', '{sfx(dflt_prefix)}')" if ":/" in dflt_prefix else dflt_prefix.upper()
+        dflt = (
+            f"CurieNamespace('', {sfx(dflt_prefix)!r})" if ":/" in dflt_prefix else _safe_python_identifier(dflt_prefix)
+        )
         curienamespace_defs = [
             {
-                "variable": f"{pfx.upper().replace('.', '_').replace('-', '_')}",
-                "value": f"CurieNamespace('{pfx.replace('.', '_')}', '{self.namespaces[pfx]}')",
+                "variable": _safe_python_identifier(pfx),
+                "value": f"CurieNamespace({pfx.replace('.', '_')!r}, {str(self.namespaces[pfx])!r})",
             }
             for pfx in sorted(self.emit_prefixes)
             if pfx in self.namespaces
@@ -430,22 +488,41 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
             class AnnotationTagPid(ThingPid):   # ThingPid must be defined first
                 pass
 
-        Order matters: because ``_sort_classes`` puts every data class after its parent,
-        but is ignorant about wrapper-class inheritance, so wrappers can still come out
-        in the wrong order, causing a ``NameError`` on import.
+        Order matters: "_sort_classes" puts every data class after its parent
+        but is ignorant of wrapper-class inheritance, so wrappers can still come
+        out in the wrong order, causing a ``NameError`` on import. Collection
+        (:meth:`_collect_references`) and dependency-ordered emission
+        (:meth:`_render_references`) keep parents ahead of their children.
 
-        Approach: collect first, then emit in dependency order
-        -------------------------------------------------
-        1. Walk classes in sorted order and record each wrapper class plus its parent.
-        2. Before writing any wrapper, recursively write its parent first.
-           If the parent is an imported type (e.g. ``URIorCURIE``) it is already
-           available so stop immediately.
+        Wrappers whose ultimate base is an enum are deferred and emitted by
+        :meth:`gen_post_enum_references` after the Enumerations section, since
+        enum classes are defined later in the generated file.
         """
-        # Step 1: record every wrapper class without writing anything yet.
-        # ref_info: name -> (parent name, source line to emit)
-        # emit_order: original iteration order, used as sibling tie-breaker
+        return self._render_references(enum_rooted=False)
+
+    def gen_post_enum_references(self) -> str:
+        """Emit class-reference wrappers whose ultimate base is an enum.
+
+        These must be emitted after the Enumerations section because the wrapper
+        "class FooBar(BarEnum): pass" requires "BarEnum" to already exist.
+        See :meth:`gen_references` for the general wrapper mechanism.
+        """
+        return self._render_references(enum_rooted=True)
+
+    def _collect_references(self) -> tuple[dict[str, tuple[str, str]], list[str], set[str]]:
+        """Walk classes in sorted order and record each wrapper class plus its parent.
+
+        No output is written here; emission is deferred to :meth:`_render_references`
+        so that parents can be written before children.
+
+        :return: tuple of (ref_info, emit_order, enum_names) where
+            ref_info maps wrapper name -> (parent name, source line to emit),
+            emit_order preserves discovery order, and
+            enum_names is the set of camelcased enum names defined in this schema.
+        """
         ref_info: dict[str, tuple[str, str]] = {}
         emit_order: list[str] = []
+        enum_names = {camelcase(e.name) for e in self.schema.enums.values() if not e.imported_from}
 
         for cls in self._sort_classes(self.schema.classes.values()):
             if not cls.imported_from:
@@ -470,29 +547,63 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
                         emit_order.append(classname)
                         break  # Only the first primary key matters.
 
-        # Step 2: write each wrapper only after its parent has been written.
+        return ref_info, emit_order, enum_names
+
+    def _render_references(self, enum_rooted: bool) -> str:
+        """Render wrappers collected by :meth:`_collect_references`, partitioned
+        by whether their root base is an enum.
+
+        Each wrapper is written only after its parent has been written. If the
+        parent is an imported type (e.g. URIorCURIE) or a locally-defined
+        enum it is already available and the recursion stops.
+
+        :param enum_rooted: when True, emit only wrappers whose transitive base is
+            a locally-defined enum; when False, emit all other wrappers.
+        """
+        ref_info, emit_order, enum_names = self._collect_references()
+
+        def _root_base(name: str) -> str:
+            """Walk parent chain to find the ultimate (non-wrapper) base name."""
+            seen: set[str] = set()
+            current = name
+            while current in ref_info and current not in seen:
+                seen.add(current)
+                current = ref_info[current][0]
+            return current
+
         emitted: set[str] = set()
         in_progress: set[str] = set()
         rval: list[str] = []
 
         def _emit(name: str) -> None:
             if name in emitted or name not in ref_info:
-                return  # Already written, or imported type — nothing to do.
+                return  # Already written, or imported/enum type - nothing to do.
             if name in in_progress:
                 raise ValueError(f"Cyclic wrapper inheritance at {name}")
             in_progress.add(name)
             parent_cls, line = ref_info[name]
             try:
-                _emit(parent_cls)  # Write the parent first.
+                # Treat parent as external (do not recurse) when it is an enum
+                # defined locally, even if a wrapper happens to share its name.
+                if parent_cls not in enum_names:
+                    _emit(parent_cls)  # Write the parent first.
             finally:
                 in_progress.discard(name)
             emitted.add(name)
             rval.append(line)
 
         for name in emit_order:
+            is_enum_rooted = _root_base(name) in enum_names
+            if is_enum_rooted != enum_rooted:
+                continue
             _emit(name)
 
-        return "\n\n\n".join(rval)
+        if not rval:
+            return ""
+        body = "\n\n\n".join(rval)
+        # When emitting post-enum wrappers, frame with surrounding blank lines so
+        # the section is separated from the Enumerations and Slots sections.
+        return f"\n\n{body}\n" if enum_rooted else body
 
     def gen_typedefs(self) -> str:
         """Generate python type declarations for all defined types"""
@@ -524,7 +635,7 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
         typname = camelcase(typ.name)
         desc = ""
         if typ.description:
-            description = typ.description.replace('"""', "---")
+            description = python_triple_quoted(typ.description.replace('"""', "---"))
             desc = f'\n\t""" {description} """'
         rval.append(f"class {typname}({superclass}):{desc}\n\t{self.gen_type_meta(typ)}\n\n")
         emitted_types.append(typ.name)
@@ -545,7 +656,9 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
         constructor = self.gen_constructor(cls)
 
         wrapped_description = (
-            f'\n\t"""\n\t{wrapped_annotation(be(cls.description))}\n\t"""' if be(cls.description) else ""
+            f'\n\t"""\n\t{python_triple_quoted(wrapped_annotation(be(cls.description)))}\n\t"""'
+            if be(cls.description)
+            else ""
         )
 
         if self.is_class_unconstrained(cls):
@@ -571,7 +684,7 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
             slot = self.schema.slots[slotname]
             if slot.inherited:
                 inherited_slots.append(slot.alias if slot.alias else slotname)
-        inherited_slots_str = ", ".join([f'"{underscore(s)}"' for s in inherited_slots])
+        inherited_slots_str = ", ".join([python_string(underscore(s)) for s in inherited_slots])
         return f"\n\t_inherited_slots: ClassVar[list[str]] = [{inherited_slots_str}]\n"
 
     def gen_class_meta(self, cls: ClassDefinition) -> str:
@@ -585,21 +698,22 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
             cls_python_uri = None
             class_class_curie = None
         if class_class_curie:
-            class_class_curie = f'"{class_class_curie}"'
-        class_class_uri = cls_python_uri if cls_python_uri else f'URIRef("{class_class_uri}")'
+            class_class_curie = python_string(class_class_curie)
+        class_class_uri = cls_python_uri if cls_python_uri else f"URIRef({python_string(class_class_uri)})"
         class_model_uri = self.namespaces.uri_or_curie_for(
             self.schema.default_prefix or "DEFAULT_", camelcase(cls.name)
         )
         if ":/" in class_model_uri:
-            class_model_uri = f'URIRef("{class_model_uri}")'
+            class_model_uri = f"URIRef({python_string(class_model_uri)})"
         else:
             ns, ln = class_model_uri.split(":", 1)
-            class_model_uri = f"{ns.upper()}.{ln}"
+            ln_suffix = f".{ln}" if ln.isidentifier() and not keyword.iskeyword(ln) else f"[{python_string(ln)}]"
+            class_model_uri = f"{_safe_python_identifier(ns)}{ln_suffix}"
 
         vars = [
             f"class_class_uri: ClassVar[URIRef] = {class_class_uri}",
             f"class_class_curie: ClassVar[str] = {class_class_curie}",
-            f'class_name: ClassVar[str] = "{cls.name}"',
+            f"class_name: ClassVar[str] = {python_string(cls.name)}",
             f"class_model_uri: ClassVar[URIRef] = {class_model_uri}",
         ]
         return "\n\t" + "\n\t".join(vars) + "\n"
@@ -613,19 +727,19 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
             type_python_uri = None
             type_class_curie = None
         if type_class_curie:
-            type_class_curie = f'"{type_class_curie}"'
-        type_class_uri = type_python_uri if type_python_uri else f'URIRef("{type_class_uri}")'
+            type_class_curie = python_string(type_class_curie)
+        type_class_uri = type_python_uri if type_python_uri else f"URIRef({python_string(type_class_uri)})"
         type_model_uri = self.namespaces.uri_or_curie_for(self.schema.default_prefix, camelcase(typ.name))
         if ":/" in type_model_uri:
-            type_model_uri = f'URIRef("{type_model_uri}")'
+            type_model_uri = f"URIRef({python_string(type_model_uri)})"
         else:
             ns, ln = type_model_uri.split(":", 1)
-            ln_suffix = f".{ln}" if ln.isidentifier() and not keyword.iskeyword(ln) else f'["{ln}"]'
-            type_model_uri = f"{ns.upper()}{ln_suffix}"
+            ln_suffix = f".{ln}" if ln.isidentifier() and not keyword.iskeyword(ln) else f"[{python_string(ln)}]"
+            type_model_uri = f"{_safe_python_identifier(ns)}{ln_suffix}"
         type_meta = [
             f"type_class_uri = {type_class_uri}",
             f"type_class_curie = {type_class_curie}",
-            f'type_name = "{typ.name}"',
+            f"type_name = {python_string(typ.name)}",
             f"type_model_uri = {type_model_uri}",
         ]
         return "\n\t".join(type_meta)
@@ -754,6 +868,78 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
         else:
             return f"Optional[{range_type}]", "None"
 
+    def _boolean_combinator_branch_slots(
+        self, slot: SlotDefinition, branches: list[AnonymousSlotExpression]
+    ) -> list[SlotDefinition] | None:
+        """
+        Expand `any_of`/`exactly_one_of` branches into synthetic single-range slots.
+
+        For a single-valued slot with a non-empty `branches` list (`slot.any_of` or
+        `slot.exactly_one_of`), return one synthetic SlotDefinition per branch: a
+        shallow copy of `slot` with `.range` replaced by the branch's own range (or
+        the parent's range if a branch omits one) and `.any_of`/`.exactly_one_of`
+        cleared, so it can be fed back into `class_reference_type`/`gen_postinit`
+        without infinite recursion.
+
+        Returns None (falling back to today's single-range behavior) if the slot is
+        multivalued (multivalued any_of/exactly_one_of is a separate, larger
+        undertaking), `branches` is empty, or a branch's range can't be resolved.
+        """
+        if slot.multivalued or not branches:
+            return None
+        branch_slots = []
+        for branch in branches:
+            branch_range = branch.range if branch.range else slot.range
+            if not branch_range:
+                return None
+            bslot = copy(slot)
+            bslot.range = branch_range
+            bslot.any_of = []
+            bslot.exactly_one_of = []
+            bslot.inlined = self._resolve_branch_inlined(branch, branch_range)
+            branch_slots.append(bslot)
+        return branch_slots
+
+    def _resolve_branch_inlined(self, branch: AnonymousSlotExpression, branch_range: str) -> bool:
+        """
+        Whether an any_of/exactly_one_of branch's class range should be treated as
+        inlined (embedded) rather than referenced by identifier.
+
+        Deliberately does NOT just inherit the container slot's own `.inlined`.
+        SchemaLoader.resolve() auto-forces a slot's `.inlined` to True whenever its
+        OWN declared range (e.g. an abstract `Any`/`Anything` placeholder class used
+        to hold the any_of/exactly_one_of union) has no identifier slot --
+        regardless of whether the schema author ever asked for embedding. That
+        forced value says nothing about whether THIS branch's concrete class should
+        be embedded or referenced by identifier, so blindly copying it would wrongly
+        force every identifier-bearing branch (e.g. a class meant to be referenced
+        by ID, matching a bare string value) into dict-embedding coercion instead.
+
+        Priority, mirroring the analogous jsonschemagen fix in PR #3688:
+        1. the branch's own explicit `inlined` (e.g. `any_of: [{range: X,
+           inlined: true}, ...]`), if the schema author set one directly;
+        2. otherwise, a class range with no identifier slot at all MUST be
+           inlined, since there is no identifier to reference it by;
+        3. otherwise, default to not-inlined (reference by identifier).
+
+        This is the single source of truth for the decision, shared by
+        `_boolean_combinator_branch_slots` (annotation/coercion codegen) and
+        `gen_import_list` (import collection), so the two can't disagree about
+        whether a given branch's class needs to be imported for embedding.
+        """
+        if branch.inlined is not None:
+            return branch.inlined
+        return branch_range in self.schema.classes and not self.class_identifier(branch_range)
+
+    @staticmethod
+    def _flatten_boolean_combinator_range(range_str: str) -> list[str]:
+        """Flatten a `Union[A, B]`-shaped string (as produced by class_identifier_path
+        for a non-inlined-by-default range) into its component type names, so that
+        joining multiple branches doesn't nest as `Union[Union[dict, D], int]`."""
+        if range_str.startswith("Union[") and range_str.endswith("]"):
+            return [p.strip() for p in range_str[len("Union[") : -1].split(",")]
+        return [range_str]
+
     def class_reference_type(self, slot: SlotDefinition, cls: ClassDefinition | None) -> tuple[str, str, str]:
         """
         Return the type of slot referencing a class
@@ -762,6 +948,24 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
         :param cls: owning class.  Used for generating key references
         :return: Python class reference type, most proximal type, most proximal type name
         """
+        if not slot.multivalued:
+            branch_slots = self._boolean_combinator_branch_slots(
+                slot, list(slot.any_of) if slot.any_of else list(slot.exactly_one_of)
+            )
+            if branch_slots is not None:
+                branch_results = [self.class_reference_type(bslot, cls) for bslot in branch_slots]
+                flat: list[str] = []
+                for range_str, _, _ in branch_results:
+                    for part in self._flatten_boolean_combinator_range(range_str):
+                        if part not in flat:
+                            flat.append(part)
+                combined = flat[0] if len(flat) == 1 else f"Union[{', '.join(flat)}]"
+                # prox_type/prox_type_name aren't well-defined for a multi-branch
+                # union; gen_postinit resolves per-branch names itself (it never
+                # consumes these for any_of/exactly_one_of slots), so return the
+                # first branch's values defensively for any other caller.
+                return combined, branch_results[0][1], branch_results[0][2]
+
         rangelist = (
             self.class_identifier_path(cls, False) if slot.key or slot.identifier else self.slot_range_path(slot)
         )
@@ -772,7 +976,7 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
         if slot.range in self.schema.enums or (
             cls and slot.inlined and slot.range in self.schema.classes and self.forward_reference(slot.range, cls.name)
         ):
-            rangelist[-1] = f'"{rangelist[-1]}"'
+            rangelist[-1] = python_string(rangelist[-1])
         return str(self.gen_class_reference(rangelist)), prox_type, prox_type_name
 
     @staticmethod
@@ -915,10 +1119,15 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
 """
                 )
                 for prop in lookup_by_props[1:]:
+                    lookup_call = (
+                        "cls._class_for_uri(type_designator_value)"
+                        if prop == "class_class_uri" and slot_range == "uriorcurie"
+                        else f'cls._class_for("{prop}", type_designator_value)'
+                    )
                     rlines.append(
                         f"""
             if target_cls is None:
-                target_cls = cls._class_for("{prop}", type_designator_value)
+                target_cls = {lookup_call}
 """
                     )
                 rlines.append(
@@ -934,6 +1143,125 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
             rlines.append("")
         return ("\n\t" if len(rlines) > 0 else "") + "\n\t".join(rlines)
 
+    def _boolean_combinator_coercion_expr(self, bslot: SlotDefinition, bname: str) -> str:
+        """
+        Mirrors the per-range classification in gen_postinit's single-range coercion
+        (empty-class / identifier-or-type-or-enum / embedded-dict) for ONE any_of or
+        exactly_one_of branch, producing a constructor expression that coerces a
+        local variable named `value` into `bname`.
+        """
+        branch_range = bslot.range
+        if branch_range in self.schema.classes and not self.schema.classes[branch_range].slots:
+            return f"{bname}()"
+        elif (
+            (self.class_identifier(branch_range) and not bslot.inlined)
+            or branch_range in self.schema.types
+            or branch_range in self.schema.enums
+        ):
+            return f"{bname}(value)"
+        else:
+            return f"{bname}(**as_dict(value))"
+
+    def _gen_boolean_combinator_postinit(
+        self,
+        cls: ClassDefinition,
+        slot: SlotDefinition,
+        branch_slots: list[SlotDefinition],
+        require_exactly_one: bool,
+    ) -> str:
+        """
+        Generate the __post_init__ coercion block for a single-valued slot ranged
+        over `any_of` (require_exactly_one=False) or `exactly_one_of`
+        (require_exactly_one=True).
+
+        any_of: candidates are tried in declared order; the first one that can be
+        constructed from the raw value wins. This is a deliberate, documented
+        tie-break for genuinely ambiguous data (e.g. a dict that structurally
+        satisfies more than one candidate's required fields) -- not an attempt to
+        guess the "best" match.
+
+        exactly_one_of: every candidate must be tried (no early exit), since
+        detecting a violation (0 or 2+ matches) requires knowing how many candidates
+        actually succeed, not just whether one did.
+        """
+        aliased_slot_name = self.slot_name(slot.name)
+        rlines: list[str] = []
+
+        if slot.required:
+            rlines.append(f"if self._is_empty(self.{aliased_slot_name}):")
+            rlines.append(f'\tself.MissingRequiredField("{aliased_slot_name}")')
+
+        # Resolve each branch's runtime (unquoted) type name via the same single-range
+        # call class_reference_type already makes for a plain slot, then de-dup by that
+        # name, preserving declared order -- this *is* the tie-break. Branches without
+        # their own `range` (e.g. constraint-only exactly_one_of options) can resolve to
+        # the same runtime type; deduping the lambdas themselves (not just the isinstance
+        # guard/label) keeps exactly_one_of from treating two identical candidates as two
+        # independent matches.
+        branch_names = [self.class_reference_type(bslot, cls)[2] for bslot in branch_slots]
+        seen_names: set[str] = set()
+        dedup_branch_slots: list[SlotDefinition] = []
+        dedup_names: list[str] = []
+        for bslot, bname in zip(branch_slots, branch_names):
+            if bname not in seen_names:
+                seen_names.add(bname)
+                dedup_branch_slots.append(bslot)
+                dedup_names.append(bname)
+        tuple_str = ", ".join(dedup_names) + ("," if len(dedup_names) == 1 else "")
+        union_label = f"Union[{', '.join(dedup_names)}]" if len(dedup_names) > 1 else dedup_names[0]
+
+        guard = (
+            f"if not isinstance(self.{aliased_slot_name}, ({tuple_str})):"
+            if slot.required
+            else f"if self.{aliased_slot_name} is not None and not isinstance(self.{aliased_slot_name}, ({tuple_str})):"
+        )
+        lambdas = ", ".join(
+            f"lambda: {self._boolean_combinator_coercion_expr(bslot, bname)}"
+            for bslot, bname in zip(dedup_branch_slots, dedup_names)
+        )
+        if len(dedup_branch_slots) == 1:
+            # A single-element parenthesized expression is not a tuple in Python --
+            # `(lambda: ...)` is just the lambda itself, not a 1-tuple containing it --
+            # so `for _coerce in (...)` would try to iterate the function object.
+            lambdas += ","
+
+        rlines.append(guard)
+        rlines.append(f"\tvalue = self.{aliased_slot_name}")
+        if not require_exactly_one:
+            rlines.append(f"\tfor _coerce in ({lambdas}):")
+            rlines.append("\t\ttry:")
+            rlines.append(f"\t\t\tself.{aliased_slot_name} = _coerce()")
+            rlines.append("\t\t\tbreak")
+            rlines.append("\t\texcept (ValueError, TypeError):")
+            rlines.append("\t\t\tcontinue")
+            rlines.append("\telse:")
+            rlines.append(
+                f'\t\traise ValueError(f"None of the candidate types {union_label} could be constructed '
+                f'from {{value!r}} for slot {aliased_slot_name}")'
+            )
+        else:
+            rlines.append("\t_matches = []")
+            rlines.append(f"\tfor _coerce in ({lambdas}):")
+            rlines.append("\t\ttry:")
+            rlines.append("\t\t\t_matches.append(_coerce())")
+            rlines.append("\t\texcept (ValueError, TypeError):")
+            rlines.append("\t\t\tcontinue")
+            rlines.append("\tif len(_matches) == 1:")
+            rlines.append(f"\t\tself.{aliased_slot_name} = _matches[0]")
+            rlines.append("\telif len(_matches) == 0:")
+            rlines.append(
+                f'\t\traise ValueError(f"None of the candidate types {union_label} could be constructed '
+                f'from {{value!r}} for slot {aliased_slot_name}")'
+            )
+            rlines.append("\telse:")
+            rlines.append(
+                f'\t\traise ValueError(f"Value {{value!r}} for slot {aliased_slot_name} ambiguously matches '
+                f"{{len(_matches)}} candidate types in exactly_one_of (expected exactly 1): "
+                f'{{[type(_m).__name__ for _m in _matches]}}")'
+            )
+        rlines.append("")
+        return "\n\t\t".join(rlines)
+
     def gen_postinit(self, cls: ClassDefinition, slot: SlotDefinition) -> str | None:
         """Generate python post init rules for slot in class"""
         rlines: list[str] = []
@@ -946,6 +1274,21 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
             rlines.append(f"\tself.{aliased_slot_name} = sfx(str(self.id))")
             rlines.append("")
             return "\n\t\t".join(rlines)
+
+        # any_of/exactly_one_of range unions: this must be checked before the
+        # is_class_unconstrained short-circuit below, since a slot like
+        # `range: Any, any_of: [ClassA, ClassB]` (range Any's class_uri is
+        # linkml:Any) would otherwise be treated as unconstrained and get zero
+        # coercion at all -- exactly the pattern that needs this fix the most.
+        if not slot.multivalued and not slot.designates_type:
+            if slot.any_of:
+                branch_slots = self._boolean_combinator_branch_slots(slot, list(slot.any_of))
+                if branch_slots is not None:
+                    return self._gen_boolean_combinator_postinit(cls, slot, branch_slots, require_exactly_one=False)
+            elif slot.exactly_one_of:
+                branch_slots = self._boolean_combinator_branch_slots(slot, list(slot.exactly_one_of))
+                if branch_slots is not None:
+                    return self._gen_boolean_combinator_postinit(cls, slot, branch_slots, require_exactly_one=True)
 
         if slot.range in self.schema.classes:
             if self.is_class_unconstrained(self.schema.classes[slot.range]):
@@ -980,14 +1323,16 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
             if slot.designates_type:
                 slot_range = self._roll_up_type(slot.range)
                 if slot_range == "string":
-                    td_value_classvar = "class_name"
+                    td_value_expression = "self.class_name"
                 elif slot_range == "uri":
-                    td_value_classvar = "class_model_uri"
+                    td_value_expression = "self.class_class_uri"
                 elif slot_range == "uriorcurie":
-                    td_value_classvar = "class_class_curie"
+                    td_value_expression = (
+                        "self.class_class_curie if self.class_class_curie is not None else self.class_class_uri"
+                    )
                 else:
                     raise ValueError(f"Unsupported type designator range: {slot_range}")
-                rlines.append(f"self.{aliased_slot_name} = str(self.{td_value_classvar})")
+                rlines.append(f"self.{aliased_slot_name} = str({td_value_expression})")
             elif (
                 # A really weird case -- a class that has no properties
                 slot.range in self.schema.classes and not self.schema.classes[slot.range].slots
@@ -1002,7 +1347,7 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
                     rlines.append(f"\tself.{aliased_slot_name} = {base_type_name}(self.{aliased_slot_name})")
                 else:
                     rlines.append(f"\tself.{aliased_slot_name} = {base_type_name}(**as_dict(self.{aliased_slot_name}))")
-        elif slot.inlined:
+        elif slot.inlined and slot.range in self.schema.classes:
             slot_range_cls = self.schema.classes[slot.range]
             identifier = self.class_identifier(slot_range_cls)
             if not identifier:
@@ -1015,18 +1360,20 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
             else:
                 keyed = True
             if identifier:
+                # underscored name, as in data and dataclass field (``term id`` -> ``term_id``)
+                key_name = super().slot_name(identifier)
                 if not slot.inlined_as_list:
                     rlines.append(
                         f'self._normalize_inlined_as_dict(slot_name="{aliased_slot_name}", '
                         f"slot_type={base_type_name}, "
-                        f'key_name="{self.aliased_slot_name(identifier)}", '
+                        f'key_name="{key_name}", '
                         f"keyed={keyed})"
                     )
                 else:
                     rlines.append(
                         f'self._normalize_inlined_as_list(slot_name="{aliased_slot_name}", '
                         f"slot_type={base_type_name}, "
-                        f'key_name="{self.aliased_slot_name(identifier)}", '
+                        f'key_name="{key_name}", '
                         f"keyed={keyed})"
                     )
             else:
@@ -1129,9 +1476,10 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
             ns = "DEFAULT_"
         if ns is None:
             return '"str(uriorcurie)"', None
+        safe_ns = _safe_python_identifier(ns)
         return (
-            ns.upper() + (f".{ln}" if ln.isidentifier() and not keyword.iskeyword(ln) else f"['{ln}']"),
-            ns.upper() + f".curie('{ln}')",
+            safe_ns + (f".{ln}" if ln.isidentifier() and not keyword.iskeyword(ln) else f"[{ln!r}]"),
+            safe_ns + f".curie({ln!r})",
         )
 
     def gen_slotdefs(self) -> str:
@@ -1143,11 +1491,9 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
             return ""
 
     def gen_slot(self, slot: SlotDefinition) -> str:
-        python_slot_name = underscore(slot.name)
         # If slot name is a reserved keyword, follow PEP8 conventions to append an underscore.
         # The transformed slot will be accessible as `slots.class_`, not `slots.class`.
-        if keyword.iskeyword(python_slot_name):
-            python_slot_name = python_slot_name + "_"
+        python_slot_name = check_python_name(escape_python_keyword(underscore(slot.name)), "Slot", slot.name)
         slot_uri, slot_curie = self.python_uri_for(slot.slot_uri)
         slot_model_uri, slot_model_curie = self.python_uri_for(
             self.namespaces.uri_or_curie_for(self.schema.default_prefix, python_slot_name)
@@ -1170,8 +1516,15 @@ version = {'"' + self.schema.version + '"' if self.schema.version else None}
             mappings = ", mappings = [" + ", ".join(map_texts) + "]"
         else:
             mappings = ""
-        pattern = f",\n                   pattern=re.compile(r'{slot.pattern}')" if slot.pattern else ""
-        return f"""slots.{python_slot_name} = Slot(uri={slot_uri}, name="{slot.name}", curie={slot_curie},
+        # Global slot definitions are emitted directly rather than through
+        # induced_slot(), so resolve structured patterns explicitly here
+        # without changing the source SlotDefinition.
+        resolved_pattern = self.schemaview.resolve_pattern(slot)
+        pattern = ""
+        if resolved_pattern:
+            pattern_literal = python_raw_pattern(resolved_pattern, quote="'")
+            pattern = f",\n                   pattern=re.compile({pattern_literal})"
+        return f"""slots.{python_slot_name} = Slot(uri={slot_uri}, name={python_string(slot.name)}, curie={slot_curie},
                    model_uri={slot_model_uri}, domain={domain}, range={rnge}{mappings}{pattern})"""
 
     def gen_enumerations(self) -> str:
@@ -1195,7 +1548,7 @@ class {enum_name}(EnumDefinitionImpl):
         if not be(enum.description):
             return ""
         desc_text = enum.description.replace('"""', "---")
-        return f'"""\n\t{wrapped_annotation(be(desc_text))}\n\t"""'
+        return f'"""\n\t{python_triple_quoted(wrapped_annotation(be(desc_text)))}\n\t"""'
 
     def gen_enum_description(self, enum: EnumDefinition, enum_name: str) -> str:
         return f"""
@@ -1214,11 +1567,11 @@ class {enum_name}(EnumDefinitionImpl):
             else None
         )
         cs = f"\t\tcode_set={enum_code_set},\n" if enum_code_set else ""
-        tag = f'\t\tcode_set_tag="{enum.code_set_tag}",\n' if enum.code_set_tag else ""
-        ver = f'\t\tcode_set_version="{enum.code_set_version}",\n' if enum.code_set_version else ""
+        tag = f"\t\tcode_set_tag={python_string(enum.code_set_tag)},\n" if enum.code_set_tag else ""
+        ver = f"\t\tcode_set_version={python_string(enum.code_set_version)},\n" if enum.code_set_version else ""
         vf = f"\t\tpv_formula=PvFormulaOptions.{enum.pv_formula.code.text},\n" if enum.pv_formula else ""
 
-        return f"""_defn = EnumDefinition(\n\t\tname="{enum_name}",\n{desc}{cs}{tag}{ver}{vf}\t)"""
+        return f"""_defn = EnumDefinition(\n\t\tname={python_string(enum_name)},\n{desc}{cs}{tag}{ver}{vf}\t)"""
 
     def gen_pvs(self, enum: EnumDefinition) -> str:
         """
@@ -1255,9 +1608,8 @@ class {enum_name}(EnumDefinitionImpl):
                     # first line is "        setattr("
                     indent = 12
                     indent_str = indent * " "
-                    pv_text = pv.text.replace('"', '\\"').replace(r"\n", r"\\n")
                     pv_parts = self.gen_pv_constructor(pv, indent)
-                    init_list.append(f'        setattr(cls, "{pv_text}",\n{indent_str}{pv_parts})')
+                    init_list.append(f"        setattr(cls, {python_string(pv.text)},\n{indent_str}{pv_parts})")
 
             add_vals_text = "\n".join(init_list).rstrip()
 
@@ -1285,15 +1637,15 @@ class {enum_name}(EnumDefinitionImpl):
         @return: Permissible value constructor
         """
         constructor = "PermissibleValue"
-        pv_text = pv.text.replace('"', '\\"')
+        pv_text = python_string(pv.text)
 
         if not pv.description and not pv.meaning and not pv.title:
-            return f'{constructor}(text="{pv_text}")'
+            return f"{constructor}(text={pv_text})"
 
         indent_str = (4 + indent) * " "
-        pv_attrs = [f'{indent_str}text="{pv_text}"']
+        pv_attrs = [f"{indent_str}text={pv_text}"]
         if pv.title:
-            pv_attrs.append(f'{indent_str}title="{pv.title}"')
+            pv_attrs.append(f"{indent_str}title={python_string(pv.title)}")
         if pv.description:
             pv_attrs.append(f"{self.process_multiline_string(pv.description, f'{indent_str}description=')}")
         if pv.meaning:
@@ -1313,11 +1665,11 @@ class {enum_name}(EnumDefinitionImpl):
         @param prefix_string: the text to prefix the first line of the output
         @return: formatted string
         """
-        string = input.rstrip().replace('"', '\\"')
-        if len(prefix_string + string) < split_col and input.find("\n") == -1:
-            return f'{prefix_string}"{string}"'
+        string = input.rstrip()
+        if len(prefix_string + string) < split_col and "\n" not in string and "\r" not in string:
+            return f"{prefix_string}{python_string(string)}"
 
-        return f'{prefix_string}"""{string}"""'
+        return f'{prefix_string}"""{python_triple_quoted(string, escape_all_quotes=True)}"""'
 
     def _default_curie_or_uri(self) -> str:
         dflt = self.schema.default_prefix if self.schema.default_prefix else sfx(self.schema.id)
