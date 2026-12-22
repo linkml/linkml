@@ -87,6 +87,58 @@ def test_serialize_exclude_attributes(kitchen_sink_path):
     assert FAMILIALRELATIONSHIP2PERSON in mermaid
 
 
+@pytest.mark.parametrize(
+    ("exclude_slots", "expected_person"),
+    [
+        (
+            ("name",),
+            """
+            Person {
+                string id
+                integer age_in_years
+                LifeStatusEnum is_living
+                string species_name
+                integer stomach_count
+                stringList aliases
+            }
+            """,
+        ),
+        (
+            ("id", "age in years", "aliases"),
+            """
+            Person {
+                string name
+                LifeStatusEnum is_living
+                string species_name
+                integer stomach_count
+            }
+            """,
+        ),
+        (
+            ("has medical history", "no such slot"),
+            """
+            Person {
+                string id
+                string name
+                integer age_in_years
+                LifeStatusEnum is_living
+                string species_name
+                integer stomach_count
+                stringList aliases
+            }
+            """,
+        ),
+    ],
+)
+def test_serialize_exclude_slots(kitchen_sink_path, exclude_slots, expected_person):
+    """Test that exclude_slots drops the named attributes and keeps the other attributes and the relationships"""
+    gen = ERDiagramGenerator(kitchen_sink_path, exclude_slots=exclude_slots)
+    mermaid = remove_whitespace(gen.serialize())
+    assert remove_whitespace(expected_person) in mermaid
+    assert PERSON2MEDICALEVENT in mermaid, "a relationship should be kept even if its slot is named"
+    assert FAMILIALRELATIONSHIP2PERSON in mermaid
+
+
 def test_serialize_all(kitchen_sink_path):
     """Test serialization of all elements"""
     gen = ERDiagramGenerator(kitchen_sink_path, structural=False)
