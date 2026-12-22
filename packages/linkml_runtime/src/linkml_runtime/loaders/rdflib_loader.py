@@ -22,6 +22,7 @@ from linkml_runtime.linkml_model import (
 )
 from linkml_runtime.loaders.loader_root import Loader
 from linkml_runtime.utils.formatutils import underscore
+from linkml_runtime.utils.namespaces import Namespaces, scoped_prefix_map
 from linkml_runtime.utils.rdf_terms import TermKind, link_root, type_term
 from linkml_runtime.utils.schemaview import SchemaView
 from linkml_runtime.utils.yamlutils import YAMLRoot
@@ -82,158 +83,165 @@ class RDFLibLoader(Loader):
         if isinstance(prefix_map, Converter):
             # TODO replace with `prefix_map = prefix_map.bimap` after making minimum requirement on python 3.8
             prefix_map = {record.prefix: record.uri_prefix for record in prefix_map.records}
-        if prefix_map:
-            for k, v in prefix_map.items():
-                if k == "@base":
-                    namespaces._base = v
-                else:
-                    namespaces[k] = v
-                    graph.namespace_manager.bind(k, URIRef(v))
-        # Step 1: Create stub root dict-objects
-        target_class_uriref: URIRef = target_class.class_class_uri
-        root_dicts: list[ANYDICT] = []
-        root_subjects: list[VALID_SUBJECT] = list(graph.subjects(RDF.type, target_class_uriref))
-        logger.debug(f"ROOTS = {root_subjects}")
-        # Step 2: walk RDF graph starting from root subjects, constructing dict tree
-        node_tuples_to_visit: list[tuple[VALID_SUBJECT, ClassDefinitionName]]  ## nodes and their type still to visit
-        node_tuples_to_visit = [(subject, target_class.class_name) for subject in root_subjects]
-        uri_to_slot: dict[str, SlotDefinition]  ## lookup table for RDF predicates -> slots
-        uri_to_slot = {URIRef(schemaview.get_uri(s, expand=True)): s for s in schemaview.all_slots().values()}
-        processed: set[VALID_SUBJECT] = set()  ## track nodes already visited, or already scheduled
-        for n, _ in node_tuples_to_visit:
-            processed.add(n)
-        obj_map: dict[VALID_SUBJECT, ANYDICT] = {}  ## map from an RDF node to its dict representation
-        unmapped_predicates = set()
-        processed_triples: set[tuple] = set()
-        while len(node_tuples_to_visit) > 0:
-            subject, subject_class = node_tuples_to_visit.pop()
-            processed.add(subject)
-            dict_obj = self._get_id_dict(subject, schemaview, subject_class)
-            if subject in root_subjects:
-                root_dicts.append(dict_obj)
-            obj_map[subject] = dict_obj
-            type_designator_slot = schemaview.get_type_designator_slot(subject_class)
-            if type_designator_slot:
-                td_iri = schemaview.get_uri(type_designator_slot, expand=True)
-                type_vals = list(graph.objects(subject, URIRef(td_iri)))
-                if len(type_vals) > 0:
-                    type_classes = [uri_to_class_map[str(x)] for x in type_vals]
-                    if len(type_classes) > 1:
-                        raise ValueError(f"Ambiguous types for {subject} == {type_classes}")
-                    logger.info(f"Replacing {subject_class} with {type_classes}")
-                    subject_class = type_classes[0].name
-            # process all triples for this node
-            for _, p, o in graph.triples((subject, None, None)):
-                processed_triples.add((subject, p, o))
-                logger.debug(f" Processing triple {subject} {p} {o}, subject type = {subject_class}")
-                if p == RDF.type:
-                    logger.debug(
-                        f"Ignoring RDF.type for {subject} {o}, we automatically infer this from {subject_class}"
-                    )
-                elif p not in uri_to_slot:
-                    if ignore_unmapped_predicates:
-                        unmapped_predicates.add(p)
+        with scoped_prefix_map(namespaces, prefix_map):
+            if prefix_map:
+                for k, v in prefix_map.items():
+                    if k.lower() not in (Namespaces._base_key, "_base"):
+                        graph.namespace_manager.bind(k, URIRef(v))
+            # Step 1: Create stub root dict-objects
+            target_class_uriref: URIRef = target_class.class_class_uri
+            root_dicts: list[ANYDICT] = []
+            root_subjects: list[VALID_SUBJECT] = list(graph.subjects(RDF.type, target_class_uriref))
+            logger.debug(f"ROOTS = {root_subjects}")
+            # Step 2: walk RDF graph starting from root subjects, constructing dict tree
+            node_tuples_to_visit: list[
+                tuple[VALID_SUBJECT, ClassDefinitionName]
+            ]  ## nodes and their type still to visit
+            node_tuples_to_visit = [(subject, target_class.class_name) for subject in root_subjects]
+            uri_to_slot: dict[str, SlotDefinition]  ## lookup table for RDF predicates -> slots
+            uri_to_slot = {URIRef(schemaview.get_uri(s, expand=True)): s for s in schemaview.all_slots().values()}
+            processed: set[VALID_SUBJECT] = set()  ## track nodes already visited, or already scheduled
+            for n, _ in node_tuples_to_visit:
+                processed.add(n)
+            obj_map: dict[VALID_SUBJECT, ANYDICT] = {}  ## map from an RDF node to its dict representation
+            unmapped_predicates = set()
+            processed_triples: set[tuple] = set()
+            while len(node_tuples_to_visit) > 0:
+                subject, subject_class = node_tuples_to_visit.pop()
+                processed.add(subject)
+                dict_obj = self._get_id_dict(subject, schemaview, subject_class)
+                if subject in root_subjects:
+                    root_dicts.append(dict_obj)
+                obj_map[subject] = dict_obj
+                type_designator_slot = schemaview.get_type_designator_slot(subject_class)
+                if type_designator_slot:
+                    td_iri = schemaview.get_uri(type_designator_slot, expand=True)
+                    type_vals = list(graph.objects(subject, URIRef(td_iri)))
+                    if len(type_vals) > 0:
+                        type_classes = [uri_to_class_map[str(x)] for x in type_vals]
+                        if len(type_classes) > 1:
+                            raise ValueError(f"Ambiguous types for {subject} == {type_classes}")
+                        logger.info(f"Replacing {subject_class} with {type_classes}")
+                        subject_class = type_classes[0].name
+                # process all triples for this node
+                for _, p, o in graph.triples((subject, None, None)):
+                    processed_triples.add((subject, p, o))
+                    logger.debug(f" Processing triple {subject} {p} {o}, subject type = {subject_class}")
+                    if p == RDF.type:
+                        logger.debug(
+                            f"Ignoring RDF.type for {subject} {o}, we automatically infer this from {subject_class}"
+                        )
+                    elif p not in uri_to_slot:
+                        if ignore_unmapped_predicates:
+                            unmapped_predicates.add(p)
+                        else:
+                            raise MappingError(f"No pred for {p} {type(p)}")
                     else:
-                        raise MappingError(f"No pred for {p} {type(p)}")
-                else:
-                    slot = schemaview.induced_slot(uri_to_slot[p].name, subject_class)
-                    range_applicable_elements = schemaview.slot_applicable_range_elements(slot)
-                    is_inlined = schemaview.is_inlined(slot)
-                    slot_name = underscore(slot.name)
-                    # An ordered multivalued slot is serialized as an rdf:List (see issue #3531);
-                    # the object of the triple is the list head, which we traverse in order.
-                    # Only probe the graph for a list head on ordered slots -- the membership
-                    # check runs for every object of every slot otherwise.
-                    is_list_head = (
-                        slot.multivalued
-                        and slot.list_elements_ordered
-                        and (o == RDF.nil or (o, RDF.first, None) in graph)
-                    )
-                    if is_list_head:
-                        members = list(Collection(graph, o))
-                        # mark the rdf:List spine (rdf:first/rdf:rest triples) as processed
-                        spine = o
-                        while spine and spine != RDF.nil:
-                            for spine_triple in graph.triples((spine, None, None)):
-                                processed_triples.add(spine_triple)
-                            spine = graph.value(spine, RDF.rest)
-                        if slot_name not in dict_obj:
-                            dict_obj[slot_name] = []
-                        for member in members:
-                            v = self._object_to_value(
-                                member,
-                                slot,
-                                range_applicable_elements,
-                                is_inlined,
-                                namespaces,
-                                schemaview,
-                                cast_literals,
-                                subject,
-                            )
+                        slot = schemaview.induced_slot(uri_to_slot[p].name, subject_class)
+                        range_applicable_elements = schemaview.slot_applicable_range_elements(slot)
+                        is_inlined = schemaview.is_inlined(slot)
+                        slot_name = underscore(slot.name)
+                        # An ordered multivalued slot is serialized as an rdf:List (see issue #3531);
+                        # the object of the triple is the list head, which we traverse in order.
+                        # Only probe the graph for a list head on ordered slots -- the membership
+                        # check runs for every object of every slot otherwise.
+                        is_list_head = (
+                            slot.multivalued
+                            and slot.list_elements_ordered
+                            and (o == RDF.nil or (o, RDF.first, None) in graph)
+                        )
+                        if is_list_head:
+                            members = list(Collection(graph, o))
+                            # mark the rdf:List spine (rdf:first/rdf:rest triples) as processed
+                            spine = o
+                            while spine and spine != RDF.nil:
+                                for spine_triple in graph.triples((spine, None, None)):
+                                    processed_triples.add(spine_triple)
+                                spine = graph.value(spine, RDF.rest)
+                            if slot_name not in dict_obj:
+                                dict_obj[slot_name] = []
+                            for member in members:
+                                v = self._object_to_value(
+                                    member,
+                                    slot,
+                                    range_applicable_elements,
+                                    is_inlined,
+                                    namespaces,
+                                    schemaview,
+                                    cast_literals,
+                                    subject,
+                                )
+                                dict_obj[slot_name].append(v)
+                                if member not in processed and slot.range in schemaview.all_classes():
+                                    node_tuples_to_visit.append((member, ClassDefinitionName(slot.range)))
+                            continue
+                        v = self._object_to_value(
+                            o,
+                            slot,
+                            range_applicable_elements,
+                            is_inlined,
+                            namespaces,
+                            schemaview,
+                            cast_literals,
+                            subject,
+                        )
+                        if slot.multivalued:
+                            if slot_name not in dict_obj:
+                                dict_obj[slot_name] = []
                             dict_obj[slot_name].append(v)
-                            if member not in processed and slot.range in schemaview.all_classes():
-                                node_tuples_to_visit.append((member, ClassDefinitionName(slot.range)))
-                        continue
-                    v = self._object_to_value(
-                        o, slot, range_applicable_elements, is_inlined, namespaces, schemaview, cast_literals, subject
-                    )
-                    if slot.multivalued:
-                        if slot_name not in dict_obj:
-                            dict_obj[slot_name] = []
-                        dict_obj[slot_name].append(v)
-                    else:
-                        dict_obj[slot_name] = v
-                    if o not in processed:
-                        # if o instantiates a class, add to list of nodes to be visited.
-                        # force type based on range constraint
-                        if slot.range in schemaview.all_classes():
-                            node_tuples_to_visit.append((o, ClassDefinitionName(slot.range)))
-        if unmapped_predicates:
-            logger.info(f"Unmapped predicated: {unmapped_predicates}")
-        unprocessed_triples = set(graph.triples((None, None, None))) - processed_triples
-        logger.info(f"Triple processed = {len(processed_triples)}, unprocessed = {len(unprocessed_triples)}")
-        if len(unprocessed_triples) > 0:
-            if not allow_unprocessed_triples:
-                for t in unprocessed_triples:
-                    logger.warning(f"  Unprocessed: {t}")
-                raise ValueError(f"Unprocessed triples: {len(unprocessed_triples)}")
+                        else:
+                            dict_obj[slot_name] = v
+                        if o not in processed:
+                            # if o instantiates a class, add to list of nodes to be visited.
+                            # force type based on range constraint
+                            if slot.range in schemaview.all_classes():
+                                node_tuples_to_visit.append((o, ClassDefinitionName(slot.range)))
+            if unmapped_predicates:
+                logger.info(f"Unmapped predicated: {unmapped_predicates}")
+            unprocessed_triples = set(graph.triples((None, None, None))) - processed_triples
+            logger.info(f"Triple processed = {len(processed_triples)}, unprocessed = {len(unprocessed_triples)}")
+            if len(unprocessed_triples) > 0:
+                if not allow_unprocessed_triples:
+                    for t in unprocessed_triples:
+                        logger.warning(f"  Unprocessed: {t}")
+                    raise ValueError(f"Unprocessed triples: {len(unprocessed_triples)}")
 
-        # Step 2: replace inline pointers with object dicts
-        def repl(v):
-            if isinstance(v, Pointer):
-                v2 = obj_map.get(v.obj)
-                if v2 is None:
-                    msg = f"No mapping for pointer {v}. Triples:"
-                    for s, p, o in graph.triples((None, None, v.obj)):
-                        for s2, p2, o2 in graph.triples((None, None, s)):
-                            msg += f"\n{s2} {p2} {o2}."
-                        msg += f"\n{s} {p} {o}."
-                    for s, p, o in graph.triples((v.obj, None, None)):
-                        msg += f"\n{s} {p} {o}."
-                    raise Exception(msg)
-                return v2
-            else:
-                return v
-
-        objs_to_visit: list[ANYDICT] = copy(root_dicts)
-        while len(objs_to_visit) > 0:
-            obj = objs_to_visit.pop()
-            logger.debug(f"Replacing pointers for  {obj}")
-            for k, v in obj.items():
-                if v is None:
-                    continue
-                if isinstance(v, list):
-                    v = [repl(v1) for v1 in v if v1 is not None]
-                    for v1 in v:
-                        if isinstance(v1, dict):
-                            objs_to_visit.append(v1)
+            # Step 2: replace inline pointers with object dicts
+            def repl(v):
+                if isinstance(v, Pointer):
+                    v2 = obj_map.get(v.obj)
+                    if v2 is None:
+                        msg = f"No mapping for pointer {v}. Triples:"
+                        for s, p, o in graph.triples((None, None, v.obj)):
+                            for s2, p2, o2 in graph.triples((None, None, s)):
+                                msg += f"\n{s2} {p2} {o2}."
+                            msg += f"\n{s} {p} {o}."
+                        for s, p, o in graph.triples((v.obj, None, None)):
+                            msg += f"\n{s} {p} {o}."
+                        raise Exception(msg)
+                    return v2
                 else:
-                    v = repl(v)
-                    if isinstance(v, dict):
-                        objs_to_visit.append(v)
-                obj[k] = v
-        # Final step: translate dicts into instances of target_class
-        return [target_class(**x) for x in root_dicts]
+                    return v
+
+            objs_to_visit: list[ANYDICT] = copy(root_dicts)
+            while len(objs_to_visit) > 0:
+                obj = objs_to_visit.pop()
+                logger.debug(f"Replacing pointers for  {obj}")
+                for k, v in obj.items():
+                    if v is None:
+                        continue
+                    if isinstance(v, list):
+                        v = [repl(v1) for v1 in v if v1 is not None]
+                        for v1 in v:
+                            if isinstance(v1, dict):
+                                objs_to_visit.append(v1)
+                    else:
+                        v = repl(v)
+                        if isinstance(v, dict):
+                            objs_to_visit.append(v)
+                    obj[k] = v
+            # Final step: translate dicts into instances of target_class
+            return [target_class(**x) for x in root_dicts]
 
     def _object_to_value(
         self,

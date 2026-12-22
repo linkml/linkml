@@ -2,6 +2,8 @@ import builtins
 import json
 import keyword
 import logging
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from typing import Any
 
 from prefixcommons import curie_util
@@ -335,3 +337,38 @@ def base_namespace(nsm: Namespaces) -> str | None:
 
 def default_namespace(nsm: Namespaces) -> str | None:
     return nsm._default
+
+
+@contextmanager
+def scoped_prefix_map(
+    namespaces: Namespaces,
+    prefix_map: Mapping[str, str] | None = None,
+) -> Iterator[Namespaces]:
+    """Temporarily apply caller prefix mappings and ``@base``/``_base`` to *namespaces*.
+
+    Restores *namespaces* to its pre-call state on exit (including on exception) so
+    cached :meth:`SchemaView.namespaces` objects do not leak caller prefixes or base IRIs.
+    """
+    orig_store = namespaces._store.copy()
+    orig_bnodes = namespaces._bnodes.copy()
+    try:
+        base_override = False
+        if prefix_map:
+            for k, v in prefix_map.items():
+                if k.lower() in (Namespaces._base_key, "_base"):
+                    if namespaces._base is not None:
+                        del namespaces._base
+                    namespaces._store.pop("_base", None)
+                    namespaces._base = v
+                    base_override = True
+                else:
+                    namespaces[k] = v
+        if not base_override and "_base" in namespaces and namespaces._base is None:
+            namespaces._base = namespaces["_base"]
+        yield namespaces
+    finally:
+        namespaces._store.clear()
+        namespaces._store.update(orig_store)
+        if namespaces._bnodes != orig_bnodes:
+            namespaces._bnodes.clear()
+            namespaces._bnodes.update(orig_bnodes)
