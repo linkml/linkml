@@ -9,7 +9,7 @@ from rdflib.namespace import OWL, RDF, XSD
 
 from linkml import METAMODEL_CONTEXT_URI
 from linkml.generators.owlgen import MetadataProfile, OwlSchemaGenerator
-from linkml_runtime.linkml_model import SlotDefinition
+from linkml_runtime.linkml_model import ClassDefinition, SchemaDefinition, SlotDefinition
 from linkml_runtime.linkml_model.meta import (
     AnonymousClassExpression,
     AnonymousSlotExpression,
@@ -89,6 +89,29 @@ def test_owlgen(kitchen_sink_path, metaclasses, type_objects):
     coll = Collection(g, enum_bnode)
     assert [BIZ["001"], BIZ["002"], BIZ["003"], BIZ["004"]] == list(coll)
     assert BIZ["001"] in owl_classes
+
+
+@pytest.mark.parametrize(
+    ("schema_ncit_prefix", "expected"),
+    [
+        (None, "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C2991"),
+        ("http://purl.obolibrary.org/obo/NCIT_", "http://purl.obolibrary.org/obo/NCIT_C2991"),
+    ],
+)
+def test_metadata_prefix_resolution(schema_ncit_prefix: str | None, expected: str) -> None:
+    """Metadata uses schema prefixes before metamodel prefixes or URI passthrough."""
+    prefixes = {"ex": "https://example.org/"}
+    if schema_ncit_prefix is not None:
+        prefixes["NCIT"] = schema_ncit_prefix
+    schema = SchemaDefinition(
+        id="https://example.org/metadata",
+        name="metadata",
+        prefixes=prefixes,
+        default_prefix="ex",
+        classes={"C": ClassDefinition(name="C", exact_mappings=["NCIT:C2991"])},
+    )
+    graph = OwlSchemaGenerator(schema).as_graph()
+    assert set(graph.objects(URIRef("https://example.org/C"), SKOS.exactMatch)) == {URIRef(expected)}
 
 
 @pytest.mark.parametrize(
@@ -1133,6 +1156,34 @@ def test_children_are_mutually_disjoint(
         members_node = list(g.objects(disjoint_nodes[0], OWL.members))[0]
         members = set(Collection(g, members_node))
         assert members == {EX[name] for name in child_names}
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("ex:Person", "https://example.org/Person"),
+        ("urn:example:Person", "urn:example:Person"),
+        ("https://example.org/café", "https://example.org/café"),
+        ("Person", "Person"),
+        ("./Person", "./Person"),
+    ],
+)
+def test_object_equals_string_reference(value: str, expected: str) -> None:
+    """Object constraints expand CURIEs but preserve IRIs and relative references."""
+    schema = SchemaDefinition(id="https://example.org/", name="example", prefixes={"ex": "https://example.org/"})
+    generator = OwlSchemaGenerator(schema)
+    expressions, _ = generator.add_constraints(AnonymousSlotExpression(equals_string=value), is_literal=False)
+    assert expressions == [URIRef(expected)]
+
+
+@pytest.mark.parametrize("value", ["invalid value", "./bad%zz", "https://example.org/a b", "ex:bad value"])
+def test_object_equals_string_invalid_reference(value: str) -> None:
+    """An invalid identifier must not become an unchecked URIRef."""
+    schema = SchemaDefinition(id="https://example.org/", name="example", prefixes={"ex": "https://example.org/"})
+    generator = OwlSchemaGenerator(schema)
+    with pytest.raises(ValueError, match="equals_string") as error:
+        generator.add_constraints(AnonymousSlotExpression(equals_string=value), is_literal=False)
+    assert value in str(error.value)
 
 
 # equals_string on an enum-ranged slot (is_literal=None) must not silently
