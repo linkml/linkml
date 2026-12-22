@@ -1,6 +1,7 @@
 import logging
 import os
 import textwrap
+from dataclasses import fields
 from enum import Enum
 from typing import Any
 
@@ -23,6 +24,7 @@ from linkml_runtime.linkml_model.meta import (
     AnonymousSlotExpression,
     ClassRule,
     PermissibleValue,
+    SlotExpression,
 )
 from linkml_runtime.utils.compile_python import compile_python
 from linkml_runtime.utils.schema_builder import SchemaBuilder
@@ -1163,18 +1165,18 @@ def test_equals_string_enum_none_of_no_crash():
     assert any(str(s).endswith("Item") for s, _, _ in g.triples((None, RDF.type, OWL.Class)))
 
 
-def test_equals_string_enum_slot_emits_one_of_literal():
-    """equals_string on an enum-ranged slot must produce an owl:oneOf with a Literal.
-
-    Before the fix, is_literal=None caused a warning and the expression was skipped.
-    After the fix, the value is treated like equals_string_in (single-item list).
-    """
-    owl = OwlSchemaGenerator(_input_path("owlgen/slot_conditions.yaml")).serialize()
-    g = Graph()
-    g.parse(data=owl, format="turtle")
-    assert "Red" in _literal_values_in_complement_filler(g), (
-        "Expected owl:oneOf with literal 'Red' for equals_string on enum-ranged slot"
-    )
+@pytest.mark.parametrize("kind", ["owl:Class", "rdfs:Literal"])
+def test_equals_string_on_an_enum_is_its_permissible_value(kind: str) -> None:
+    """``equals_string`` on a slot with an enum names a permissible value, as the enum itself is written: a class,
+    since the slot is then an object property (OWL 2 §5.8.1), or a literal."""
+    owl = OwlSchemaGenerator(
+        _input_path("owlgen/slot_conditions.yaml"), default_permissible_value_type=kind
+    ).serialize()
+    g = Graph().parse(data=owl, format="turtle")
+    complements = [str(x) for x in g.objects(None, OWL.complementOf)]
+    is_literal = kind == "rdfs:Literal"
+    assert ("Red" in _literal_values_in_complement_filler(g)) == is_literal
+    assert any(x.endswith("#Red") for x in complements) != is_literal
 
 
 def test_equals_string_enum_produces_complement_expression():
@@ -2227,7 +2229,8 @@ _CONDITION_RANGE_CASES = {
                     width: {required: true}
                     unit: {required: true}
         """,
-        {"Image": {"width": {XSD.float}, "unit": {_RX.UnitEnum}}},
+        # a condition of a class expression states no more than it sets
+        {"Image": {"width": set(), "unit": set()}},
     ),
     "rule_conditions": (
         """\
@@ -2269,8 +2272,8 @@ _CONDITION_RANGE_CASES = {
         """,
         {"Child": {"width": {XSD.float}, "size": {XSD.integer}}},
     ),
-    # a range expression names the slots of the class the slot ranges over, as that class refines them
-    "range_expression_over_a_class_that_refines_the_range": (
+    # an expression with is_a names the slots of that class, as that class refines them
+    "rule_condition_on_a_class_that_refines_the_range": (
         """\
         slots:
           size: {range: decimal}
@@ -2282,10 +2285,9 @@ _CONDITION_RANGE_CASES = {
               size: {range: integer}
           Shelf:
             slots: [box]
-            slot_usage:
-              box:
-                range_expression:
-                  slot_conditions: {size: {required: true}}
+            rules:
+              - preconditions: {is_a: Box, slot_conditions: {size: {required: true}}}
+                postconditions: {slot_conditions: {box: {required: true}}}
         """,
         {"Shelf": {"size": {XSD.integer}}},
     ),
@@ -2379,11 +2381,9 @@ _CONDITION_RANGE_CASES = {
             slots: [radius]
           Drawing:
             slots: [shape]
-            slot_usage:
-              shape:
-                range_expression:
-                  slot_conditions:
-                    radius: {required: true}
+            rules:
+              - preconditions: {is_a: Shape, slot_conditions: {radius: {required: true}}}
+                postconditions: {slot_conditions: {shape: {required: true}}}
         """,
         {"Circle": {"radius": {XSD.float}}, "Drawing": {"radius": {XSD.float}}},
     ),
@@ -2495,28 +2495,24 @@ def test_restriction_fillers_match_the_kind_of_their_property(case: str) -> None
                 assert not is_class, (prop, filler)
 
 
-def test_condition_without_a_range_of_its_own_is_vacuous_where_it_repeats_the_global_range() -> None:
-    """With ``skip_vacuous_local_range_axioms`` such a condition gives no range restriction where the slot
-    it names has its global range, and keeps the range the class the condition is about refines."""
+def test_slot_usage_without_a_range_is_vacuous_where_it_repeats_the_global_range() -> None:
+    """With ``skip_vacuous_local_range_axioms`` such an entry gives no range restriction where the slot
+    it names has its global range, and keeps the range that a parent class refines."""
     g = _condition_range_graph(
         """\
         slots:
           width: {range: float}
           size: {range: decimal}
-          dimensions: {range: Dimensions}
         classes:
           Dimensions:
             slots: [width, size]
             slot_usage:
               size: {range: integer}
           Image:
-            slots: [dimensions]
+            is_a: Dimensions
             slot_usage:
-              dimensions:
-                range_expression:
-                  slot_conditions:
-                    width: {required: true}
-                    size: {required: true}
+              width: {required: true}
+              size: {required: true}
         """,
         skip_vacuous_local_range_axioms=True,
     )
@@ -2577,7 +2573,8 @@ def test_unlisted_slot_condition_without_default_range_inherits_range() -> None:
     )
     assert (_RX.radius, RDF.type, OWL.DatatypeProperty) in g
     assert _fillers(g, _RX.Circle, _RX.radius) == {XSD.float}
-    assert _fillers(g, _RX.Drawing, _RX.radius) == {XSD.float}
+    fillers = [_fillers(g, node, _RX.radius) for node in _class_expressions(g, _RX.Drawing)]
+    assert set().union(*fillers) == {XSD.float}
 
 
 @pytest.mark.parametrize(
@@ -2931,16 +2928,6 @@ classes:
             """
     slot_usage:
       code:
-        any_of:
-          - range: Folded
-          - pattern: "^y$"
-""",
-            id="slot any_of with a type",
-        ),
-        pytest.param(
-            """
-    slot_usage:
-      code:
         exactly_one_of:
           - pattern: "PATTERN"
           - pattern: "^y$"
@@ -3004,11 +2991,16 @@ classes:
         ),
         pytest.param(
             """
-    none_of:
-      - slot_conditions:
-          note: {}
+    rules:
+      - preconditions:
+          slot_conditions:
+            note: {required: true}
+        postconditions:
+          slot_conditions:
+            kind:
+              pattern: "^y$"
 """,
-            id="class none_of with the default range",
+            id="rule with the default range",
         ),
         pytest.param(
             """
@@ -3046,9 +3038,18 @@ def test_expressions_needing_an_inexpressible_pattern_are_left_out(construct: st
         graph = as_graph("(?i)^x$", construct)
 
     assert isomorphic(graph, as_graph("(?i)^x$", ""))
-    assert any(msg.endswith("is left out, as it needs a pattern that no xsd:pattern states") for msg in caplog.messages)
+    assert any(msg.endswith("is left out, as OWL cannot state a constraint in it") for msg in caplog.messages)
     # the expression is generated where XML Schema can express its pattern
     assert not isomorphic(as_graph("^x$", construct), as_graph("^x$", ""))
+
+
+def test_union_with_a_type_that_loses_its_pattern_is_kept() -> None:
+    """Without its pattern the type admits more values, and so does the union, which is sound."""
+    usage = '    slot_usage: {code: {any_of: [{range: Folded}, {pattern: "^y$"}]}}\n'
+    schema = (LOSSY_SCHEMA + usage).replace("PATTERN", "(?i)^x$")
+    graph = OwlSchemaGenerator(schema, metaclasses=False, type_objects=False).as_graph()
+    (union,) = graph.objects(None, OWL.unionOf)
+    assert URIRef("https://example.org/Folded") in Collection(graph, union)
 
 
 NODES_SCHEMA = """
@@ -3134,7 +3135,7 @@ def test_expressions_needing_a_pattern_on_nodes_are_left_out(
     assert isomorphic(graph, as_graph("", ""))
     assert not set(graph.objects(None, XSD.pattern))
     assert any("'^x' is on values that are not literals" in msg for msg in caplog.messages)
-    assert any(msg.endswith("is left out, as it needs a pattern that no xsd:pattern states") for msg in caplog.messages)
+    assert any(msg.endswith("is left out, as OWL cannot state a constraint in it") for msg in caplog.messages)
 
 
 def test_a_member_pattern_on_nodes_is_left_out(caplog) -> None:
@@ -3248,7 +3249,9 @@ classes:
     assert set(one_ofs) == {(Literal("abc"),), (Literal("xyz"),)}
     (restriction,) = graph.subjects(OWL.allValuesFrom, one_ofs[(Literal("xyz"),)])
     assert (restriction, OWL.onProperty, URIRef("https://example.org/label")) in graph
-    assert (None, OWL.complementOf, restriction) in graph
+    # an absent label meets none_of too, so the complement is of "has a label, and it is xyz"
+    (negated,) = graph.objects(None, OWL.complementOf)
+    assert restriction in Collection(graph, graph.value(negated, OWL.intersectionOf))
 
 
 def test_structured_pattern_of_an_anonymous_expression_leaves_its_any_of_out(caplog) -> None:
@@ -3526,14 +3529,15 @@ def test_slot_narrowed_to_an_enum_of_literals_is_a_data_property() -> None:
     assert set(g.objects(EX.unit, RDF.type)) == {OWL.DatatypeProperty}
 
 
-def test_condition_on_an_undeclared_slot_keeps_the_default_range() -> None:
+def test_condition_on_an_undeclared_slot_states_only_what_it_sets() -> None:
     """A class expression can name a slot that is not declared, which has no enum to restrict it to."""
     sb = _unit_schema([PermissibleValue(text="m")])
     sb.add_class(
         "Thing", slots=["unit"], any_of=[{"slot_conditions": {"other": {"required": True}}}], replace_if_present=True
     )
     g = _owl_graph(sb, default_permissible_value_type="rdfs:Literal")
-    assert {g.value(r, OWL.allValuesFrom) for r in g.subjects(OWL.onProperty, EX.other)} - {None} == {XSD.string}
+    (restriction,) = g.subjects(OWL.onProperty, EX.other)
+    assert g.value(restriction, OWL.minCardinality) == Literal(1)
 
 
 @pytest.mark.parametrize("default_range", [None, "string"])
@@ -3719,12 +3723,12 @@ def test_branch_without_a_range_has_the_range_of_the_slot(caplog) -> None:
         assert not set(g.objects(EX[name], RDFS.range))
         assert not _all_values_from(g, name)
     assert set(g.objects(EX.author, RDF.type)) == {OWL.ObjectProperty}
-    # The pattern left out of the inner any_of leaves out the outer one too.
-    assert not set(g.objects(EX.author, RDFS.range))
+    # Without the inner any_of, the branch still has its range.
+    assert set(g.objects(EX.author, RDFS.range)) == {EX.Agent}
     assert set(g.objects(EX.holder, RDF.type)) == {OWL.ObjectProperty}
     assert set(g.objects(EX.holder, RDFS.range)) == {EX.Agent}
-    # Package restricts holder to Agent; Book's any_of is omitted (pattern on a node range), leaving owl:Thing
-    assert _all_values_from(g, "holder") == {EX.Agent, OWL.Thing}
+    # Package restricts holder to Agent; Book's any_of is omitted (pattern on a node range)
+    assert _all_values_from(g, "holder") == {EX.Agent}
     assert any("The any_of of slot 'author' is left out" in m for m in caplog.messages)
     assert any("The any_of of slot 'holder' is left out" in m for m in caplog.messages)
 
@@ -3743,7 +3747,7 @@ def test_union_with_unstatable_node_branch_is_not_narrowed(caplog) -> None:
     for name, op in (("ref", "any_of"), ("xor_ref", "exactly_one_of")):
         assert set(g.objects(EX[name], RDF.type)) == {OWL.ObjectProperty}
         assert not set(g.objects(EX[name], RDFS.range))
-        assert f"The {op} of slot {name!r} has a branch that OWL cannot state; not emitted" in caplog.messages
+        assert f"The {op} of slot {name!r} is left out, as OWL cannot state a constraint in it" in caplog.messages
 
 
 def test_subproperty_of_different_kind_is_omitted_with_warning(caplog) -> None:
@@ -3883,7 +3887,7 @@ def test_class_expression_that_owl_cannot_state_is_left_out(caplog) -> None:
         g = _owl_graph(sb)
     assert not set(g.subjects(XSD.minInclusive))
     assert not set(g.subjects(OWL.someValuesFrom))
-    assert set(g.objects(EX.ValidExprs, OWL.disjointUnionOf))
+    assert set(g.objects(EX.ValidExprs, RDFS.subClassOf)) and set(g.subjects(OWL.complementOf))
     assert not set(g.objects(EX.Bike, OWL.equivalentClass))
     reason = "slot 'speed' ranges over both literals and nodes, which neither an object nor a data property can have"
     for name in ("fast_part", "fast_parts", "fast_or_sub", "fast_list"):
@@ -4195,3 +4199,548 @@ def test_exactly_one_of_and_none_of_over_data_ranges_are_data_ranges(default_ran
     assert not set(g.subjects(OWL.complementOf))
     for slot in slots:
         assert set(g.objects(EX[slot], RDF.type)) == {OWL.DatatypeProperty}, slot
+
+
+_CONDITION_SCHEMA = """
+id: https://example.org/conditions
+name: conditions
+prefixes:
+  ex: https://example.org/
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+default_range: string
+imports:
+  - linkml:types
+slots:
+  unit: {range: string}
+  value: {range: integer}
+  tags: {range: string, multivalued: true}
+  part: {range: Part}
+  parts: {range: Part, multivalued: true}
+  connects: {range: Part, multivalued: true}
+  leads to: {is_a: connects, transitive: true}
+  follows: {range: Part, multivalued: true, inverse: leads to}
+enums:
+  Category:
+    implements: [owl:NamedIndividual]
+    permissible_values: &values
+      x: {meaning: ex:a}
+      y: {meaning: ex:b}
+  Kind:
+    permissible_values: *values
+classes:
+  Any:
+    class_uri: linkml:Any
+  Part:
+    slots: [unit]
+  Special:
+    is_a: Part
+  C:
+    slots: [unit, value, tags, part, parts, connects, leads to, follows]
+"""
+
+
+def _notation(g: Graph, node: URIRef | BNode | Literal) -> str:
+    """Write a class expression or data range in a short form of the OWL 2 Manchester syntax."""
+    if isinstance(node, Literal) and node.datatype is None:
+        return f'"{node}"'
+    if not isinstance(node, BNode):
+        return str(node).rsplit("/", 1)[-1].rsplit("#", 1)[-1]
+    for predicate, joint in ((OWL.unionOf, " or "), (OWL.intersectionOf, " and "), (OWL.oneOf, ", ")):
+        if (members := g.value(node, predicate)) is not None:
+            brackets = "{}" if predicate == OWL.oneOf else "()"
+            return brackets[0] + joint.join(sorted(_notation(g, x) for x in Collection(g, members))) + brackets[1]
+    for predicate in (OWL.complementOf, OWL.datatypeComplementOf):
+        if (operand := g.value(node, predicate)) is not None:
+            return f"not {_notation(g, operand)}"
+    if (facets := g.value(node, OWL.withRestrictions)) is not None:
+        return ", ".join(f"{_notation(g, p)} {o}" for x in Collection(g, facets) for p, o in g.predicate_objects(x))
+    words = {
+        OWL.allValuesFrom: "only",
+        OWL.someValuesFrom: "some",
+        OWL.minCardinality: "min",
+        OWL.maxCardinality: "max",
+        OWL.cardinality: "exactly",
+    }
+    ((word, filler),) = ((words[p], o) for p, o in g.predicate_objects(node) if p in words)
+    return f"[{_notation(g, g.value(node, OWL.onProperty))} {word} {_notation(g, filler)}]"
+
+
+def _axioms(expressions: str, subject: URIRef | None = URIRef("https://example.org/C")) -> set[str]:
+    """The axioms that *expressions* add to class ``C``, the last one in the schema, without vacuous axioms."""
+
+    def as_graph(text: str) -> Graph:
+        options = {"skip_vacuous_local_range_axioms": True, "skip_vacuous_min_zero_cardinality_axioms": True}
+        return OwlSchemaGenerator(text, metaclasses=False, type_objects=False, metadata=False, **options).as_graph()
+
+    def superclasses(g: Graph) -> set[str]:
+        return {
+            _notation(g, o) if subject else f"{_notation(g, s)} -> {_notation(g, o)}"
+            for s, o in g.subject_objects(RDFS.subClassOf)
+            if s == subject or subject is None
+        }
+
+    with_expressions = _CONDITION_SCHEMA + textwrap.indent(expressions, "    ")
+    return superclasses(as_graph(with_expressions)) - superclasses(as_graph(_CONDITION_SCHEMA))
+
+
+@pytest.mark.parametrize(
+    ("expressions", "expected"),
+    [
+        (
+            "any_of: [{slot_conditions: {unit: {required: true}}}, {slot_conditions: {value: {minimum_value: 5}}}]",
+            "([unit min 1] or [value only minInclusive 5])",
+        ),
+        (
+            "none_of: [{slot_conditions: {value: {maximum_value: 0}}}]",
+            "not ([value min 1] and [value only maxInclusive 0])",
+        ),
+        ("none_of: [{slot_conditions: {unit: {required: true}}}]", "not [unit min 1]"),
+        ("none_of: [{slot_conditions: {unit: {value_presence: ABSENT}}}]", "not [unit max 0]"),
+        (
+            "any_of: [{slot_conditions: {unit: {value_presence: ABSENT}}}, "
+            "{slot_conditions: {value: {value_presence: PRESENT}}}]",
+            "([unit max 0] or [value min 1])",
+        ),
+        (
+            "all_of: [{slot_conditions: {unit: {required: true}}}, {slot_conditions: {tags: {exact_cardinality: 2}}}]",
+            "(([tags max 2] and [tags min 2]) and [unit min 1])",
+        ),
+        ("none_of: [{slot_conditions: {tags: {maximum_cardinality: 3}}}]", "not ([tags max 3] and [tags min 1])"),
+        (
+            "none_of: [{none_of: [{slot_conditions: {value: {minimum_value: 5}}}]}]",
+            "not not [value only minInclusive 5]",
+        ),
+        (
+            "none_of: [{slot_conditions: {tags: {has_member: {equals_string_in: [a]}}}}]",
+            'not [tags some {"a"}]',
+        ),
+        (
+            "none_of: [{slot_conditions: {part: {range_expression: "
+            "{slot_conditions: {unit: {equals_string_in: [m]}}}}}}]",
+            'not ([part min 1] and [part only ([unit min 1] and [unit only {"m"}])])',
+        ),
+        (
+            "none_of: [{slot_conditions: {part: {range_expression: "
+            "{none_of: [{slot_conditions: {unit: {equals_string_in: [m]}}}]}}}}]",
+            'not ([part min 1] and [part only not [unit only {"m"}]])',
+        ),
+        (
+            "any_of: [{is_a: Special}, {slot_conditions: {unit: {required: true}}}]",
+            "(Special or [unit min 1])",
+        ),
+    ],
+)
+def test_conditions_state_the_presence_of_their_slot(expressions: str, expected: str) -> None:
+    """``only`` holds without a value, so a condition also states a cardinality (OWL 2 §8.3, §8.5) where it
+    requires its slot, and under a negation, where it must hold definitely."""
+    assert _axioms(expressions) == {expected}
+
+
+@pytest.mark.parametrize("operator", ["none_of", "exactly_one_of"])
+@pytest.mark.parametrize(
+    "operand",
+    [
+        "{value_presence: ABSENT}",
+        "{maximum_cardinality: 1, equals_string_in: [a]}",
+        "{has_member: {equals_string_in: [a]}}",
+        "{structured_pattern: {syntax: a}}",
+        "{all_of: [{minimum_cardinality: 2}], equals_string_in: [a]}",
+    ],
+)
+def test_operand_of_a_slot_that_owl_cannot_state_is_left_out(operator: str, operand: str, caplog) -> None:
+    """An operand of a slot describes one value. What it says about their number has no translation, and without it
+    the negation would exclude more."""
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.owlgen"):
+        assert _axioms(f"slot_usage: {{tags: {{{operator}: [{operand}, {{equals_string_in: [b]}}]}}}}") == set()
+        condition = f"{{slot_conditions: {{tags: {{{operator}: [{operand}]}}}}}}"
+        assert _axioms(f"none_of: [{condition}, {{slot_conditions: {{unit: {{required: true}}}}}}]") == set()
+    assert f"The {operator} of slot 'tags' is left out, as OWL cannot state a constraint in it" in caplog.messages
+
+
+@pytest.mark.parametrize(
+    ("operands", "expected"),
+    [
+        pytest.param(
+            "{maximum_cardinality: 1, equals_string_in: [a]}, {equals_string_in: [b]}",
+            {'[tags only (({"a"} or {"b"}) and string)]'},
+            id="weaker-operand-is-kept",
+        ),
+        pytest.param("{required: true}, {equals_string_in: [b]}", set(), id="operand-that-admits-every-value"),
+        pytest.param("{recommended: true}, {equals_string_in: [b]}", set(), id="operand-without-a-constraint"),
+    ],
+)
+def test_union_of_a_slot_states_no_more_than_the_schema(operands: str, expected: set[str]) -> None:
+    """A union that loses a constraint admits more values, which is sound. One that loses an operand admits fewer."""
+    assert _axioms(f"slot_usage: {{tags: {{any_of: [{operands}]}}}}") == expected
+
+
+@pytest.mark.parametrize("presence", ["required: true", "value_presence: PRESENT", "minimum_cardinality: 1"])
+def test_operand_that_requires_its_slot_is_translated(presence: str) -> None:
+    """Each value makes the slot present, so an operand that asks for this holds for the same values as without it."""
+    expected = {'[tags only (not {"a"} and string)]'}
+    assert _axioms("slot_usage: {tags: {none_of: [{equals_string_in: [a]}]}}") == expected
+    assert _axioms(f"slot_usage: {{tags: {{none_of: [{{{presence}, equals_string_in: [a]}}]}}}}") == expected
+
+
+def test_has_member_on_nodes_names_a_node() -> None:
+    """The filler for a slot whose values are nodes is a node, not a literal."""
+    expressions = "slot_usage: {parts: {has_member: {equals_string: 'ex:p'}}}"
+    assert "[parts some {p}]" in _axioms(expressions)
+    condition = "any_of: [{slot_conditions: {parts: {has_member: {equals_string: 'ex:p'}}}}]"
+    assert _axioms(condition) == {"[parts some {p}]"}
+
+
+@pytest.mark.parametrize(
+    ("operands", "expected"),
+    [
+        ("any_of: [{range: uri}, {range: integer}]", None),
+        ('any_of: [{range: integer}, {equals_expression: "{value}"}]', None),
+        ("any_of: [{range: integer}, {range: boolean}]", "[code only (boolean or integer)]"),
+        ("exactly_one_of: [{range: integer, maximum_cardinality: 1}, {range: boolean}]", None),
+        ("equals_expression: '{value}'", "[code only string]"),
+    ],
+    ids=["mixed-kinds", "untranslated-operand", "union", "exactly-one-of", "no-operands"],
+)
+def test_default_range_does_not_replace_operands(operands: str, expected: str | None) -> None:
+    """The operands of a slot say what its values are, so the default_range does not apply if OWL can't state them."""
+    axioms = {axiom for axiom in _axioms(f"attributes: {{code: {{{operands}}}}}") if " only " in axiom}
+    assert axioms == ({expected} if expected else set())
+
+
+@pytest.mark.parametrize(("other", "warns"), [("string", True), ("uri", False)])
+def test_union_of_literals_and_iris_is_left_out_with_a_warning(other: str, warns: bool, caplog) -> None:
+    """OWL has no data range for "a string or an IRI". Only the strings would forbid the IRIs."""
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.owlgen"):
+        axioms = _axioms(f"attributes: {{code: {{any_of: [{{range: {other}}}, {{range: uriorcurie}}]}}}}")
+    assert not [axiom for axiom in axioms if " only " in axiom]
+    assert any("slot 'code' ranges over both literals and nodes" in m for m in caplog.messages) == warns
+
+
+@pytest.mark.parametrize("operand", ["{required: true}", "{value_presence: PRESENT}", "{required: false}"])
+def test_none_of_with_an_operand_that_every_value_meets_is_left_out(operand: str, caplog) -> None:
+    """No value avoids such an operand. Without it, an enclosing negation would exclude more."""
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.owlgen"):
+        assert _axioms(f"none_of: [{{slot_conditions: {{tags: {{none_of: [{operand}]}}}}}}]") == set()
+    assert "The none_of of slot 'tags' is left out, as OWL cannot state a constraint in it" in caplog.messages
+
+
+@pytest.mark.parametrize("slot", ["unit", "tags"])
+def test_nested_operators_on_literals_are_data_ranges(slot: str) -> None:
+    """The complement of a data range is an owl:datatypeComplementOf, also within another operator."""
+    condition = (
+        f"{{slot_conditions: {{{slot}: {{exactly_one_of: [{{equals_string_in: [m]}}, {{equals_string_in: [k]}}]}}}}}}"
+    )
+    g = OwlSchemaGenerator(
+        _CONDITION_SCHEMA + f"    any_of: [{condition}]\n", metaclasses=False, type_objects=False, metadata=False
+    ).as_graph()
+    assert len(list(g.subject_objects(OWL.datatypeComplementOf))) == 2
+    assert not list(g.subject_objects(OWL.complementOf))
+    data_ranges = {
+        g.value(r, OWL.allValuesFrom) for r in g.subjects(OWL.onProperty, URIRef(f"https://example.org/{slot}"))
+    }
+    unions = {x for x in data_ranges if g.value(x, OWL.unionOf)}
+    assert unions
+    assert all((x, RDF.type, RDFS.Datatype) in g for x in unions)
+
+
+@pytest.mark.parametrize("slot", ["leads to", "leads_to", "connects", "follows"])
+@pytest.mark.parametrize(
+    ("condition", "expected"),
+    [
+        ("{required: true}", "[{slot} some Thing]"),
+        ("{value_presence: ABSENT}", "not [{slot} some Thing]"),
+        ("{minimum_cardinality: 2}", None),
+        ("{maximum_cardinality: 2}", None),
+    ],
+)
+def test_condition_on_a_transitive_slot_states_no_cardinality(slot, condition, expected, caplog) -> None:
+    """OWL 2 DL allows a cardinality only for a simple property, one that is not transitive and neither has a
+    transitive inverse or subproperty (OWL 2 §11.1, §11.2)."""
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.owlgen"):
+        axioms = _axioms(f"none_of: [{{slot_conditions: {{{slot}: {condition}}}}}]")
+    if expected:
+        assert axioms == {f"not {expected.format(slot=slot.replace(' ', '_'))}"}
+    else:
+        assert axioms == set()
+        assert f"A cardinality in a condition on slot {slot!r} is left out" in caplog.text
+
+
+def test_exactly_one_of_a_class_is_a_necessary_condition() -> None:
+    """Each instance of the class meets one operand and not the others. ``owl:disjointUnionOf`` would also make
+    everything that meets one an instance of the class, and the operands disjoint everywhere (OWL 2 §9.1.4)."""
+    expressions = (
+        "exactly_one_of: [{slot_conditions: {unit: {required: true}}}, {slot_conditions: {value: {required: true}}}]"
+    )
+    assert _axioms(expressions) == {"(([unit min 1] and not [value min 1]) or ([value min 1] and not [unit min 1]))"}
+    graph = OwlSchemaGenerator(_CONDITION_SCHEMA + f"    {expressions}", metaclasses=False).as_graph()
+    assert not set(graph.subject_objects(OWL.disjointUnionOf))
+
+
+@pytest.mark.parametrize("operator", ["any_of", "exactly_one_of", "none_of"])
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "{slot_conditions: {unit: {equals_expression: '{value}'}}}",
+        "{slot_conditions: {part: {minimum_value: 3}}}",
+        "{is_a: Unknown}",
+    ],
+)
+def test_expression_with_an_untranslated_condition_is_left_out(operator: str, condition: str, caplog) -> None:
+    """Without the condition, the union would lose an operand and the negation would exclude more."""
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.owlgen"):
+        axioms = _axioms(f"{operator}: [{condition}, {{slot_conditions: {{unit: {{required: true}}}}}}]")
+    assert axioms == set()
+    assert f"The {operator} of class 'C' is left out, as OWL cannot state a constraint in it" in caplog.messages
+
+
+def test_a_union_with_an_operand_that_always_holds_adds_nothing() -> None:
+    """The global range of ``value`` already states the first operand. No node of the other one stays behind."""
+    options = {"metaclasses": False, "type_objects": False, "metadata": False, "skip_vacuous_local_range_axioms": True}
+    expression = (
+        "    any_of: [{slot_conditions: {value: {range: integer}}}, {slot_conditions: {unit: {required: true}}}]"
+    )
+    graphs = [OwlSchemaGenerator(_CONDITION_SCHEMA + text, **options).as_graph() for text in ("", expression)]
+    assert isomorphic(*graphs)
+
+
+def test_expressions_in_a_precondition_require_their_slots() -> None:
+    """The precondition of a rule requires its slots, so without them the rule does not apply."""
+    rule = """\
+rules:
+  - preconditions:
+      any_of:
+        - slot_conditions: {unit: {equals_string_in: [m]}}
+        - slot_conditions: {value: {minimum_value: 5}}
+    postconditions:
+      slot_conditions: {tags: {equals_string_in: [a]}}
+"""
+    precondition = '(([unit min 1] and [unit only {"m"}]) or ([value min 1] and [value only minInclusive 5]))'
+    assert _axioms(rule, subject=None) == {f'({precondition} and C) -> [tags some {{"a"}}]'}
+
+
+def _rule_axioms(preconditions: str, postconditions: str, **metaslots: bool) -> set[str]:
+    """The axioms of the rule of class ``C`` with these conditions and metaslots."""
+    rule = f"rules:\n  - preconditions: {{{preconditions}}}\n    postconditions: {{{postconditions}}}\n"
+    rule += "".join(f"    {name}: {str(value).lower()}\n" for name, value in metaslots.items())
+    return _axioms(rule, subject=None)
+
+
+def _rule_axiom(preconditions: str, postconditions: str, **metaslots: bool) -> str:
+    """The axiom of the rule of class ``C`` with these conditions, without the part "and C" of its precondition."""
+    (axiom,) = _rule_axioms(preconditions, postconditions, **metaslots)
+    return axiom.replace("(C and ", "(").replace(" and C) ->", ") ->")
+
+
+@pytest.mark.parametrize(
+    ("condition", "expected"),
+    [
+        # false without a value, so none_of holds then
+        ("none_of: [{slot_conditions: {unit: {equals_string: m}}}]", 'not ([unit min 1] and [unit only {"m"}])'),
+        (
+            "none_of: [{none_of: [{slot_conditions: {value: {minimum_value: 5}}}]}]",
+            "not not ([value min 1] and [value only minInclusive 5])",
+        ),
+        # no value is at most one value
+        ("none_of: [{slot_conditions: {tags: {maximum_cardinality: 1}}}]", "not [tags max 1]"),
+        ("none_of: [{slot_conditions: {tags: {minimum_cardinality: 2}}}]", "not [tags min 2]"),
+        ("none_of: [{slot_conditions: {tags: {value_presence: ABSENT}}}]", "not [tags max 0]"),
+    ],
+)
+def test_operators_of_a_rule_condition_read_an_absent_slot_as_false(condition: str, expected: str) -> None:
+    """A condition of a rule is false without a value, also under a negation, unless it only bounds the number."""
+    other = "slot_conditions: {unit: {equals_string_in: [u]}}"
+    assert _rule_axiom(condition, other) == f'({expected}) -> [unit some {{"u"}}]'
+    assert _rule_axiom(other, condition) == f'([unit some {{"u"}}]) -> {expected}'
+
+
+@pytest.mark.parametrize(
+    ("condition", "closed", "open_world"),
+    [
+        (
+            "any_of: [{slot_conditions: {unit: {equals_string: m}}}]",
+            '([unit min 1] and [unit only {"m"}])',
+            '[unit only {"m"}]',
+        ),
+        ("any_of: [{slot_conditions: {unit: {required: true}}}]", "[unit min 1]", "[unit min 1]"),
+        (
+            "any_of: [{slot_conditions: {tags: {minimum_cardinality: 2}}}]",
+            "[tags min 2]",
+            "([tags max 0] or [tags min 2])",
+        ),
+        (
+            "any_of: [{slot_conditions: {tags: {has_member: {equals_string: a}}}}]",
+            '[tags some {"a"}]',
+            '([tags max 0] or [tags some {"a"}])',
+        ),
+        ("slot_conditions: {unit: {equals_string: m}}", '[unit some {"m"}]', '[unit only {"m"}]'),
+        ("slot_conditions: {unit: {equals_string: m, required: true}}", '[unit some {"m"}]', '[unit some {"m"}]'),
+    ],
+)
+def test_open_world_postconditions_may_be_omitted(condition: str, closed: str, open_world: str) -> None:
+    """The postconditions of an ``open_world`` rule "may be omitted in instance data" (metamodel), its preconditions
+    decide as those of any rule."""
+    other = "slot_conditions: {value: {minimum_value: 5}}"
+    assert _rule_axiom(other, condition) == f"([value some minInclusive 5]) -> {closed}"
+    assert _rule_axiom(other, condition, open_world=True) == f"([value some minInclusive 5]) -> {open_world}"
+    assert _rule_axiom(condition, "is_a: Part", open_world=True) == f"({closed}) -> Part"
+
+
+def test_deactivated_rule_has_no_axiom() -> None:
+    """The metamodel says that "a deactivated rule is not executed by the rules engine"."""
+    conditions = ("slot_conditions: {unit: {equals_string: m}}", "slot_conditions: {value: {minimum_value: 5}}")
+    assert len(_rule_axioms(*conditions)) == 1
+    assert _rule_axioms(*conditions, deactivated=True) == set()
+
+
+def test_rule_condition_of_a_class_only() -> None:
+    """``is_a`` alone is a condition, too."""
+    unit = "slot_conditions: {unit: {equals_string: m}}"
+    assert _rule_axiom("is_a: Part", unit) == '(Part) -> [unit some {"m"}]'
+    assert _rule_axiom(unit, "is_a: Part") == '([unit some {"m"}]) -> Part'
+
+
+@pytest.mark.parametrize(
+    ("preconditions", "axioms"),
+    [
+        # every instance meets it
+        ("any_of: [{slot_conditions: {tags: {minimum_cardinality: 0}}}]", {'C -> [unit some {"m"}]'}),
+        # it states no condition, so the rule applies to nothing
+        ("description: always", set()),
+    ],
+)
+def test_rule_whose_preconditions_exclude_nothing(preconditions: str, axioms: set[str]) -> None:
+    """Preconditions that every instance meets are met, while a rule without a precondition has no effect."""
+    assert _rule_axioms(preconditions, "slot_conditions: {unit: {equals_string: m}}") == axioms
+
+
+def test_condition_of_a_rule_without_a_translation_is_left_out(caplog) -> None:
+    """Such a postcondition still requires a value, and a rule with such a precondition is left out as a whole. The
+    ``default_range`` takes the place of neither."""
+    unit = "slot_conditions: {unit: {equals_string: m}}"
+    expression = "slot_conditions: {value: {equals_expression: '5'}}"
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.owlgen"):
+        assert _rule_axiom(unit, expression) == '([unit some {"m"}]) -> [value some Literal]'
+        assert _rule_axioms(expression, unit) == set()
+    assert "equals_expression in a condition on slot 'value' has no OWL translation" in caplog.messages
+
+
+@pytest.mark.parametrize(
+    ("condition", "open_world", "filler"),
+    [
+        ("value: {equals_expression: '5', required: true}", False, "[value some Literal]"),
+        ("value: {equals_expression: '5', required: true}", True, "[value some Literal]"),
+        ("part: {pattern: '^ex:'}", False, "[part some Thing]"),
+        ("value: {equals_expression: '5', required: false}", False, None),
+        ("value: {equals_expression: '5'}", True, None),
+    ],
+)
+def test_postcondition_without_a_translation_keeps_the_presence_it_requires(
+    condition: str, open_world: bool, filler: str | None
+) -> None:
+    """What OWL cannot state about a value does not change whether the condition requires one."""
+    axioms = _rule_axioms(
+        "slot_conditions: {unit: {equals_string: m}}", f"slot_conditions: {{{condition}}}", open_world=open_world
+    )
+    assert axioms == ({f'(C and [unit some {{"m"}}]) -> {filler}'} if filler else set())
+
+
+@pytest.mark.parametrize("name", ["integer", "Nope"])
+def test_is_a_of_a_rule_that_names_no_class_is_left_out(name: str, caplog) -> None:
+    """No instance is known to meet such a precondition, so its rule is left out, and it restricts nothing elsewhere."""
+    unit = "slot_conditions: {unit: {equals_string: m}}"
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.owlgen"):
+        assert _rule_axioms(f"is_a: {name}", unit) == set()
+        assert _rule_axioms(unit, f"is_a: {name}") == set()
+        assert _axioms(f"classification_rules: [{{is_a: {name}}}]", subject=None) == set()
+    assert f"is_a '{name}' in a class expression is not a class; it is left out" in caplog.messages
+
+
+def test_every_instance_meets_is_a_of_any() -> None:
+    """Every value is an instance of ``linkml:Any``, which no individual states."""
+    unit = "slot_conditions: {unit: {equals_string: m}}"
+    assert _rule_axioms("is_a: Any", unit) == {'C -> [unit some {"m"}]'}
+    assert _rule_axioms(unit, "is_a: Any") == set()
+
+
+def test_range_expression_in_a_rule_has_the_form_of_its_side() -> None:
+    """A rule fires when its preconditions are definitely true and is violated when its postconditions are
+    definitely false, so only in the former does a condition on the object need its slot."""
+    other = "slot_conditions: {unit: {equals_string_in: [u]}}"
+    on_part = "slot_conditions: {part: {range_expression: {slot_conditions: {unit: {equals_string_in: [m]}}}}}"
+    assert _rule_axiom(on_part, other) == ('([part some ([unit min 1] and [unit only {"m"}])]) -> [unit some {"u"}]')
+    assert _rule_axiom(other, on_part) == '([unit some {"u"}]) -> [part some [unit only {"m"}]]'
+
+
+@pytest.mark.parametrize(
+    ("slot", "operands", "filler"),
+    [
+        ("unit", "{range: string}, {equals_expression: '{value}'}", "Literal"),
+        ("part", "{equals_string: 'ex:p'}, {equals_string: z}", "Thing"),
+    ],
+)
+def test_default_range_does_not_replace_operands_in_a_rule(slot: str, operands: str, filler: str) -> None:
+    """A postcondition whose union OWL cannot state still requires a value, of any kind."""
+    axiom = _rule_axiom(
+        "slot_conditions: {tags: {equals_string_in: [a]}}", f"slot_conditions: {{{slot}: {{any_of: [{operands}]}}}}"
+    )
+    assert axiom == f'([tags some {{"a"}}]) -> [{slot} some {filler}]'
+
+
+@pytest.mark.parametrize("slot", ["unit", "tags"])
+def test_equals_string_on_literals_is_the_value_not_a_pattern(slot: str) -> None:
+    """The value itself (``owl:oneOf``, OWL 2 §7.4): ``xsd:pattern`` would read ``C++`` as a regular expression."""
+    assert _axioms(f"any_of: [{{slot_conditions: {{{slot}: {{equals_string: C++}}}}}}]") == {f'[{slot} only {{"C++"}}]'}
+    assert _axioms("slot_usage: {tags: {has_member: {equals_string: C++}}}") == {'[tags some {"C++"}]'}
+
+
+def test_facet_on_nodes_is_left_out_with_a_warning(caplog) -> None:
+    """A facet restricts literals (OWL 2 §7.5), not the IRI of a node."""
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.owlgen"):
+        assert _axioms("all_of: [{slot_conditions: {part: {pattern: '^ex:'}}}]") == set()
+        message = "Pattern '^ex:' is on values that are not literals; no xsd:pattern restricts them"
+        assert caplog.messages == [message]
+
+
+@pytest.mark.parametrize(
+    ("condition", "filler"),
+    [
+        ("{range: Category, equals_string: x}", "(Category and {a})"),
+        ("{range: Category, equals_string_in: [x, y]}", "(({a} or {b}) and Category)"),
+        ("{range: Kind, equals_string: x}", "(Kind and a)"),
+        ("{equals_string_in: ['ex:p', 'ex:q']}", "({p} or {q})"),
+    ],
+)
+def test_equals_string_on_nodes_is_the_permissible_value(condition: str, filler: str) -> None:
+    """Where an enum narrows a slot whose values are nodes, a permissible value stands for its individual
+    (``owl:oneOf``, OWL 2 §8.1.4) or its class, not for its text."""
+    expressions = f"none_of: [{{slot_conditions: {{part: {condition}}}}}]"
+    assert _axioms(expressions) == {f"not ([part min 1] and [part only {filler}])"}
+
+
+@pytest.mark.parametrize(
+    ("condition", "expected"),
+    [
+        ("{range: Category, equals_string: z}", "a permissible value of enum 'Category'"),
+        ("{equals_string: z}", "an IRI or a CURIE"),
+        ("{equals_string_in: ['ex:p', z]}", "an IRI or a CURIE"),
+    ],
+)
+def test_equals_string_that_names_no_node_is_left_out(condition: str, expected: str, caplog) -> None:
+    """Such a value would be written as a relative IRI, which RDF does not have (RDF 1.1 Concepts §3.2)."""
+    with caplog.at_level(logging.WARNING, logger="linkml.generators.owlgen"):
+        assert _axioms(f"none_of: [{{slot_conditions: {{part: {condition}}}}}]") == set()
+    assert f"'z' is not {expected}; it is not translated" in caplog.messages
+
+
+def test_every_operator_of_a_condition_is_translated_or_leaves_its_expression_out() -> None:
+    """An operator that a later metamodel adds must be classified, or a union could lose an operand silently."""
+    translated = {
+        "range", "range_expression", "all_members", "has_member", "any_of", "all_of", "exactly_one_of", "none_of",
+        "required", "value_presence", "minimum_cardinality", "maximum_cardinality", "exact_cardinality",
+        "minimum_value", "maximum_value", "equals_number", "equals_string", "equals_string_in",
+        "pattern", "structured_pattern",
+    }  # fmt: skip
+    not_a_constraint = {"recommended", "multivalued", "inlined", "inlined_as_list", "unit", "implicit_prefix"}
+    operators = {f.name for f in fields(SlotExpression)} - not_a_constraint
+    assert operators - translated == set(OwlSchemaGenerator._UNTRANSLATED_OPERATORS)
