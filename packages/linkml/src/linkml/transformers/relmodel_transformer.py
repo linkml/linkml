@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Iterable
 from copy import copy
 from dataclasses import dataclass, field
 
@@ -107,6 +108,24 @@ class MultivaluedScalar(RelationalMapping):
 
 def add_attribute(attributes: dict[str, SlotDefinition], tgt_slot: SlotDefinition) -> None:
     attributes[tgt_slot.name] = tgt_slot
+
+
+def _allocate_unique_attribute_name(
+    existing_names: Iterable[str],
+    preferred: str,
+    fallbacks: Iterable[str] = (),
+) -> str:
+    """Return a deterministic name that does not collide case-insensitively with ``existing_names``."""
+    taken_lower = {name.lower() for name in existing_names}
+    candidates = [candidate for candidate in (preferred, *fallbacks) if candidate]
+    for candidate in candidates:
+        if candidate.lower() not in taken_lower:
+            return candidate
+    base = candidates[-1] if candidates else preferred
+    suffix = 1
+    while f"{base}_{suffix}".lower() in taken_lower:
+        suffix += 1
+    return f"{base}_{suffix}"
 
 
 def add_annotation(element: Definition, tag: str, value: str) -> None:
@@ -279,6 +298,11 @@ class RelationalModelTransformer:
                         # we can make Address.Person_id
                         backref_slot.inverse = slot_name
                         backref_class = target.classes[slot_range]
+                        backref_slot.name = _allocate_unique_attribute_name(
+                            backref_class.attributes.keys(),
+                            preferred=f"{c.name}_{pk_slot.name}",
+                            fallbacks=(f"{c.name}_{slot_name}_{pk_slot.name}",),
+                        )
                         add_attribute(backref_class.attributes, backref_slot)
                         # In SQLA, corresponds to source_class.source_slot = relationship(target_class)
                         mappings.append(
@@ -294,7 +318,11 @@ class RelationalModelTransformer:
                             if len(backref_key_slots) > 1:
                                 raise ValueError(f"Multiple keys for {c.name}: {backref_key_slots}")
                             backref_key_slot = backref_key_slots[0]
-                            unique_key_name = f"{c.name}_{backref_key_slot.name}"
+                            unique_key_name = _allocate_unique_attribute_name(
+                                backref_class.unique_keys.keys(),
+                                preferred=f"{c.name}_{backref_key_slot.name}",
+                                fallbacks=(f"{c.name}_{slot_name}_{backref_key_slot.name}",),
+                            )
                             backref_class.unique_keys[unique_key_name] = UniqueKey(
                                 unique_key_name=unique_key_name,
                                 unique_key_slots=[backref_slot.name, backref_key_slot.name],
@@ -313,11 +341,19 @@ class RelationalModelTransformer:
                             ],
                             comments=[f"Linking class generated from {cn}.{slot_name}"],
                         )
-                        slot.name = sn_singular
+                        backref_slot.name = _allocate_unique_attribute_name(
+                            (sn_singular,),
+                            preferred=f"{c.name}_{pk_slot.name}",
+                            fallbacks=(f"{c.name}_{slot_name}_{pk_slot.name}",),
+                        )
+                        add_attribute(linker_class.attributes, backref_slot)
+                        slot.name = _allocate_unique_attribute_name(
+                            linker_class.attributes.keys(),
+                            preferred=sn_singular,
+                        )
                         # On the linking table, it's inlined.
                         # This triggers that the slot.name gets appended with the pk column name on the target side
                         slot.inlined = True
-                        add_attribute(linker_class.attributes, backref_slot)
                         add_attribute(linker_class.attributes, slot)
                         slot.slot_uri = "rdf:object"
                         target.classes[linker_class.name] = linker_class
@@ -340,7 +376,7 @@ class RelationalModelTransformer:
                                 MultivaluedScalar(
                                     source_class=cn,
                                     source_slot=src_slot.name,
-                                    target_slot=sn_singular,
+                                    target_slot=slot.name,
                                     join_class=linker_class.name,
                                 )
                             )
@@ -356,10 +392,10 @@ class RelationalModelTransformer:
         # add PK and FK anns
         target_sv.set_modified()
         fk_policy = self.foreign_key_policy
-        forward_map = {}
         for class_index, c in enumerate(target.classes.values(), start=1):
             if self.foreign_key_policy == ForeignKeyPolicy.NO_FOREIGN_KEYS:
                 continue
+            forward_map = {}
             pk_slot = target_sv.get_identifier_slot(c.name)
             for a in list(c.attributes.values()):
                 if pk_slot is None or a.name == pk_slot.name:
@@ -380,12 +416,22 @@ class RelationalModelTransformer:
                     ):
                         # if it is already an injected backref, no need to re-inject
                         if "backref" not in a.annotations:
-                            del c.attributes[a.name]
                             original_name = a.name
+                            del c.attributes[original_name]
                             if "forwardref" not in a.annotations:
                                 add_annotation(a, "original_slot", original_name)
-                            a.alias = f"{a.name}_{tc_pk_slot.name}"
-                            a.name = a.alias
+                            fallbacks = (
+                                (f"{original_name}_{tc.name}_{tc_pk_slot.name}",)
+                                if original_name.lower() != tc.name.lower()
+                                else ()
+                            )
+                            new_name = _allocate_unique_attribute_name(
+                                c.attributes.keys(),
+                                preferred=f"{original_name}_{tc_pk_slot.name}",
+                                fallbacks=fallbacks,
+                            )
+                            a.alias = new_name
+                            a.name = new_name
                             c.attributes[a.name] = a
                             forward_map[original_name] = a.name
                     ann = Annotation("foreign_key", f"{tc.name}.{tc_pk_slot.name}")
@@ -472,13 +518,14 @@ class RelationalModelTransformer:
         """
         c = sv.get_class(cn)
         candidate_names = ["id", "uid", "identifier", "pk"]
-        valid_candidate_names = [n for n in candidate_names if n not in c.attributes]
+        existing_lower = {k.lower() for k in c.attributes}
+        valid_candidate_names = [n for n in candidate_names if n.lower() not in existing_lower]
         if not valid_candidate_names:
             raise ValueError(f"Cannot add primary key to class {cn}: no valid candidate names")
         pk = SlotDefinition(name=valid_candidate_names[0], identifier=True, required=True, range="integer")
         add_annotation(pk, "dcterms:conformsTo", "rr:BlankNode")
         add_annotation(pk, "autoincrement", "true")
-        if pk.name in c.attributes:
+        if pk.name.lower() in existing_lower:
             raise ValueError(
                 f"Cannot inject primary key {pk.name} as a non-unique attribute with this name already exists in {cn}"
             )
