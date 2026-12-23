@@ -5,7 +5,7 @@ PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
 PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
 PREFIX linkml: <https://w3id.org/linkml/>
-PREFIX schema1: <http://schema.org/>
+PREFIX schema: <http://schema.org/>
 PREFIX core: <https://w3id.org/linkml/tests/core/>
 
 
@@ -155,7 +155,7 @@ core:Agent CLOSED {
 <Company> CLOSED {
     (  $<Company_tes> (  &<Organization_tes> ;
           rdf:type [ <Organization> ] ? ;
-          schema1:ceo @<Person> ?
+          schema:ceo @<Person> ?
        ) ;
        rdf:type [ <Company> ]
     )

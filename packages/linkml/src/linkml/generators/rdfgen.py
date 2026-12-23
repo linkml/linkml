@@ -21,6 +21,7 @@ from linkml._version import __version__
 from linkml.generators.jsonldgen import JSONLDGenerator
 from linkml.utils.generator import Generator, shared_arguments
 from linkml_runtime.linkml_model import SchemaDefinition
+from linkml_runtime.utils.namespaces import bind_schema_prefixes
 from linkml_runtime.utils.rdf_canonicalize import canonicalize_rdf_graph
 
 #: ``@context`` string entries whose URI scheme is in this set are kept when
@@ -121,6 +122,7 @@ class RDFGenerator(Generator):
             base=str(self.namespaces._base),
             prefix=True,
         )
+        bind_schema_prefixes(graph, self.schema)
         if output:
             out = self._data(graph)
             with open(output, "w", encoding="UTF-8") as outf:

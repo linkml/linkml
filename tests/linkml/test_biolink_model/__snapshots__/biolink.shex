@@ -5,9 +5,9 @@ PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
 PREFIX linkml: <https://w3id.org/linkml/>
-PREFIX schema1: <http://schema.org/>
+PREFIX schema: <http://schema.org/>
 PREFIX UO: <http://purl.obolibrary.org/obo/UO_>
-PREFIX dcterms: <http://purl.org/dc/terms/>
+PREFIX dct: <http://purl.org/dc/terms/>
 
 
 <ChemicalFormulaValue> xsd:string
@@ -1298,7 +1298,7 @@ linkml:Sparqlpath xsd:string
     (  $<DatasetSummary_tes> (  &<InformationContentEntity_tes> ;
           rdf:type [ <InformationContentEntity> ] ? ;
           <source_web_page> @<String> ? ;
-          schema1:logo @<String> ?
+          schema:logo @<String> ?
        ) ;
        rdf:type [ <DatasetSummary> ]
     )
@@ -1309,7 +1309,7 @@ linkml:Sparqlpath xsd:string
           rdf:type [ <InformationContentEntity> ] ? ;
           <has_dataset> @<Dataset> ? ;
           <ingest_date> @<String> ? ;
-          dcterms:distribution @<DatasetDistribution> ?
+          dct:distribution @<DatasetDistribution> ?
        ) ;
        rdf:type [ <DatasetVersion> ]
     )
@@ -1551,7 +1551,7 @@ linkml:Sparqlpath xsd:string
           <category> @<Uriorcurie> * ;
           rdf:type @<String> * ;
           rdfs:label @<LabelType> ? ;
-          dcterms:description @<NarrativeText> ? ;
+          dct:description @<NarrativeText> ? ;
           <has_attribute> @<Attribute> * ;
           <deprecated> @<Boolean> ?
        ) ;
@@ -3834,7 +3834,7 @@ linkml:Sparqlpath xsd:string
              <summary> @<String> ? ;
              <keywords> @<String> * ;
              <mesh_terms> @<Uriorcurie> * ;
-             dcterms:type @<String> + ;
+             dct:type @<String> + ;
              rdfs:label @<LabelType> ?
           ) ;
           rdf:type [ <Publication> ]

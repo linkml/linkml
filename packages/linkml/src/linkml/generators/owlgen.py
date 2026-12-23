@@ -43,6 +43,7 @@ from linkml_runtime.linkml_model.meta import (
 )
 from linkml_runtime.utils.formatutils import camelcase, underscore
 from linkml_runtime.utils.introspection import package_schemaview
+from linkml_runtime.utils.namespaces import bind_schema_prefixes
 from linkml_runtime.utils.rdf_canonicalize import canonicalize_rdf_graph
 from linkml_runtime.utils.rdf_terms import link_iri, type_term, value_term
 
@@ -485,8 +486,7 @@ class OwlSchemaGenerator(Generator):
         self.graph = graph
         for prefix in self.metamodel.schema.emit_prefixes:
             self.graph.bind(prefix, self.metamodel.namespaces[prefix])
-        for pfx in schema.prefixes.values():
-            self.graph.namespace_manager.bind(pfx.prefix_prefix, URIRef(pfx.prefix_reference))
+        bind_schema_prefixes(self.graph, schema)
         graph.add((base, RDF.type, OWL.Ontology))
 
         # Add main schema elements
