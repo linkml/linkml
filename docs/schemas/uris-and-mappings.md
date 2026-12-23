@@ -86,6 +86,9 @@ If class and slot uris are omitted, then they are still generated behind the sce
 
 For example, if Person did not declare a class_uri, then a CURIE `personinfo:Person` would be used, which would expand to `https://w3id.org/linkml/examples/personinfo/Person`
 
+`default_prefix` is the name of a declared prefix or a namespace. `default_prefix: https://w3id.org/linkml/examples/personinfo/`
+gives the same URIs. A schema without a `default_prefix` uses its `id` as the namespace, followed by a `/` if the `id` does not end in a separator.
+
 
 ## Enumerations and the meaning slot
 

@@ -19,7 +19,7 @@ from linkml.generators.shacl.shacl_ifabsent_processor import ShaclIfAbsentProces
 from linkml.utils.generator import Generator, shared_arguments
 from linkml.utils.language_tags import LanguageTagResolver
 from linkml_runtime.linkml_model.meta import ClassDefinition, ElementName, PresenceEnum
-from linkml_runtime.utils.formatutils import underscore
+from linkml_runtime.utils.formatutils import underscore, uri_for
 from linkml_runtime.utils.rdf_canonicalize import canonicalize_rdf_graph
 from linkml_runtime.utils.rdf_terms import TermKind, type_term, value_term
 from linkml_runtime.utils.yamlutils import TypedNode, extended_float, extended_int, extended_str
@@ -254,12 +254,7 @@ class ShaclGenerator(Generator):
                 self._add_annotations(shape_pv, c)
             order = 0
             for s in sv.class_induced_slots(c.name):
-                # fixed in linkml-runtime 1.1.3
-                if s.name in sv.element_by_schema_map():
-                    slot_uri = URIRef(sv.get_uri(s, expand=True))
-                else:
-                    pfx = sv.schema.default_prefix
-                    slot_uri = URIRef(sv.expand_curie(f"{pfx}:{underscore(s.name)}"))
+                slot_uri = URIRef(sv.get_uri(s, expand=True))
                 pnode = BNode()
                 shape_pv(SH.property, pnode)
 
@@ -670,13 +665,13 @@ class ShaclGenerator(Generator):
 
         Mirrors the resolution logic used for ``sh:path`` in the main slot loop:
         prefer ``sv.get_uri()`` for slots registered in the schema map, fall
-        back to ``default_prefix:underscored_name``.
+        back to the default namespace and the underscored name.
         """
         slot = sv.get_slot(slot_name)
         if slot and slot_name in sv.element_by_schema_map():
             return sv.get_uri(slot, expand=True)
         pfx = sv.schema.default_prefix
-        return sv.expand_curie(f"{pfx}:{underscore(slot_name)}")
+        return sv.expand_curie(uri_for(pfx, underscore(slot_name)))
 
     def _add_class(self, func: Callable, r: ElementName) -> None:
         """Add a class/shape constraint for range class *r*.

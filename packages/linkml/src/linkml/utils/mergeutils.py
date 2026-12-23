@@ -123,6 +123,8 @@ def set_from_schema(schema: SchemaDefinition) -> None:
                 fragment = camelcase(t[k].name)
             if schema.default_prefix in schema.prefixes:
                 ns = schema.prefixes[schema.default_prefix].prefix_reference
+            elif ":" in str(schema.default_prefix):
+                ns = schema.default_prefix  # a namespace, not the name of a prefix
             else:
                 ns = str(URIRef(schema.id) + "/")
             t[k].definition_uri = f"{ns}{fragment}"
