@@ -138,6 +138,13 @@ metamodel class. The error message lists the names that can be excluded.
 ``--ontology-uri-suffix`` (``.owl.ttl`` by default) appended. Use ``--ontology-uri-suffix ""``
 to make the two the same.
 
+Prefix normalization
+^^^^^^^^^^^^^^^^^^^^
+
+``--normalize-prefixes`` writes the conventional names of well-known namespaces, the same in
+every generator; see :ref:`prefix-normalization`.
+
+
 Enums and PermissibleValues
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
