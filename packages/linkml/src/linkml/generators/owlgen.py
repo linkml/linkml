@@ -3,7 +3,7 @@
 import logging
 import os
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, field
 from enum import Enum, unique
@@ -20,6 +20,13 @@ from rdflib.plugin import plugins as rdflib_plugins
 from linkml import METAMODEL_NAMESPACE_NAME
 from linkml._version import __version__
 from linkml.generators.common.annotations import declared_annotation
+from linkml.generators.common.class_expression import (
+    CLASS_EXPRESSION_OPERATORS,
+    is_any,
+    rule_value_bounds,
+    states_condition,
+    value_bounds,
+)
 from linkml.utils.deprecation import XSD_ANYURI_AS_IRI_OPTION, deprecation_warning
 from linkml.utils.generator import Generator, shared_arguments
 from linkml.utils.language_tags import LanguageTagResolver
@@ -172,6 +179,12 @@ class OwlSchemaGenerator(Generator):
 
     node_owltypes: defaultdict[OWL_EXPRESSION, set[OWL_TYPE]] = field(default_factory=lambda: defaultdict(set))
     """rdfs:Datatype, owl:Thing"""
+
+    _omissions: int = field(default=0, init=False, repr=False)
+    """Number of constraints left out so far, as OWL cannot state them (see :meth:`_unless_omitted`)"""
+
+    _UNTRANSLATED_OPERATORS: ClassVar[tuple[str, ...]] = ("array", "bindings", "enum_range", "equals_expression")
+    """The constraints of a slot expression that are not translated to OWL"""
 
     simplify: bool = True
     """Reduce complex expressions to simpler forms"""
@@ -733,28 +746,39 @@ class OwlSchemaGenerator(Generator):
                 Collection(self.graph, uk_props_listnode, uk_props)
                 self.graph.add((subject_expr, OWL.hasKey, uk_props_listnode))
 
-        def condition_to_bnode(expr: AnonymousClassExpression) -> OWL_EXPRESSION | None:
+        def condition_to_bnode(
+            expr: AnonymousClassExpression | None, definite: bool, open_world: bool = False
+        ) -> OWL_EXPRESSION | None:
             # inner function: translate a LinkML class expression to an OWL class expression.
-            ixn_listnode = self.transform_class_expression(expr, quantifier_predicate=OWL.someValuesFrom)
-            if not ixn_listnode:
-                return None
-            if expr.is_a:
-                ixn_listnode = self._intersection_of([ixn_listnode, self._class_uri(expr.is_a)])
-            return ixn_listnode
+            # A rule fires when its preconditions are definitely true and is violated when its
+            # postconditions are definitely false.
+            node = self.transform_class_expression(
+                expr, quantifier_predicate=OWL.someValuesFrom, definite=definite, open_world=open_world
+            )
+            return self._intersection_of(self._present([node, self._named_class(expr) if expr else None]))
 
         # rules yield OWL GCI subClassOf axioms
         for rule in cls.rules:
-            pre_node = condition_to_bnode(rule.preconditions)
+            # "a deactivated rule is not executed by the rules engine" (metamodel)
+            if rule.deactivated or not states_condition(rule.preconditions):
+                continue
+            # Preconditions that every instance meets add nothing to the class.
+            pre_node = self._unless_omitted(
+                f"A rule of {cls.name!r}", lambda: condition_to_bnode(rule.preconditions, True) or subject_expr
+            )
             if not pre_node:
                 continue
-            pre_node = self._intersection_of([pre_node, subject_expr])
-            post_node = condition_to_bnode(rule.postconditions)
+            if pre_node != subject_expr:
+                pre_node = self._intersection_of([pre_node, subject_expr])
+            post_node = condition_to_bnode(rule.postconditions, False, bool(rule.open_world))
             if not post_node:
                 continue
             self.graph.add((pre_node, RDFS.subClassOf, post_node))
         # classification rules yield OWL GCI subClassOf axioms
         for expr in cls.classification_rules:
-            ixn_listnode = condition_to_bnode(expr)
+            ixn_listnode = self._unless_omitted(
+                f"A classification rule of {cls.name!r}", lambda: condition_to_bnode(expr, True)
+            )
             if not ixn_listnode:
                 continue
             self.graph.add((ixn_listnode, RDFS.subClassOf, subject_expr))
@@ -842,10 +866,22 @@ class OwlSchemaGenerator(Generator):
         own_slots.sort(key=lambda x: x.name)
         return own_slots
 
+    def _named_class(self, expr: AnonymousClassExpression) -> URIRef | None:
+        """The class that ``is_a`` of *expr* names, or None if there is none that would exclude an instance."""
+        if not expr.is_a or is_any(self.schemaview, expr.is_a):
+            return None
+        if expr.is_a not in self.schemaview.all_classes():
+            self._omissions += 1
+            logger.warning(f"is_a {expr.is_a!r} in a class expression is not a class; it is left out")
+            return None
+        return self._class_uri(expr.is_a)
+
     def transform_class_expression(
         self,
         cls: ClassDefinition | AnonymousClassExpression | None,
         quantifier_predicate: URIRef = OWL.allValuesFrom,
+        definite: bool = False,
+        open_world: bool | None = None,
     ) -> OWL_EXPRESSION | None:
         """
         Transform a LinkML class expression into an OWL expression.
@@ -854,9 +890,18 @@ class OwlSchemaGenerator(Generator):
         are recursively transformed (each such inner expression is
         an anonymous expression)
 
+        A condition on a slot says nothing about an instance without that slot, unless it states
+        presence, so an expression has a "not false" and a "definitely true" form
+        (:mod:`~linkml.generators.common.class_expression`). ``only`` holds without a value, so in
+        the second form such a condition also states that there is one.
+
         :param cls: LinkML class expression (anonymous if called recursively)
         :param quantifier_predicate:
-        :return: blank node representing the OWL expression
+        :param definite: whether to give the "definitely true" form, as under a negation
+        :param open_world: for a condition of a rule, whether it may be omitted in instance data, as the
+            postconditions of an ``open_world`` rule. An absent slot is then read as
+            :func:`~linkml.generators.common.class_expression.rule_value_bounds` defines
+        :return: blank node representing the OWL expression, or None if every individual satisfies it
         """
         if cls is None:
             cls = AnonymousClassExpression()
@@ -864,42 +909,46 @@ class OwlSchemaGenerator(Generator):
         sv = self.schemaview
         own_slots = self.get_own_slots(cls)
         owl_exprs: list[OWL_EXPRESSION] = []
+        expr_owner = f"class {cls.name!r}" if isinstance(cls, ClassDefinition) else "a class expression"
+
+        def operands(exprs: Sequence[AnonymousClassExpression], definite: bool) -> list[OWL_EXPRESSION]:
+            return [
+                self.transform_class_expression(x, definite=definite, open_world=open_world) or OWL.Thing for x in exprs
+            ]
+
+        def union() -> OWL_VALUE | None:
+            exprs = operands(cls.any_of, definite)
+            return None if OWL.Thing in exprs else self._union_of(exprs)
+
+        def exactly_one() -> OWL_VALUE | None:
+            # One operand is definitely true and no other is. Each use of an operand gets its own
+            # nodes, since the RDF mapping generates fresh ones each time (OWL 2 Mapping to RDF Graphs §2.1).
+            alternatives = []
+            for i, x in enumerate(cls.exactly_one_of):
+                rest = cls.exactly_one_of[:i] + cls.exactly_one_of[i + 1 :]
+                negated = [self._complement_of_union_of(operands(rest, True))] if rest else []
+                alternatives.append(self._intersection_of(operands([x], True) + negated))
+            return self._union_of(alternatives)
+
+        # A condition of a class expression, unlike a slot of a class or a condition of a rule, states
+        # no more than it sets.
+        is_condition = isinstance(cls, AnonymousClassExpression) and quantifier_predicate == OWL.allValuesFrom
+        if is_condition:
+            owl_exprs.append(self._named_class(cls))
         if cls.any_of:
-            any_of_expr = self._union_of([self.transform_class_expression(x) for x in cls.any_of])
-            if any_of_expr:
-                owl_exprs.append(any_of_expr)
+            owl_exprs.append(self._unless_omitted(f"The any_of of {expr_owner}", union, weaker=True))
         if cls.exactly_one_of:
-            sub_exprs: list[OWL_EXPRESSION] = self._present(
-                self.transform_class_expression(x) for x in cls.exactly_one_of
-            )
-            if isinstance(cls, ClassDefinition):
-                cls_uri = self._class_uri(cls.name)
-                listnode = BNode()
-                Collection(graph, listnode, sub_exprs)
-                graph.add((cls_uri, OWL.disjointUnionOf, listnode))
-            else:
-                sub_sub_exprs: list[OWL_EXPRESSION] = []
-                for i, x in enumerate(cls.exactly_one_of):
-                    operand_expr = self.transform_class_expression(x)
-                    if not operand_expr:
-                        continue
-                    rest = cls.exactly_one_of[0:i] + cls.exactly_one_of[i + 1 :]
-                    neg_expr = self._complement_of_union_of([self.transform_class_expression(nx) for nx in rest])
-                    pos_expr = self._intersection_of([operand_expr, neg_expr])
-                    if pos_expr:
-                        sub_sub_exprs.append(pos_expr)
-                union_expr = self._union_of(sub_sub_exprs)
-                if union_expr:
-                    owl_exprs.append(union_expr)
-                # owl_exprs.extend(sub_exprs)
+            owl_exprs.append(self._unless_omitted(f"The exactly_one_of of {expr_owner}", exactly_one))
         if cls.all_of:
-            all_of_expr = self._intersection_of([self.transform_class_expression(x) for x in cls.all_of])
-            if all_of_expr:
-                owl_exprs.append(all_of_expr)
+            owl_exprs.append(self._intersection_of([x for x in operands(cls.all_of, definite) if x != OWL.Thing]))
         if cls.none_of:
-            none_of_expr = self._complement_of_union_of([self.transform_class_expression(x) for x in cls.none_of])
-            if none_of_expr:
-                owl_exprs.append(none_of_expr)
+            owl_exprs.append(
+                self._unless_omitted(
+                    f"The none_of of {expr_owner}",
+                    lambda: self._complement_of_union_of(operands(cls.none_of, not definite)),
+                )
+            )
+        owl_exprs = self._present(owl_exprs)
         for slot in own_slots:
             if self.is_annotation_property(self._resolved_slot(slot, cls)):
                 if isinstance(cls, AnonymousClassExpression):
@@ -910,8 +959,22 @@ class OwlSchemaGenerator(Generator):
                 owltypes = self.slot_node_owltypes(sv.get_slot(slot.name), owning_class=cls)
             else:
                 owltypes = self.slot_node_owltypes(slot, owning_class=cls)
-            x = self.transform_class_slot_expression(cls, slot, slot, owltypes)
-            if not x:
+            omissions = self._omissions
+            x = self.transform_class_slot_expression(cls, slot, slot, owltypes, definite)
+            slot_uri = self._prop_uri(slot)
+            top_slot = sv.get_slot(slot.name) if slot.name in sv.all_slots() else slot
+            requires_value = False
+            if open_world is not None and not is_condition:
+                min_card, _, may_be_absent = rule_value_bounds(slot, definite, open_world)
+                requires_value = min_card > 0 and not may_be_absent
+            # Without a value it requires, a postcondition of an open_world rule holds.
+            predicate = OWL.allValuesFrom if open_world and not requires_value else quantifier_predicate
+            has_operands = any(getattr(slot, operator) for operator in CLASS_EXPRESSION_OPERATORS)
+            if not x and (has_operands or (open_world is not None and self._omissions > omissions)):
+                # The slot says what its values are, so the default_range does not take the place of that.
+                if requires_value:
+                    x = OWL.Thing if self.slot_owl_type(top_slot) == OWL.ObjectProperty else RDFS.Literal
+            elif not x and not is_condition:
                 range = sv.schema.default_range
                 if range and OWL.Thing not in owltypes:
                     if range in sv.all_types():
@@ -925,23 +988,35 @@ class OwlSchemaGenerator(Generator):
                         # x = self._class_uri(range)
                 else:
                     x = OWL.Thing
-            slot_uri = self._prop_uri(slot)
-            if slot.name in sv.all_slots():
-                top_slot = sv.get_slot(slot.name)
-            else:
-                top_slot = slot
-            if not (
+            if x and not (
                 quantifier_predicate == OWL.allValuesFrom
                 and self.skip_vacuous_local_range_axioms
                 and self._is_vacuous_avf_filler(top_slot, x)
             ):
                 avf = BNode()
                 graph.add((avf, RDF.type, OWL.Restriction))
-                graph.add((avf, quantifier_predicate, x))
+                graph.add((avf, predicate, x))
                 graph.add((avf, OWL.onProperty, slot_uri))
                 owl_exprs.append(avf)
+            if is_condition:
+                if open_world is None:
+                    (min_card, max_card), may_be_absent = value_bounds(slot, definite), False
+                else:
+                    min_card, max_card, may_be_absent = rule_value_bounds(slot, definite, open_world)
+                bounds: list[OWL_EXPRESSION | None] = []
+                if slot.has_member is not None:
+                    member = self._has_member_restriction(cls, slot, slot_uri, owltypes, definite)
+                    if member is not None:
+                        bounds.append(member)
+                        min_card = 0 if min_card == 1 else min_card  # a member is a value
+                bounds = self._present(bounds + self._condition_bounds(slot, slot_uri, min_card, max_card))
+                if may_be_absent and bounds:
+                    absent = self._condition_bounds(slot, slot_uri, 0, 0)
+                    bounds = [self._union_of([*absent, self._intersection_of(bounds)])]
+                owl_exprs.extend(bounds)
+                continue
             if isinstance(cls, AnonymousClassExpression):
-                # cardinality constraints only belong at the top level
+                # the condition of a rule is translated from its values only
                 continue
 
             ### Cardinality axioms
@@ -981,19 +1056,101 @@ class OwlSchemaGenerator(Generator):
                     f"but multivalued is not set; assuming multivalued=True."
                 )
             # generate axioms
-            if self.consolidate_cardinality_axioms and min_card is not None and min_card == max_card:
-                owl_exprs.append(self._add_cardinality_restriction(slot_uri, OWL.cardinality, min_card))
-            else:
-                if not (self.skip_vacuous_min_zero_cardinality_axioms and min_card == 0):
-                    owl_exprs.append(self._add_cardinality_restriction(slot_uri, OWL.minCardinality, min_card))
-                if max_card is not None:
-                    owl_exprs.append(self._add_cardinality_restriction(slot_uri, OWL.maxCardinality, max_card))
+            owl_exprs.extend(self._cardinality_restrictions(slot_uri, min_card, max_card))
 
             if slot.has_member:
-                has_member_expr = self.transform_class_slot_expression(cls, slot.has_member, slot)
-                if has_member_expr:
-                    owl_exprs.append(self._some_values_from(slot_uri, has_member_expr))
-        return self._intersection_of(owl_exprs)
+                owl_exprs.append(self._has_member_restriction(cls, slot, slot_uri, owltypes))
+        return self._intersection_of(self._present(owl_exprs))
+
+    def _cardinality_restrictions(self, slot_uri: URIRef, min_card: int | None, max_card: int | None) -> list[BNode]:
+        """Restrict the number of values of a property, as the options for cardinality axioms ask."""
+        if self.consolidate_cardinality_axioms and min_card is not None and min_card == max_card:
+            return [self._add_cardinality_restriction(slot_uri, OWL.cardinality, min_card)]
+        if self.skip_vacuous_min_zero_cardinality_axioms and min_card == 0:
+            min_card = None
+        bounds = ((OWL.minCardinality, min_card), (OWL.maxCardinality, max_card))
+        return [self._add_cardinality_restriction(slot_uri, p, bound) for p, bound in bounds if bound is not None]
+
+    def _condition_bounds(
+        self, slot: SlotDefinition, slot_uri: URIRef, min_card: int, max_card: int | None
+    ) -> list[OWL_EXPRESSION | None]:
+        """Restrict the number of values that a condition allows its slot.
+
+        A property that is not simple must not occur in a cardinality restriction (OWL 2 §11.2). Its
+        presence is stated with ``some owl:Thing``, other bounds are left out.
+        """
+        if self._is_simple_property(slot):
+            return self._cardinality_restrictions(slot_uri, min_card or None, max_card)
+        exprs: list[OWL_EXPRESSION | None] = []
+        if min_card:
+            exprs.append(self._some_values_from(slot_uri, OWL.Thing))
+        if max_card == 0:
+            exprs.append(self._complement_of_union_of([self._some_values_from(slot_uri, OWL.Thing)]))
+        if min_card > 1 or max_card:
+            self._omissions += 1
+            logger.warning(
+                f"A cardinality in a condition on slot {slot.name!r} is left out, as OWL 2 DL does not allow one "
+                "for a transitive property, its inverse and what they are subproperties of"
+            )
+        return exprs
+
+    def _is_simple_property(self, slot: SlotDefinition) -> bool:
+        """Whether the property of *slot* is simple: neither it, nor its inverse, nor a subproperty is transitive.
+
+        See OWL 2 §11.1. The subproperties of the inverse count too, and so on.
+        """
+        sv = self.schemaview
+        # a condition may name its slot in the underscored form
+        named_slot = sv.slot_name_mappings().get(underscore(slot.name))
+        names, seen = [named_slot.name] if named_slot else [], set()
+        while names:
+            name = names.pop()
+            if name in seen or not (related := sv.get_slot(name)):
+                continue
+            if related.transitive:
+                return False
+            seen.add(name)
+            names += sv.slot_descendants(name)
+            names += [x.name for x in sv.all_slots().values() if x.inverse == name]
+            if related.inverse:
+                names.append(related.inverse)
+        return True
+
+    def _has_member_restriction(
+        self,
+        cls: ClassDefinition | AnonymousClassExpression,
+        slot: SlotDefinition,
+        slot_uri: URIRef,
+        owl_types: set[OWL_TYPE],
+        definite: bool = False,
+    ) -> BNode | None:
+        """State that a value of a property satisfies the ``has_member`` of a slot, if OWL can state that."""
+        member = self.transform_class_slot_expression(cls, slot.has_member, slot, owl_types, definite)
+        return self._some_values_from(slot_uri, member) if member else None
+
+    def _unless_omitted(self, what: str, build: Callable[[], _T], weaker: bool = False) -> _T | None:
+        """Return what *build* returns, or None if it leaves out a constraint.
+
+        Leaving out a constraint admits more values, which stays sound where the
+        constraint must hold. Under a negation it admits fewer values, so *build*
+        is undone instead.
+
+        :param what: the expression *build* translates, for the warning
+        :param build: a function that translates the expression into ``self.graph``
+        :param weaker: whether to keep a result that admits more values, as a union with every operand does
+        """
+        omitted, graph = self._omissions, self.graph
+        self.graph = Graph()
+        try:
+            result = build()
+        finally:
+            scratch, self.graph = self.graph, graph
+        if self._omissions != omitted and not (weaker and result is not None):
+            logger.warning(f"{what} is left out, as OWL cannot state a constraint in it")
+            return None
+        if result is not None:
+            self.graph += scratch
+        return result
 
     def slot_node_owltypes(
         self,
@@ -1036,6 +1193,7 @@ class OwlSchemaGenerator(Generator):
         slot: SlotDefinition | AnonymousSlotExpression,
         main_slot: SlotDefinition | None = None,
         owl_types: set[OWL_TYPE] | None = None,
+        definite: bool = False,
     ) -> OWL_EXPRESSION | None:
         """
         Take a ClassExpression and SlotExpression combination and transform to a node.
@@ -1044,6 +1202,7 @@ class OwlSchemaGenerator(Generator):
         :param slot:
         :param main_slot:
         :param owl_types:
+        :param definite: the form of the range expressions, see :meth:`transform_class_expression`
         :return:
         """
         sv = self.schemaview
@@ -1053,55 +1212,78 @@ class OwlSchemaGenerator(Generator):
             main_slot = slot
 
         owl_exprs: list[OWL_EXPRESSION] = []
+        for operator in self._UNTRANSLATED_OPERATORS:
+            if getattr(slot, operator, None):
+                self._omissions += 1
+                if isinstance(cls, AnonymousClassExpression):
+                    logger.warning(f"{operator} in a condition on slot {main_slot.name!r} has no OWL translation")
+
+        min_card, max_card = value_bounds(slot, definite=False)
+        if slot is not main_slot and (min_card > 1 or max_card is not None or slot.has_member is not None):
+            # An operand describes one value. That value makes the slot present, but does not show how many it has.
+            self._omissions += 1
+            logger.warning(f"The number of values in an operand of slot {main_slot.name!r} has no OWL translation")
 
         if slot.range_expression:
             if isinstance(slot.range_expression, AnonymousClassExpression):
-                range_expr = self.transform_class_expression(slot.range_expression)
+                range_expr = self.transform_class_expression(slot.range_expression, definite=definite)
                 if range_expr:
                     owl_exprs.append(range_expr)
 
         if slot.all_members:
-            all_members_expr = self.transform_class_slot_expression(cls, slot.all_members, main_slot, owl_types)
+            all_members_expr = self.transform_class_slot_expression(
+                cls, slot.all_members, main_slot, owl_types, definite
+            )
             if all_members_expr:
                 owl_exprs.append(all_members_expr)
 
-        def _get_slot_nodes(
-            slot_definitions: Sequence[SlotDefinition | AnonymousSlotExpression] | None,
-        ) -> list[OWL_EXPRESSION] | None:
-            if not slot_definitions:
-                return None
-            rdflib_nodes: list[OWL_EXPRESSION] = self._present(
-                self.transform_class_slot_expression(cls, slot_expression, main_slot, owl_types)
-                for slot_expression in slot_definitions
-            )
-            return rdflib_nodes or None
+        # the literals of a data range (see slot_node_owltypes), as the helpers for expressions expect them
+        data_types = {RDFS.Literal if x == RDFS.Datatype else x for x in owl_types or ()}
 
-        if any_of_rdflib_nodes := _get_slot_nodes(slot.any_of):
-            owl_exprs.append(self._union_of(any_of_rdflib_nodes))
-        if all_of_rdflib_nodes := _get_slot_nodes(slot.all_of):
-            owl_exprs.append(self._intersection_of(all_of_rdflib_nodes))
-        if none_of_rdflib_nodes := _get_slot_nodes(slot.none_of):
-            owl_exprs.append(self._complement_of_union_of(none_of_rdflib_nodes))
-        if slot.exactly_one_of:
-            disj_exprs: list[OWL_EXPRESSION] = []
+        def operands(
+            exprs: Sequence[AnonymousSlotExpression], definite: bool = definite
+        ) -> list[OWL_EXPRESSION | None]:
+            return [self.transform_class_slot_expression(cls, x, main_slot, owl_types, definite) for x in exprs]
+
+        def union() -> OWL_VALUE | None:
+            nodes = operands(slot.any_of)
+            if None not in nodes:
+                return self._union_of(nodes)
+            # An operand without a constraint admits every value. One with a range admits every IRI, but OWL has no
+            # expression for the union of these and what the other operands admit.
+            if any(nodes) and any(x.range and node is None for x, node in zip(slot.any_of, nodes)):
+                self._omissions += 1
+            return None
+
+        def exactly_one() -> OWL_VALUE | None:
+            alternatives = []
             for i, operand in enumerate(slot.exactly_one_of):
-                operand_expr = self.transform_class_slot_expression(cls, operand, main_slot, owl_types)
-                if not operand_expr:
-                    continue
-                rest = slot.exactly_one_of[0:i] + slot.exactly_one_of[i + 1 :]
-                neg_expr = self._complement_of_union_of(
-                    [self.transform_class_slot_expression(cls, x, main_slot, owl_types) for x in rest],
-                    owl_types=owl_types,
-                )
-                pos_expr = self._intersection_of(
-                    [operand_expr, neg_expr],
-                    owl_types=owl_types,
-                )
-                if pos_expr:
-                    disj_exprs.append(pos_expr)
-            exactly_one_expr = self._union_of(disj_exprs, owl_types=owl_types)
-            if exactly_one_expr:
-                owl_exprs.append(exactly_one_expr)
+                (node,), rest = operands([operand], True), slot.exactly_one_of[:i] + slot.exactly_one_of[i + 1 :]
+                if node is None:
+                    self._omissions += 1
+                    return None
+                negated = [self._complement_of_union_of(operands(rest, True), owl_types=data_types)] if rest else []
+                alternatives.append(self._intersection_of([node, *negated], owl_types=data_types))
+            return self._union_of(alternatives, owl_types=data_types)
+
+        def none() -> OWL_VALUE | None:
+            nodes = operands(slot.none_of, not definite)
+            if None in nodes:
+                # no value avoids an operand without a constraint, and OWL has no expression for that here
+                self._omissions += 1
+                return None
+            return self._complement_of_union_of(nodes, owl_types=data_types)
+
+        slot_name = f"slot {main_slot.name!r}"
+        if slot.any_of:
+            owl_exprs.append(self._unless_omitted(f"The any_of of {slot_name}", union, weaker=True))
+        if slot.all_of:
+            owl_exprs.append(self._intersection_of(operands(slot.all_of)))
+        if slot.none_of:
+            owl_exprs.append(self._unless_omitted(f"The none_of of {slot_name}", none))
+        if slot.exactly_one_of:
+            owl_exprs.append(self._unless_omitted(f"The exactly_one_of of {slot_name}", exactly_one))
+        owl_exprs = self._present(owl_exprs)
         slot_range = slot.range
         # if not range and not owl_exprs:
         #    range = sv.schema.default_range
@@ -1128,7 +1310,16 @@ class OwlSchemaGenerator(Generator):
         is_literal = None
         if owl_types:
             is_literal = RDFS.Datatype in owl_types
-        constraints_exprs, constraints_owltypes = self.add_constraints(slot, is_literal=is_literal)
+        range_name = slot.range or main_slot.range
+        if not range_name and (top_slot := sv.get_slot(main_slot.name)):
+            range_name = top_slot.range
+        in_expression = slot is not main_slot or isinstance(cls, AnonymousClassExpression)
+        constraints_exprs, constraints_owltypes = self.add_constraints(
+            slot,
+            is_literal=is_literal,
+            range_enum=sv.get_enum(range_name) if range_name else None,
+            condition_on=main_slot.name if in_expression else None,
+        )
         this_owl_types.update(constraints_owltypes)
         owl_exprs.extend(constraints_exprs)
         this_expr = self._intersection_of(owl_exprs, owl_types=this_owl_types)
@@ -1140,7 +1331,18 @@ class OwlSchemaGenerator(Generator):
         self,
         element: SlotDefinition | AnonymousSlotExpression | TypeDefinition | AnonymousTypeExpression,
         is_literal: bool | None = None,
+        range_enum: EnumDefinition | None = None,
+        condition_on: str | None = None,
     ) -> tuple[list[OWL_EXPRESSION], set[OWL_TYPE]]:
+        """Translate the constraints of *element* on the value itself.
+
+        :param element: a slot, a slot expression or a type
+        :param is_literal: whether the values are literals, if that is known
+        :param range_enum: the enum that the values belong to
+        :param condition_on: for an operand or a condition, the name of its slot, for the warning about a
+            constraint that is left out
+        :return: the expressions and their OWL types
+        """
         owl_types: set[OWL_TYPE] = set()
         owl_exprs: list[OWL_EXPRESSION] = []
         graph = self.graph
@@ -1154,9 +1356,9 @@ class OwlSchemaGenerator(Generator):
             constraints[XSD.maxInclusive] = element.equals_number
         if element.equals_string is not None:
             equals_string = element.equals_string
-            if is_literal is None:
-                # Enum-ranged slots sit between literals and URIs in OWL.
-                # Build a proper "owl:oneOf" datatype so that rules like
+            if is_literal is not False:
+                # The value of a literal slot, or of an enum-ranged slot, which sits between
+                # literals and URIs in OWL. Build a proper "owl:oneOf" datatype so that rules like
                 # `none_of: [{equals_string: "X"}]` produce a valid
                 # owl:datatypeComplementOf instead of being silently dropped.
                 one_of_expr = self._boolean_expression(
@@ -1165,12 +1367,11 @@ class OwlSchemaGenerator(Generator):
                 if one_of_expr:
                     owl_exprs.append(one_of_expr)
                     owl_types.add(RDFS.Literal)
-            elif is_literal:
-                constraints[XSD.pattern] = equals_string
             else:
-                eq_uri = URIRef(self.schemaview.expand_curie(equals_string))
-                owl_exprs.append(eq_uri)
-        if element.equals_string_in:
+                owl_exprs.extend(self._one_of_nodes([equals_string], range_enum))
+        if element.equals_string_in and is_literal is False:
+            owl_exprs.extend(self._one_of_nodes(element.equals_string_in, range_enum))
+        elif element.equals_string_in:
             equals_string_in = element.equals_string_in
             literals = [Literal(s) for s in equals_string_in]
             one_of_expr = self._boolean_expression(literals, OWL.oneOf, node=BNode(), owl_types={RDFS.Literal})
@@ -1185,6 +1386,13 @@ class OwlSchemaGenerator(Generator):
                 # To support this in OWL we would need to change this to a complex expression - for
                 # now we will skip this.
                 # See: https://github.com/linkml/linkml/issues/1841
+                if constraint_val is not None:
+                    self._omissions += 1
+                    if condition_on:
+                        logger.warning(
+                            f"{constraint_prop.fragment} {constraint_val!r} in a condition on slot {condition_on!r} "
+                            "has no OWL translation, as its values are not literals"
+                        )
                 continue
             if constraint_val is not None:
                 owl_types.add(RDFS.Literal)
@@ -1204,6 +1412,28 @@ class OwlSchemaGenerator(Generator):
                 owl_exprs.append(dr)
         return owl_exprs, owl_types
 
+    def _one_of_nodes(self, values: Sequence[str], enum: EnumDefinition | None) -> list[OWL_EXPRESSION]:
+        """State that a node is one of *values*: permissible values of *enum*, else IRIs or CURIEs.
+
+        A permissible value is a class or an individual, see :meth:`add_enum`.
+
+        :return: the expression in a list, or an empty list if a value names no node
+        """
+        exprs: list[OWL_EXPRESSION] = []
+        for value in values:
+            if enum is not None and (pv := enum.permissible_values.get(value)):
+                node = self._permissible_value_uri(pv, self._enum_uri(enum.name), enum)
+                metatype = self._get_metatype(pv, self._get_metatype(enum, self.default_permissible_value_type))
+                exprs.append(node if metatype == OWL.Class else self._object_one_of([node]))
+            elif enum is None and (iri := link_iri(self.schemaview, value)):
+                exprs.append(self._object_one_of([URIRef(iri)]))
+            else:
+                self._omissions += 1
+                expected = f"a permissible value of enum {enum.name!r}" if enum else "an IRI or a CURIE"
+                logger.warning(f"{value!r} is not {expected}; it is not translated")
+                return []
+        return [self._union_of(exprs)]
+
     def _structured_pattern_as_xsd(
         self,
         element: SlotDefinition | AnonymousSlotExpression | TypeDefinition | AnonymousTypeExpression,
@@ -1216,6 +1446,8 @@ class OwlSchemaGenerator(Generator):
         # schema elements, so resolve them locally without mutating the schema.
         if pattern is None and isinstance(element, SlotDefinition | TypeDefinition):
             pattern = self.schemaview.resolve_pattern(element)
+        if pattern is None and structured_pattern is not None:
+            self._omissions += 1
         if pattern is None or structured_pattern is None:
             return pattern
         inner = pattern
@@ -1728,7 +1960,7 @@ class OwlSchemaGenerator(Generator):
         if union_expr is None:
             return None
         self.graph.add((neg_expr, complement_predicate, union_expr), **kwargs)
-
+        self.node_owltypes[neg_expr].update(owl_types)
         return neg_expr
 
     def _intersection_of(self, exprs: Sequence[OWL_VALUE | None], **kwargs: Any) -> OWL_VALUE | None:
@@ -1797,6 +2029,7 @@ class OwlSchemaGenerator(Generator):
         owl_types = owl_types.union(self._get_owltypes(set(), expr_list))
         if len(owl_types) == 1 and RDFS.Literal in owl_types:
             graph.add((node, RDF.type, RDFS.Datatype))
+        self.node_owltypes[node].update(owl_types)
         return node
 
     def _type_values_are_nodes(self, type_name: str) -> bool:

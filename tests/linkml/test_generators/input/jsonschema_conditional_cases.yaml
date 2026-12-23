@@ -321,11 +321,13 @@
         - properties:
             s3:
               minimum: 3
+              not: {type: "null"}
           required:
             - s3
         - properties:
             s4:
               minimum: 4
+              not: {type: "null"}
           required:
             - s4
   data_cases:
@@ -391,6 +393,7 @@
           properties:
             s2:
               minimum: 2
+              not: {type: "null"}
           required:
             - s2
       - if:
@@ -403,6 +406,7 @@
           properties:
             s4:
               minimum: 4
+              not: {type: "null"}
           required:
             - s4
   data_cases:
