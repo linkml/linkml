@@ -1,5 +1,6 @@
 {
    "@context": {
+      "@version": 1.1,
       "xsd": "http://www.w3.org/2001/XMLSchema#",
       "IAO": {
          "@id": "http://purl.obolibrary.org/obo/IAO_",
@@ -45,10 +46,15 @@
          "@id": "contexts"
       },
       "predicate": {
+         "@type": "@vocab",
          "@context": {
             "text": "skos:notation",
             "description": "skos:prefLabel",
-            "meaning": "@id"
+            "meaning": "@id",
+            "EXACT_SYNONYM": "http://www.w3.org/2004/02/skos/core#exactMatch",
+            "RELATED_SYNONYM": "http://www.w3.org/2004/02/skos/core#relatedMatch",
+            "BROAD_SYNONYM": "http://www.w3.org/2004/02/skos/core#broaderMatch",
+            "NARROW_SYNONYM": "http://www.w3.org/2004/02/skos/core#narrowerMatch"
          },
          "@id": "rdf:predicate"
       },
@@ -912,7 +918,12 @@
       },
       "@base": "https://w3id.org/linkml/",
       "AltDescription": {
-         "@id": "AltDescription"
+         "@id": "AltDescription",
+         "@context": {
+            "source": {
+               "@id": "https://w3id.org/linkml/source"
+            }
+         }
       },
       "Annotatable": {
          "@id": "Annotatable"
@@ -921,16 +932,31 @@
          "@id": "Annotation"
       },
       "AnonymousClassExpression": {
-         "@id": "AnonymousClassExpression"
+         "@id": "AnonymousClassExpression",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "AnonymousEnumExpression": {
          "@id": "AnonymousEnumExpression"
       },
       "AnonymousExpression": {
-         "@id": "AnonymousExpression"
+         "@id": "AnonymousExpression",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "AnonymousSlotExpression": {
-         "@id": "AnonymousSlotExpression"
+         "@id": "AnonymousSlotExpression",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "AnonymousTypeExpression": {
          "@id": "AnonymousTypeExpression"
@@ -942,10 +968,20 @@
          "@id": "Any"
       },
       "ArrayExpression": {
-         "@id": "ArrayExpression"
+         "@id": "ArrayExpression",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "ClassDefinition": {
-         "@id": "ClassDefinition"
+         "@id": "ClassDefinition",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "ClassExpression": {
          "@id": "ClassExpression"
@@ -954,25 +990,60 @@
          "@id": "ClassLevelRule"
       },
       "ClassRule": {
-         "@id": "ClassRule"
+         "@id": "ClassRule",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "CommonMetadata": {
-         "@id": "CommonMetadata"
+         "@id": "CommonMetadata",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "Definition": {
-         "@id": "Definition"
+         "@id": "Definition",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "DimensionExpression": {
-         "@id": "DimensionExpression"
+         "@id": "DimensionExpression",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "Element": {
-         "@id": "Element"
+         "@id": "Element",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "EnumBinding": {
-         "@id": "EnumBinding"
+         "@id": "EnumBinding",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "EnumDefinition": {
-         "@id": "EnumDefinition"
+         "@id": "EnumDefinition",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "EnumExpression": {
          "@id": "EnumExpression"
@@ -993,7 +1064,12 @@
          "@id": "ExtraSlotsExpression"
       },
       "ImportExpression": {
-         "@id": "ImportExpression"
+         "@id": "ImportExpression",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "LocalName": {
          "@id": "LocalName"
@@ -1002,13 +1078,28 @@
          "@id": "MatchQuery"
       },
       "PathExpression": {
-         "@id": "PathExpression"
+         "@id": "PathExpression",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "PatternExpression": {
-         "@id": "PatternExpression"
+         "@id": "PatternExpression",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "PermissibleValue": {
-         "@id": "PermissibleValue"
+         "@id": "PermissibleValue",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "Prefix": {
          "@id": "Prefix"
@@ -1017,34 +1108,69 @@
          "@id": "ReachabilityQuery"
       },
       "SchemaDefinition": {
-         "@id": "SchemaDefinition"
+         "@id": "SchemaDefinition",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "Setting": {
          "@id": "Setting"
       },
       "SlotDefinition": {
-         "@id": "SlotDefinition"
+         "@id": "SlotDefinition",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "SlotExpression": {
          "@id": "SlotExpression"
       },
       "StructuredAlias": {
-         "@id": "skosxl:Label"
+         "@id": "skosxl:Label",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "SubsetDefinition": {
-         "@id": "SubsetDefinition"
+         "@id": "SubsetDefinition",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "TypeDefinition": {
-         "@id": "TypeDefinition"
+         "@id": "TypeDefinition",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "TypeExpression": {
          "@id": "TypeExpression"
       },
       "TypeMapping": {
-         "@id": "TypeMapping"
+         "@id": "TypeMapping",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "UniqueKey": {
-         "@id": "UniqueKey"
+         "@id": "UniqueKey",
+         "@context": {
+            "description": {
+               "@id": "skos:definition"
+            }
+         }
       },
       "UnitOfMeasure": {
          "@id": "qudt:Unit"
