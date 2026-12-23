@@ -172,6 +172,29 @@ LinkML supports analogous elements:
 
 Use of these elements will be translated into the appropriate JSON-Schema construct.
 
+At the class level, a class carries the expressions of its ancestors and mixins.
+An ``is_a`` member names a class every instance already belongs to, or none can,
+unless only some do, through a descendant: then the instance must match that
+class's definition, since a JSON object carries no type.
+A slot condition is unknown for an absent slot unless it decides whether the slot
+may be absent, and an instance is invalid only when an expression is definitely
+false, as described under "Class-level expressions and absent slots" in
+:doc:`Advanced features </schemas/advanced>`.
+A slot's `range_expression <https://w3id.org/linkml/range_expression>`_
+constrains each of its values in the same way, with its conditions on the slots
+of the value. For a slot inlined as a dict these are the values of the dict,
+except in its compact forms ``{id: value}`` and ``{id: null}``, which the
+expression can't reach.
+A value that is a reference is just an identifier, whose slots JSON Schema can't
+see, and a value of a type or an enum has no slots. A condition on the slots of
+such a value is unknown, so the value is accepted, also under ``none_of``.
+A multivalued slot's `has_member <https://w3id.org/linkml/has_member>`_ becomes
+``contains``, and the slot is required, because a slot without a value has no
+member; its `all_members <https://w3id.org/linkml/all_members>`_ constrains
+every value. On a slot that isn't multivalued either is ignored, with a warning.
+The SHACL generator reads them the same way, but checks a reference against its
+description in the data graph.
+
 Inlining
 ^^^^^^^^
 
@@ -426,7 +449,25 @@ Rules
 LinkML supports `Rules <https://linkml.io/linkml/schemas/advanced.html>`_ which allow for conditional
 application of constraints.
 
-These are converted to if/then/else constructs in JSON-Schema.
+These are converted to if/then/else constructs in JSON-Schema. As in the OWL
+generator, a rule without preconditions is not applied. A class carries the rules of its
+ancestors and mixins; a rule with ``deactivated: true`` is not applied, since the
+metamodel says "a deactivated rule is not executed by the rules engine". A
+``bidirectional`` rule also applies the converse.
+
+A slot condition in a rule constrains the slot as induced for the class, so
+``slot_usage`` decides whether it holds a list, and constrains its values and their
+number as in a class-level expression: the cardinalities, ``has_member`` and
+``all_members`` apply, and null or an empty list or dict counts as no value, as
+``value_presence`` defines for lists. ``value_presence`` and ``required`` decide
+whether the slot must be present. Otherwise a condition is false without a value,
+unless it only bounds the number of values: no value is at most one value. The
+postconditions of an ``open_world`` rule "may be omitted in instance data": there
+the slot may be absent or empty, and only its values are checked. A rule fires when
+its preconditions are definitely true and is violated when its postconditions are
+definitely false, so a ``range_expression`` on a reference, whose slots JSON Schema
+can't see, neither fires nor violates a rule by itself. ``exactly_one_of`` counts
+the members that are definitely true.
 
 Uniqueness constraints
 ^^^^^^^^^^^^^^^^^^^^^^
