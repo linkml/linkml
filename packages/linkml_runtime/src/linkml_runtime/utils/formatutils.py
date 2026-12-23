@@ -61,11 +61,17 @@ def sfx(uri: str) -> str:
 
 
 def uri_for(prefix: str, suffix: str) -> str:
-    """Generator for predicate and identifier URI's"""
-    if ":" in prefix:
-        return sfx(prefix) + suffix
-    else:
-        return prefix + ":" + suffix
+    """Return *suffix* in the namespace *prefix*, which is the name of a prefix or the namespace itself.
+
+    The name of a prefix is an NCName, so it has none of the characters ``:/#``.
+
+    >>> uri_for("ex", "Person")
+    'ex:Person'
+    >>> uri_for("http://example.org/test#", "Person")
+    'http://example.org/test#Person'
+    """
+    separator = ":" if set(":/#").isdisjoint(prefix) else ""
+    return f"{prefix}{separator}{suffix}"
 
 
 def split_line(txt: str, split_len: int = split_col) -> list[str]:

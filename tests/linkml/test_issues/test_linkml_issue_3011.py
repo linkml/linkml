@@ -71,9 +71,9 @@ slots:
     # EXPECTED: 3 distinct shapes (1 per LinkML class)
     assert len(shapes) == 3, f"Expected 3 separate shapes but found {len(shapes)}"
 
-    # Check that each class name appears as the shape URI suffix (after the colon)
+    # Check that each class name is the shape's local name in the default namespace
     for cname in ["Entity", "EvaluatedEntity", "ThirdEntity"]:
-        matching = [s for s in shapes if str(s).endswith(f":{cname}")]
+        matching = [s for s in shapes if str(s) == f"http://example.org/test#{cname}"]
         assert len(matching) == 1, f"{cname}: expected 1 shape, found {matching}"
 
 
@@ -132,8 +132,8 @@ slots:
 
     # Verify shape names are based on LinkML class names
     shape_names = {str(s) for s in shapes_targeting_prov}
-    assert any(s.endswith(":Entity") for s in shape_names)
-    assert any(s.endswith(":EvaluatedEntity") for s in shape_names)
+    assert "http://example.org/test#Entity" in shape_names
+    assert "http://example.org/test#EvaluatedEntity" in shape_names
 
 
 def test_shacl_inheritance_with_shared_class_uri(tmp_path):
@@ -195,9 +195,9 @@ slots:
 
     # Verify each LinkML class has its own shape
     shape_names = {str(s) for s in shapes}
-    assert any(s.endswith(":BaseThing") for s in shape_names)
-    assert any(s.endswith(":ExtendedThing") for s in shape_names)
-    assert any(s.endswith(":DerivedFromExtended") for s in shape_names)
+    assert "http://example.org/test#BaseThing" in shape_names
+    assert "http://example.org/test#ExtendedThing" in shape_names
+    assert "http://example.org/test#DerivedFromExtended" in shape_names
 
 
 def test_shacl_mixin_with_shared_class_uri(tmp_path):
@@ -262,15 +262,15 @@ slots:
 
     # Verify each LinkML class has its own shape
     shape_names = {str(s) for s in shapes}
-    assert any(s.endswith(":Identifiable") for s in shape_names)
-    assert any(s.endswith(":Named") for s in shape_names)
-    assert any(s.endswith(":ConcreteEntity") for s in shape_names)
+    assert "http://example.org/test#Identifiable" in shape_names
+    assert "http://example.org/test#Named" in shape_names
+    assert "http://example.org/test#ConcreteEntity" in shape_names
 
     # Verify mixin shapes are marked as not closed (sh:closed false)
     for shape in shapes:
         shape_name = str(shape)
         closed_values = list(g.objects(shape, SH.closed))
-        if ":Identifiable" in shape_name or ":Named" in shape_name:
+        if shape_name in ("http://example.org/test#Identifiable", "http://example.org/test#Named"):
             assert any(v.toPython() is False for v in closed_values), (
                 f"Mixin shape {shape_name} should have sh:closed false"
             )

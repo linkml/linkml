@@ -970,7 +970,7 @@ class Generator(GeneratorBase, metaclass=abc.ABCMeta):
                 mcurie = self.namespaces.curie_for(mapping)
                 if mcurie is None:
                     self.logger.warning(f"No namespace defined for URI: {mapping}")
-                    return  # Absolute path - no prefix/name
+                    continue  # Absolute path - no prefix/name
                 else:
                     mapping = mcurie
             if ":" not in mapping or len(mapping.split(":")) != 2:
