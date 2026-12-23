@@ -11,6 +11,7 @@ from rdflib.term import BNode, Literal, Node
 
 from linkml_runtime.dumpers.dumper_root import Dumper
 from linkml_runtime.linkml_model import ElementName, PermissibleValue, SlotDefinition
+from linkml_runtime.utils.namespaces import bind_prefix, bind_schema_prefixes
 from linkml_runtime.utils.rdf_canonicalize import canonicalize_rdf_graph
 from linkml_runtime.utils.rdf_terms import checked_iri, value_term
 from linkml_runtime.utils.schemaview import SchemaView
@@ -59,10 +60,13 @@ class RDFLibDumper(Dumper):
                     namespaces._base = v
                 else:
                     namespaces[k] = v
-                    g.namespace_manager.bind(k, URIRef(v))
 
-        for prefix in namespaces:
-            g.bind(prefix, URIRef(namespaces[prefix]))
+        # The name bound last is the one written: a name the caller passes, else one the schema declares.
+        namespaces.load_graph(g)
+        bind_schema_prefixes(g, schemaview.schema)
+        for prefix in prefix_map or ():
+            if prefix != "@base":
+                bind_prefix(g, prefix, namespaces[prefix])
         # user can pass in base in prefixmap using '_base'. This gets set
         # in namespaces as a plain dict assignment - explicitly call the setter
         # to set the underlying "@base"

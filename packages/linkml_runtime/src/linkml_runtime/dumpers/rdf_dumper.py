@@ -7,6 +7,7 @@ from rdflib import Graph
 from linkml_runtime.dumpers.dumper_root import Dumper
 from linkml_runtime.utils.context_utils import CONTEXT_TYPE, CONTEXTS_PARAM_TYPE
 from linkml_runtime.utils.formatutils import remove_empty_items
+from linkml_runtime.utils.namespaces import bind_prefix
 from linkml_runtime.utils.rdf_canonicalize import canonicalize_rdf_graph
 from linkml_runtime.utils.yamlutils import YAMLRoot
 
@@ -61,8 +62,7 @@ class RDFDumper(Dumper):
                                 ns = ns["@id"]
                             else:
                                 continue
-                        if not pfx.startswith("@"):
-                            g.bind(pfx, ns)
+                        bind_prefix(g, pfx, ns)
 
         return g
 
