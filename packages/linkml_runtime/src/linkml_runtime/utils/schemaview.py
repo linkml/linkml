@@ -44,6 +44,7 @@ from linkml_runtime.utils.context_utils import map_import, parse_import_map
 from linkml_runtime.utils.formatutils import camelcase, is_empty, underscore, uri_for
 from linkml_runtime.utils.namespaces import Namespaces
 from linkml_runtime.utils.pattern import PatternResolver
+from linkml_runtime.utils.prefix_scope import expand_import, prefix_map, scope_imports, scope_prefixes
 from linkml_runtime.utils.uri_validator import validate_curie, validate_uri
 
 if TYPE_CHECKING:
@@ -303,6 +304,10 @@ class SchemaView:
             schema = load_schema_wrap(schema)
         self.schema = schema
         self.schema_map = {schema.name: schema}
+        # the keys of the imports whose prefixes are not scoped yet
+        self._unscoped: set[str] = set()
+        # the closure key of an import that was a CURIE, by the key of the importing schema and the import as now written
+        self._import_keys: dict[tuple[str, str], str] = {}
         self.importmap = parse_import_map(importmap, base_dir) if importmap is not None else {}
         if merge_imports:
             self.merge_imports()
@@ -444,11 +449,18 @@ class SchemaView:
 
         return d
 
+    def _is_mapped_import(self, name: str) -> bool:
+        """Return whether the importmap has the import *name*, or its prefix with a colon."""
+        importmap = self._resolved_importmap()
+        return name in importmap or f"{name.partition(':')[0]}:" in importmap
+
     def _load_closure_import(self, sn: str, raw_imp: str | None, importer_sn: str | None) -> SchemaDefinition:
         """Load one schema for :meth:`imports_closure`.
 
         ``sn`` is the closure key (possibly normalized as root-relative); ``raw_imp`` is the
         import exactly as written in the importing schema; ``importer_sn`` is that schema's key.
+
+        A CURIE is expanded with the prefixes of the schema that imports it, if this declares the prefix.
 
         When an importmap or CURIE mapping applies to ``sn``, resolution stays relative to the
         origin schema. Otherwise the raw import is resolved against the *importing* schema's
@@ -463,18 +475,57 @@ class SchemaView:
         # raw_imp is None only for the root schema (it has no importer)
         if raw_imp is None:
             return self.load_import(sn)
+        importer = self.schema_map.get(importer_sn)
+        if importer is not None and not self._is_mapped_import(raw_imp):
+            url = expand_import(importer, raw_imp)
+            if url is not None:
+                return self.load_import(url)
         importmap = self._resolved_importmap()
         # an in-memory schema dict has no location of its own, and a mapping hit on sn means an
         # importmap/CURIE entry governs this key; both resolve against the origin schema
         if isinstance(importmap.get(str(sn)), dict) or map_import(importmap, self.namespaces, sn) != sn:
             return self.load_import(sn)
-        importer = self.schema_map.get(importer_sn)
         # without a source_file there is no directory to resolve the import against
         if importer is None or not importer.source_file:
             return self.load_import(sn)
         # raw_imp, not sn: resolving the root-relative key against the importer's directory
         # would apply the relative prefix twice (subdir/types against <root>/subdir/)
         return self.load_import(raw_imp, from_schema=importer)
+
+    def _scope_loaded_prefixes(self, imports_of: dict[str, list[str]]) -> None:
+        """Scope the prefixes of the schemas that :meth:`imports_closure` has loaded.
+
+        A name that two schemas have for different namespaces stays with a schema that had it before. Else it
+        goes to the importing schema before its imports, and to these in the order in which they are listed,
+        as in ``SchemaLoader``. A clash counts as a modification of the view, because :meth:`namespaces` may
+        have been cached while the schemas were loaded.
+
+        :param imports_of: the closure keys of the imports of each schema in the closure
+        """
+        if not self._unscoped:
+            return
+        taken: dict[str, str] = {}
+        for sn, schema in self.schema_map.items():
+            if sn not in self._unscoped:
+                taken = prefix_map(schema) | taken
+        clash = False
+        visited = set()
+        todo = deque([self.schema.name])
+        while todo:
+            sn = todo.popleft()
+            if sn in visited:
+                continue
+            visited.add(sn)
+            todo.extend(imports_of[sn])
+            if sn in self._unscoped:
+                schema = self.schema_map[sn]
+                names = schema.imports
+                scope_imports(schema, taken, self._is_mapped_import)
+                self._import_keys.update({(sn, new): old for old, new in zip(names, schema.imports) if old != new})
+                clash = scope_prefixes(schema, taken) or clash
+        self._unscoped -= visited
+        if clash:
+            self.set_modified()
 
     @lru_cache(None)
     def imports_closure(
@@ -525,16 +576,20 @@ class SchemaView:
         if not imports or (not traverse and traverse is not None):
             return [self.schema.name]
 
+        imports_of: dict[str, list[str]] = {}  # the closure keys of the imports of each schema
+
         while len(todo) > 0:
             # visit item
             sn, raw_imp, importer_sn = todo.pop()
             if sn not in self.schema_map:
                 self.schema_map[sn] = self._load_closure_import(sn, raw_imp, importer_sn)
+                self._unscoped.add(sn)
 
             # resolve item's imports if it has not been visited already
             # we will get duplicates, but not cycles this way, and
             # filter out dupes, preserving the first entry, at the end.
             if sn not in visited:
+                imports_of[sn] = []
                 for i in self.schema_map[sn].imports:
                     # no self imports ;)
                     if i == sn:
@@ -562,7 +617,9 @@ class SchemaView:
                     # indistinguishable from a CURIE. A URL-keyed schema keeps the literal
                     # import as its key and is located by _load_closure_import instead, which
                     # resolves it against the URL the importing schema was fetched from.
-                    if "/" in sn and "://" not in sn and ":" not in i:
+                    if (sn, i) in self._import_keys:
+                        key = self._import_keys[sn, i]
+                    elif "/" in sn and "://" not in sn and ":" not in i:
                         if WINDOWS:
                             # This cannot be simplified. os.path.normpath() must be called before .as_posix()
                             key = PurePath(os.path.normpath(PurePath(sn).parent / i)).as_posix()
@@ -571,6 +628,7 @@ class SchemaView:
                     else:
                         key = i
                     todo.append((key, i, sn))
+                    imports_of[sn].append(key)
 
             # add item to closure
             # append + pop (above) is FILO queue, which correctly extends tree leaves,
@@ -580,6 +638,8 @@ class SchemaView:
 
         # filter duplicates, keeping first entry
         closure = list(dict.fromkeys(closure).keys())
+
+        self._scope_loaded_prefixes(imports_of)
 
         if inject_metadata:
             for s in self.schema_map.values():

@@ -40,7 +40,7 @@ def merge_schemas(
     resolve_merged_imports(target, mergee, imported_from)
     set_from_schema(mergee)
 
-    if namespaces:
+    if namespaces is not None:
         merge_namespaces(target, mergee, namespaces)
 
     if merge_imports:
