@@ -41,7 +41,7 @@ from linkml_runtime.linkml_model.meta import (
     TypeDefinitionName,
 )
 from linkml_runtime.utils.context_utils import map_import, parse_import_map
-from linkml_runtime.utils.formatutils import camelcase, is_empty, sfx, underscore
+from linkml_runtime.utils.formatutils import camelcase, is_empty, underscore, uri_for
 from linkml_runtime.utils.namespaces import Namespaces
 from linkml_runtime.utils.pattern import PatternResolver
 from linkml_runtime.utils.uri_validator import validate_curie, validate_uri
@@ -1504,13 +1504,9 @@ class SchemaView:
                 e_type_path = f"{e_type}/"
             else:
                 e_type_path = ""
-            pfx = schema.default_prefix
-            # To construct the uri we have to find out if the schema has a default_prefix
-            # or if a pseudo "prefix" was derived from the schema id.
-            uri = f"{pfx}:{e_type_path}{e_name}"
-            # no prefix defined in schema
-            if pfx == sfx(str(schema.id)):
-                uri = f"{pfx}{e_type_path}{e_name}"
+            # default_prefix is the name of a prefix, or a namespace: one that the schema states,
+            # or the one derived from the schema id if it states none.
+            uri = uri_for(schema.default_prefix, f"{e_type_path}{e_name}")
         if expand:
             return self.expand_curie(uri)
         return uri
@@ -1527,8 +1523,8 @@ class SchemaView:
         using the schema's registered prefixes via :meth:`compress_uri`.
 
         When the declared URI is already a CURIE (the common case) it is returned
-        unchanged.  When no URI is declared, :meth:`get_uri` constructs the fallback
-        ``"<default_prefix>:<element_name>"`` CURIE, which is then returned as-is.
+        unchanged.  When no URI is declared, :meth:`get_uri` constructs the fallback from
+        ``default_prefix`` and the element name.
         When the URI is a full URI that cannot be compressed, a :exc:`ValueError` is
         raised.
 
