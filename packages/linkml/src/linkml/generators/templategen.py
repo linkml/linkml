@@ -1,0 +1,553 @@
+"""Generate a fillable, annotated instance template from a LinkML schema.
+
+The template is a self-documented YAML skeleton of one instance of the root class.
+Every slot becomes a key whose value is a placeholder, followed by an inline comment
+that documents the slot.
+
+Placeholder convention
+----------------------
+
+* Required slot: a live key whose value is ``<slot_name>``::
+
+      name: <name>   # required | string | Full name
+
+* Optional slot: the whole entry is commented out; uncomment it to use it::
+
+      # age: <age>   # optional | integer | Age in years
+
+* Reference to an object defined elsewhere (class range, not inlined)::
+
+      employer: <Organization id>   # required | reference to Organization (id)
+
+* Multivalued slot: a one-item YAML list::
+
+      aliases:   # optional | list of string
+        - <aliases>
+
+  Because ``<...>`` is never a valid value for a typed slot, a filled-in instance can be
+  checked for forgotten placeholders by looking for values matching ``^<.+>$``.
+
+Comment layout
+--------------
+
+Each comment is a single line made of the following segments, in this order, joined by `` | ``.
+A segment is omitted when the schema has nothing to say for it:
+
+1. ``required`` / ``optional`` / ``optional (default if absent)``
+2. the type (``string``, ``list of integer``, ``Person``, ``reference to Person (id)``,
+   ``string or integer`` for ``any_of``, ...)
+3. ``subsets: ...`` (from ``in_subset``)
+4. the description
+5. ``constraints: minimum_value: .., maximum_value: .., pattern: ..``
+6. ``values: ..`` (the permissible values of an enum range)
+7. ``examples: ..`` (at most ``max_examples`` of them)
+
+Slot ``ifabsent`` (default values)
+----------------------------------
+
+A slot with an ``ifabsent`` default does not need a value from the user: LinkML fills the
+default in when the slot is absent. The template therefore treats such a slot as follows:
+
+* it is **always optional**, i.e. commented out, **even if** ``required: true``;
+* the placeholder is replaced by the default value itself, so the user sees what will be
+  used if they leave the slot alone, and can uncomment and edit it to override;
+* the label reads ``optional (default if absent)``.
+
+The ``ifabsent`` string is interpreted by :class:`TemplateIfAbsentProcessor`, which reuses the
+parsing shared by the other generators (:class:`~linkml.generators.common.ifabsent_processor.IfAbsentProcessor`).
+Limitations: ``ifabsent`` is not interpreted on slots with a class range (nothing meaningful
+can be shown for a nested object) or on slots using ``any_of`` (the type of the default would be
+ambiguous); in both cases the slot is rendered as if it had no ``ifabsent``. A malformed
+``ifabsent`` value raises ``ValueError`` rather than being silently ignored.
+
+Inlining
+--------
+
+For a class-ranged slot, whether the value is a nested object or a reference is decided by
+:meth:`SchemaView.is_inlined <linkml_runtime.utils.schemaview.SchemaView.is_inlined>`:
+
+* not inlined (the range class has an identifier and ``inlined`` is not set) -> a reference
+  placeholder, and the referenced class is **not** expanded;
+* inlined, single-valued -> a nested mapping;
+* inlined, multivalued, ``inlined_as_list: true`` or a range class without identifier or key
+  -> a list of mappings;
+* inlined, multivalued, otherwise -> a dictionary keyed by the identifier (or key) slot
+  (LinkML's "inlined as dict" form). The key is a placeholder named after the identifier slot,
+  and the identifier slot is not repeated inside the value.
+
+``inlined_as_simple_dict`` is not interpreted; such slots are rendered as ordinary dictionaries.
+Recursion through inlined classes is cut off at the first repeated class.
+"""
+
+import logging
+import os
+import sys
+from dataclasses import dataclass, field
+from typing import ClassVar, Literal
+
+import click
+import yaml
+from pydantic import BaseModel, Field
+
+from linkml._version import __version__
+from linkml.generators.common.ifabsent_processor import IfAbsentProcessor
+from linkml.generators.common.lifecycle import LifecycleMixin
+from linkml.utils.generator import Generator, shared_arguments
+from linkml_runtime import SchemaView
+from linkml_runtime.linkml_model.meta import ClassDefinition, ClassDefinitionName, SlotDefinition
+
+logger = logging.getLogger(__name__)
+
+REQUIRED_LABEL = "required"
+"""Comment label of a slot the user must fill in."""
+
+OPTIONAL_LABEL = "optional"
+"""Comment label of a slot the user may fill in (rendered commented out)."""
+
+DEFAULT_LABEL = "optional (default if absent)"
+"""Comment label of a slot with an ``ifabsent`` default (rendered commented out, default shown)."""
+
+SEGMENT_SEPARATOR = " | "
+"""Separator between the segments of an inline comment."""
+
+INDENT = 2
+"""Spaces per YAML nesting level."""
+
+
+def placeholder_for(name: str) -> str:
+    """Return the placeholder shown for a value of slot ``name``.
+
+    >>> placeholder_for("age")
+    '<age>'
+    """
+    return f"<{name}>"
+
+
+def yaml_str(text: str) -> str:
+    """Render ``text`` as a one-line YAML scalar that loads back as the same string.
+    Plain when that is safe, quoted when YAML would otherwise read it as a number, boolean, date, etc.
+    >>> yaml_str("active")
+    'active'
+    >>> yaml_str("123")
+    "'123'"
+    >>> yaml_str("true")
+    "'true'"
+    >>> yaml_str("a: b")
+    "'a: b'"
+    >>> yaml_str("two\\nlines")
+    '"two\\\\nlines"'
+    """
+    if "\n" in text:
+        # block/folded styles span several lines; a JSON string is also a valid YAML string
+        import json
+
+        return json.dumps(text)
+    return yaml.safe_dump(text, width=sys.maxsize).splitlines()[0]
+
+
+class TemplateIfAbsentProcessor(IfAbsentProcessor):
+    """Turn a slot's ``ifabsent`` string into the YAML text of its default value.
+
+    Every ``map_*`` method returns the value as it should appear in the template: numbers and
+    booleans bare, everything else through :func:`yaml_str`.  Numbers are validated, so a
+    malformed ``ifabsent`` such as ``int(abc)`` raises ``ValueError``.
+
+    Special values: ``class_uri``, ``slot_uri``, ``class_curie``, ``slot_curie`` and ``default_range``
+    are resolved by the base class; ``bnode`` and ``default_ns`` are not meaningful in a template
+    and are shown as plain strings.
+    """
+
+    def map_custom_default_values(
+        self, default_value: str, slot: SlotDefinition, cls: ClassDefinition
+    ) -> tuple[bool, str | None]:
+        """No schema-specific defaults; fall through to the type-based mapping."""
+        return False, None
+
+    def map_string_default_value(self, default_value: str, slot: SlotDefinition, cls: ClassDefinition) -> str:
+        """Return a string default."""
+        return yaml_str(default_value)
+
+    def map_integer_default_value(self, default_value: str, slot: SlotDefinition, cls: ClassDefinition) -> str:
+        """Return an integer default; ``ValueError`` if it is not an integer."""
+        return str(int(default_value))
+
+    def map_boolean_true_default_value(self, slot: SlotDefinition, cls: ClassDefinition) -> str:
+        """Return ``true``."""
+        return "true"
+
+    def map_boolean_false_default_value(self, slot: SlotDefinition, cls: ClassDefinition) -> str:
+        """Return ``false``."""
+        return "false"
+
+    def map_float_default_value(self, default_value: str, slot: SlotDefinition, cls: ClassDefinition) -> str:
+        """Return a float default; ``ValueError`` if it is not a number."""
+        float(default_value)
+        return default_value
+
+    map_double_default_value = map_float_default_value
+    map_decimal_default_value = map_float_default_value
+
+    def map_time_default_value(
+        self, hour: str, minutes: str, seconds: str, slot: SlotDefinition, cls: ClassDefinition
+    ) -> str:
+        """Return a time default, quoted so YAML does not read it as a base-60 number."""
+        return yaml_str(f"{hour}:{minutes}:{seconds}")
+
+    def map_date_default_value(
+        self, year: str, month: str, day: str, slot: SlotDefinition, cls: ClassDefinition
+    ) -> str:
+        """Return a date default."""
+        return yaml_str(f"{year}-{month}-{day}")
+
+    def map_datetime_default_value(
+        self,
+        year: str,
+        month: str,
+        day: str,
+        hour: str,
+        minutes: str,
+        seconds: str,
+        slot: SlotDefinition,
+        cls: ClassDefinition,
+    ) -> str:
+        """Return a datetime default."""
+        return yaml_str(f"{year}-{month}-{day}T{hour}:{minutes}:{seconds}")
+
+    def map_uri_default_value(self, default_value: str, slot: SlotDefinition, cls: ClassDefinition) -> str:
+        """Return a URI default, resolving ``class_uri`` / ``slot_uri``."""
+        if default_value in self.URI_SPECIAL_CASES:
+            return self._map_uri_special_case(default_value, slot, cls)
+        return yaml_str(default_value)
+
+    def map_curie_default_value(self, default_value: str, slot: SlotDefinition, cls: ClassDefinition) -> str:
+        """Return a CURIE default, resolving ``class_curie`` / ``slot_curie``."""
+        if default_value in self.CURIE_SPECIAL_CASES:
+            return self._map_curie_special_case(default_value, slot, cls)
+        return yaml_str(default_value)
+
+    def map_uri_or_curie_default_value(self, default_value: str, slot: SlotDefinition, cls: ClassDefinition) -> str:
+        """Return a URI-or-CURIE default, resolving all four special values."""
+        if default_value in self.URI_SPECIAL_CASES:
+            return self._map_uri_special_case(default_value, slot, cls)
+        if default_value in self.CURIE_SPECIAL_CASES:
+            return self._map_curie_special_case(default_value, slot, cls)
+        return yaml_str(default_value)
+
+    def map_nc_name_default_value(self, default_value: str, slot: SlotDefinition, cls: ClassDefinition) -> str:
+        """Return an NCName default."""
+        return yaml_str(default_value)
+
+    map_object_identifier_default_value = map_nc_name_default_value
+    map_node_identifier_default_value = map_nc_name_default_value
+    map_json_pointer_default_value = map_nc_name_default_value
+    map_json_path_default_value = map_nc_name_default_value
+    map_sparql_path_default_value = map_nc_name_default_value
+
+    def map_enum_default_value(
+        self, enum_name: str, permissible_value_name: str, slot: SlotDefinition, cls: ClassDefinition
+    ) -> str:
+        """Return the permissible value used as default."""
+        return yaml_str(permissible_value_name)
+
+
+class TemplateField(BaseModel):
+    """One key of the generated template: its placeholder, annotation and nested fields.
+
+    A field is a *leaf* (``value`` is set), an *object* (``children`` are the fields of the range
+    class) or a *dictionary* (``dict_key`` is set; ``children`` are the value's fields).
+    """
+
+    name: str
+    """Slot name (its alias if it has one), used as the YAML key."""
+
+    value: str | None = None
+    """Scalar placeholder or default; ``None`` for objects and dictionaries."""
+
+    comment: str = ""
+    """Inline annotation, without the leading ``#``."""
+
+    multivalued: bool = False
+    """Render as a YAML list."""
+
+    optional: bool = False
+    """Render commented out."""
+
+    dict_key: str | None = None
+    """For a slot inlined as a dictionary: the placeholder used as the dictionary key."""
+
+    dict_key_comment: str = ""
+    """Inline annotation of the dictionary key line."""
+
+    children: list["TemplateField"] = Field(default_factory=list)
+    """Fields of the range class, for class-ranged slots that are inlined."""
+
+
+Kind = Literal["union", "reference", "object", "enum", "type"]
+"""How a slot's range is rendered."""
+
+
+@dataclass
+class TemplateGenerator(Generator, LifecycleMixin):
+    """Generate a fillable, annotated YAML instance template.
+
+    See the module documentation for the placeholder, comment and ``ifabsent`` conventions.
+
+    This generator fires the following :class:`.LifecycleMixin` methods:
+
+    * :meth:`.LifecycleMixin.before_generate_schema` -- once, with the schema, before anything is built.
+      A hook may modify the schema in place, or return a different one, which is then used.
+    * :meth:`.LifecycleMixin.before_generate_class` -- for the root class and for each class
+      rendered as a nested object, with the class from the schema.
+    * :meth:`.LifecycleMixin.before_generate_class_slot` -- for each slot of each such class, with the
+      *induced* slot (a copy private to the class), which a hook can freely modify to change
+      how that slot is rendered.
+
+    Only the ``before_`` hooks exist: the generator builds :class:`TemplateField` objects, not
+    the ``BuildResult`` objects the ``after_`` hooks are typed for.
+    """
+
+    # ClassVars
+    generatorname: ClassVar[str] = os.path.basename(__file__)
+    generatorversion: ClassVar[str] = "0.1.0"
+    valid_formats: ClassVar[list[str]] = ["yaml"]
+    file_extension: ClassVar[str] = "yaml"
+    uses_schemaloader: ClassVar[bool] = False
+    requires_metamodel: ClassVar[bool] = False
+
+    top_class: ClassDefinitionName | str | None = None
+    """Class the template instantiates; defaults to the first class with ``tree_root: true``."""
+
+    max_examples: int = 2
+    """Maximum number of slot examples to show in each inline comment (0 shows none)."""
+
+    _ifabsent_processor: TemplateIfAbsentProcessor | None = field(default=None, init=False, repr=False)
+
+    def root_class(self) -> ClassDefinition:
+        """Return the class the template instantiates.
+
+        :raises ValueError: if ``top_class`` is unknown, or no class is a ``tree_root``.
+        """
+        sv = self.schemaview
+        if self.top_class:
+            cls = sv.get_class(self.top_class)
+            if cls is None:
+                raise ValueError(f"No class named {self.top_class!r} in the schema")
+            return cls
+        for cls in sv.all_classes().values():
+            if cls.tree_root:
+                return cls
+        raise ValueError("No class is marked tree_root: true; use --top-class to name the class to instantiate")
+
+    def ordered_slots(self, class_name: str) -> list[SlotDefinition]:
+        """Return the induced slots of a class, root ancestor's slots first.
+
+        Slots are ordered by the ancestor that introduces them (mixins and parents before the class
+        itself); within a class, ``slots`` come before ``attributes``, each in schema order.
+        """
+        sv = self.schemaview
+        names: list[str] = []
+        for ancestor_name in reversed(sv.class_ancestors(class_name)):
+            ancestor = sv.get_class(ancestor_name)
+            for slot_name in [*ancestor.slots, *ancestor.attributes]:
+                if slot_name not in names:
+                    names.append(slot_name)
+        return [sv.induced_slot(name, class_name) for name in names]
+
+    def build_class(
+        self, class_name: str, visiting: frozenset[str], omit_slot: str | None = None
+    ) -> list[TemplateField]:
+        """Build the template fields for a class, recursing into inlined class-ranged slots.
+
+        :param visiting: classes on the current recursion path, to stop cycles.
+        :param omit_slot: name of a slot to leave out (the identifier of a class rendered as a dictionary
+            value, since it is the dictionary key).
+        """
+        sv = self.schemaview
+        cls = self.before_generate_class(sv.get_class(class_name), sv)
+        visiting = visiting | {cls.name}
+        fields = []
+        for slot in self.ordered_slots(cls.name):
+            slot = self.before_generate_class_slot(slot, cls, sv)
+            if slot.name != omit_slot:
+                fields.append(self.build_slot(slot, cls, visiting))
+        return fields
+
+    def slot_kind(self, slot: SlotDefinition) -> Kind:
+        """Classify how the range of a slot is rendered.
+
+        ``any_of`` wins over ``range`` (an induced slot with ``any_of`` still carries the default range).
+        """
+        sv = self.schemaview
+        if slot.any_of:
+            return "union"
+        if slot.range in sv.all_classes():
+            return "object" if sv.is_inlined(slot) else "reference"
+        if slot.range in sv.all_enums():
+            return "enum"
+        return "type"
+
+    def default_value(self, slot: SlotDefinition, cls: ClassDefinition) -> str | None:
+        """Return the YAML text of the slot's ``ifabsent`` default, or ``None`` if it has none.
+
+        Slots with a class range or ``any_of`` are not interpreted (see the module documentation).
+        """
+        if not slot.ifabsent or self.slot_kind(slot) in ("object", "reference", "union"):
+            return None
+        return self._ifabsent_processor.process_slot(slot, cls)
+
+    def build_slot(self, slot: SlotDefinition, cls: ClassDefinition, visiting: frozenset[str]) -> TemplateField:
+        """Build the template field for one slot of ``cls``."""
+        sv = self.schemaview
+        key = slot.alias or slot.name
+        multivalued = bool(slot.multivalued)
+        list_prefix = "list of " if multivalued else ""
+        default = self.default_value(slot, cls)
+        optional = not slot.required or default is not None
+        label = DEFAULT_LABEL if default is not None else (OPTIONAL_LABEL if optional else REQUIRED_LABEL)
+        kind = self.slot_kind(slot)
+
+        def leaf(value: str, type_text: str) -> TemplateField:
+            return TemplateField(
+                name=key,
+                value=value,
+                comment=self.comment(slot, label, list_prefix + type_text),
+                multivalued=multivalued,
+                optional=optional,
+            )
+
+        if kind == "union":
+            alternatives = [alt.range or slot.range for alt in slot.any_of]
+            return leaf(placeholder_for(key), " or ".join(dict.fromkeys(alternatives)))
+        if kind in ("enum", "type"):
+            return leaf(placeholder_for(key) if default is None else default, self.range_name(slot))
+
+        range_name = slot.range
+        identifier = sv.get_identifier_slot(range_name, use_key=True)
+        if kind == "reference":
+            return leaf(f"<{range_name} {identifier.name}>", f"reference to {range_name} ({identifier.name})")
+        if range_name in visiting:
+            return leaf(f"<{range_name}>", f"{range_name} (recursive: see above)")
+
+        as_dict = multivalued and identifier is not None and not slot.inlined_as_list
+        children = self.build_class(range_name, visiting, omit_slot=identifier.name if as_dict else None)
+        type_text = f"dict of {range_name} keyed by {identifier.name}" if as_dict else f"{list_prefix}{range_name}"
+        if not children and not as_dict:
+            return leaf("{}", type_text)
+        return TemplateField(
+            name=key,
+            comment=self.comment(slot, label, type_text),
+            multivalued=multivalued and not as_dict,
+            optional=optional,
+            dict_key=placeholder_for(identifier.name) if as_dict else None,
+            dict_key_comment=f"key: {identifier.name}" if as_dict else "",
+            children=children,
+        )
+
+    def range_name(self, slot: SlotDefinition) -> str:
+        """Return the name of the (type or enum) range of a slot, falling back to the schema default range."""
+        return slot.range or self.schemaview.schema.default_range or "string"
+
+    def comment(self, slot: SlotDefinition, label: str, type_text: str) -> str:
+        """Return the inline annotation for a slot, without the leading ``#``.
+
+        Segments, in order: ``label``, ``type_text``, subsets, description, constraints, permissible
+        values, examples (see the module documentation).
+        """
+        sv = self.schemaview
+        segments = [label, type_text]
+        if slot.in_subset:
+            segments.append("subsets: " + ", ".join(slot.in_subset))
+        if slot.description:
+            segments.append(" ".join(slot.description.split()))
+        constraints = [
+            f"{name}: {value}"
+            for name, value in (
+                ("minimum_value", slot.minimum_value),
+                ("maximum_value", slot.maximum_value),
+                ("pattern", slot.pattern),
+            )
+            if value is not None
+        ]
+        if constraints:
+            segments.append("constraints: " + ", ".join(constraints))
+        enum = sv.get_enum(slot.range) if slot.range and not slot.any_of else None
+        if enum is not None and enum.permissible_values:
+            segments.append("values: " + ", ".join(enum.permissible_values))
+        examples = [str(ex.value) for ex in slot.examples if ex.value is not None][: max(self.max_examples, 0)]
+        if examples:
+            segments.append("examples: " + ", ".join(examples))
+        return SEGMENT_SEPARATOR.join(" ".join(s.split()) for s in segments)
+
+    def render_yaml(self, fields: list[TemplateField], indent: int = 0) -> list[str]:
+        """Render template fields as YAML lines; optional fields are commented out."""
+        lines: list[str] = []
+        for template_field in fields:
+            block = self._render_field(template_field, indent)
+            if template_field.optional:
+                block = [f"{line[:indent]}# {line[indent:]}" for line in block]
+            lines.extend(block)
+        return lines
+
+    def _render_field(self, f: TemplateField, indent: int) -> list[str]:
+        """Render one field (not yet commented out) at ``indent`` spaces."""
+        pad = " " * indent
+        note = f"  # {f.comment}" if f.comment else ""
+        if f.value is not None:
+            if f.multivalued:
+                return [f"{pad}{f.name}:{note}", f"{pad}{' ' * INDENT}- {f.value}"]
+            return [f"{pad}{f.name}: {f.value}{note}"]
+        lines = [f"{pad}{f.name}:{note}"]
+        if f.dict_key is not None:
+            key_note = f"  # {f.dict_key_comment}"
+            lines.append(f"{pad}{' ' * INDENT}{f.dict_key}:{key_note}")
+            lines.extend(self.render_yaml(f.children, indent + 2 * INDENT))
+            if not f.children:
+                lines[-1] = f"{lines[-1][: -len(key_note)]} {{}}{key_note}"
+            return lines
+        if not f.multivalued:
+            return lines + self.render_yaml(f.children, indent + INDENT)
+        # list of mappings: the "- " marker replaces the indentation of the first live line
+        item = self.render_yaml(f.children, indent + 2 * INDENT)
+        marker = f"{pad}{' ' * INDENT}- "
+        for i, line in enumerate(item):
+            if not line.lstrip().startswith("#"):
+                item[i] = marker + line[indent + 2 * INDENT :]
+                return lines + item
+        return lines + item + [f"{marker}{{}}"]
+
+    def serialize(self, **kwargs) -> str:
+        """Return the template as YAML."""
+        schema = self.before_generate_schema(self.schemaview.schema, self.schemaview)
+        if schema is not self.schemaview.schema:
+            self.schemaview = SchemaView(schema, importmap=self.importmap, base_dir=self.base_dir)
+        else:
+            self.schemaview.set_modified()
+        self._ifabsent_processor = TemplateIfAbsentProcessor(self.schemaview)
+        root = self.root_class()
+        lines = [
+            f"# Instance template for {root.name}",
+            f"# Replace each {placeholder_for('...')} with a value."
+            " Optional entries are commented out: uncomment to use.",
+        ]
+        lines += self.render_yaml(self.build_class(root.name, frozenset()))
+        return "\n".join(lines) + "\n"
+
+
+@shared_arguments(TemplateGenerator)
+@click.command(name="template")
+@click.version_option(__version__, "-V", "--version")
+@click.option("--top-class", "-t", help="Class the template instantiates (default: the tree_root class).")
+@click.option(
+    "--max-examples",
+    type=click.IntRange(min=0),
+    default=2,
+    show_default=True,
+    help="Maximum number of examples shown per field (0 for none).",
+)
+def cli(yamlfile: str, **kwargs) -> None:
+    """Generate a fillable, annotated instance template from a LinkML schema."""
+    print(TemplateGenerator(yamlfile, **kwargs).serialize(**kwargs), end="")
+
+
+if __name__ == "__main__":
+    cli()
