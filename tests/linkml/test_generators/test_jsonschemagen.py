@@ -2311,3 +2311,146 @@ def test_optional_boolean_expressions_without_include_null(slot_name):
     schema = json.loads(JsonSchemaGenerator(OPTIONAL_BOOLEAN_EXPRESSION_SCHEMA, include_null=False).serialize())
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate({**_REQUIRED_DEFAULTS, slot_name: None}, schema)
+
+
+SUPERCLASS_BOOLEAN_UNION_SCHEMA = """
+id: https://example.org/superclass-bool-union
+name: superclass-bool-union
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_range: string
+classes:
+  NamedThing:
+    attributes:
+      id:
+        identifier: true
+        required: true
+  Person:
+    is_a: NamedThing
+    attributes:
+      age:
+        range: integer
+        required: true
+  Organization:
+    is_a: NamedThing
+    attributes:
+      num_employees:
+        range: integer
+  Container:
+    tree_root: true
+    attributes:
+      optional_entity:
+        range: NamedThing
+        inlined: true
+        any_of:
+          - range: Person
+          - range: Organization
+      required_entity:
+        range: NamedThing
+        required: true
+        inlined: true
+        any_of:
+          - range: Person
+          - range: Organization
+      optional_xor_entity:
+        range: NamedThing
+        inlined: true
+        exactly_one_of:
+          - range: Person
+          - range: Organization
+      optional_not_person:
+        range: NamedThing
+        inlined: true
+        none_of:
+          - range: Person
+      required_not_person:
+        range: NamedThing
+        required: true
+        inlined: true
+        none_of:
+          - range: Person
+"""
+
+_SUPERCLASS_REQUIRED = {
+    "required_entity": {"id": "p_req", "age": 42},
+    "required_not_person": {"id": "nt_req"},
+}
+
+
+@pytest.mark.parametrize(
+    "instance,expected_valid",
+    [
+        pytest.param({**_SUPERCLASS_REQUIRED, "optional_entity": {"id": "p1", "age": 3}}, True, id="opt-person"),
+        pytest.param(
+            {**_SUPERCLASS_REQUIRED, "optional_entity": {"id": "o1", "num_employees": 10}}, True, id="opt-org"
+        ),
+        pytest.param({**_SUPERCLASS_REQUIRED, "optional_entity": None}, True, id="opt-null"),
+        pytest.param({**_SUPERCLASS_REQUIRED, "optional_entity": {"id": "p1", "extra": 1}}, False, id="opt-extra-prop"),
+        pytest.param({**_SUPERCLASS_REQUIRED, "optional_entity": "p1"}, False, id="opt-wrong-type"),
+        pytest.param(
+            {"required_entity": {"id": "o_req", "num_employees": 5}, "required_not_person": {"id": "nt_req"}},
+            True,
+            id="req-org",
+        ),
+        pytest.param({"required_entity": None, "required_not_person": {"id": "nt_req"}}, False, id="req-rejects-null"),
+        pytest.param(
+            {"required_entity": {"id": "p1", "extra": 1}, "required_not_person": {"id": "nt_req"}},
+            False,
+            id="req-extra-prop",
+        ),
+        pytest.param({**_SUPERCLASS_REQUIRED, "optional_xor_entity": {"id": "p1", "age": 3}}, True, id="xor-person"),
+        pytest.param({**_SUPERCLASS_REQUIRED, "optional_xor_entity": None}, True, id="xor-null"),
+        pytest.param(
+            {**_SUPERCLASS_REQUIRED, "optional_xor_entity": {"id": "p1", "age": 3, "num_employees": 10}},
+            False,
+            id="xor-invalid-combined",
+        ),
+        pytest.param({**_SUPERCLASS_REQUIRED, "optional_not_person": {"id": "nt1"}}, True, id="none-of-named-thing"),
+        pytest.param({**_SUPERCLASS_REQUIRED, "optional_not_person": None}, True, id="none-of-null"),
+        pytest.param(
+            {**_SUPERCLASS_REQUIRED, "optional_not_person": {"id": "p1", "age": 3}}, False, id="none-of-rejects-person"
+        ),
+        pytest.param(
+            {**_SUPERCLASS_REQUIRED, "optional_not_person": "not-an-object"},
+            False,
+            id="none-of-keeps-outer-range",
+        ),
+    ],
+)
+def test_superclass_range_with_boolean_subclass_ranges(instance, expected_valid):
+    """Outer superclass $ref is dropped for positive boolean combinators whose members give class ranges.
+
+    Regression test for review feedback on https://github.com/linkml/linkml/pull/4386:
+    keeping ``$ref: #/$defs/NamedThing`` next to ``anyOf`` rejects valid subclass instances
+    when ``NamedThing`` has ``additionalProperties: false``.
+    """
+    schema = json.loads(JsonSchemaGenerator(SUPERCLASS_BOOLEAN_UNION_SCHEMA).serialize())
+    props = schema["$defs"]["Container"]["properties"]
+
+    # Outer superclass $ref must be dropped for both optional and required any_of/exactly_one_of.
+    assert props["optional_entity"] == {
+        "anyOf": [{"$ref": "#/$defs/Person"}, {"$ref": "#/$defs/Organization"}, {"type": "null"}]
+    }
+    assert props["required_entity"] == {"anyOf": [{"$ref": "#/$defs/Person"}, {"$ref": "#/$defs/Organization"}]}
+    assert props["optional_xor_entity"] == {
+        "anyOf": [{"oneOf": [{"$ref": "#/$defs/Person"}, {"$ref": "#/$defs/Organization"}]}, {"type": "null"}]
+    }
+    # none_of must keep the outer superclass $ref so non-NamedThing values are rejected.
+    assert props["optional_not_person"] == {
+        "anyOf": [
+            {"$ref": "#/$defs/NamedThing", "not": {"anyOf": [{"$ref": "#/$defs/Person"}]}},
+            {"type": "null"},
+        ]
+    }
+    assert props["required_not_person"] == {
+        "$ref": "#/$defs/NamedThing",
+        "not": {"anyOf": [{"$ref": "#/$defs/Person"}]},
+    }
+
+    if expected_valid:
+        jsonschema.validate(instance, schema)
+    else:
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(instance, schema)
