@@ -2135,6 +2135,31 @@ classes:
             jsonschema.validate({"value": 70}, generated)
 
 
+@pytest.mark.parametrize("operator", ["any_of", "exactly_one_of"])
+def test_unconditional_rule_with_class_expression(operator: str) -> None:
+    """The class and the unconditional rule must both enforce their own expression."""
+    schema = SchemaDefinition(
+        id="https://example.org/class-expression",
+        name="class_expression",
+        imports=["https://w3id.org/linkml/types"],
+        slots={"s1": {"range": "integer"}, "s2": {"range": "integer"}},
+        classes={
+            "Record": {
+                "tree_root": True,
+                "slots": ["s1", "s2"],
+                operator: [{"slot_conditions": {"s1": {"equals_number": 1}}}],
+                "rules": [{"postconditions": {operator: [{"slot_conditions": {"s2": {"equals_number": 3}}}]}}],
+            }
+        },
+    )
+    generated = json.loads(JsonSchemaGenerator(schema).serialize())
+    jsonschema.validate({"s1": 1, "s2": 3}, generated)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({"s1": 99, "s2": 3}, generated)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({"s1": 1, "s2": 99}, generated)
+
+
 @pytest.mark.parametrize("bidirectional", [False, True])
 @pytest.mark.parametrize(
     "instance,forward_valid,bidirectional_valid",

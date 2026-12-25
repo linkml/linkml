@@ -615,7 +615,8 @@ class JsonSchemaGenerator(Generator, LifecycleMixin):
                     # a bare "then" without "if", so enforce postconditions directly instead.
                     rule_subschemas.append(then_subschema)
 
-        if len(rule_subschemas) == 1 and not (set(rule_subschemas[0].keys()) & set(class_subschema.keys())):
+        # Keep unconditional postconditions in allOf so class expressions below cannot overwrite them.
+        if len(rule_subschemas) == 1 and "if" in rule_subschemas[0]:
             class_subschema.update(rule_subschemas[0])
         elif rule_subschemas:
             if "allOf" not in class_subschema:
