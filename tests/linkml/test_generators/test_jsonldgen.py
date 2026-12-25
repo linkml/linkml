@@ -157,10 +157,20 @@ imports:
   - linkml:types
 default_prefix: ex
 default_range: string
+slots:
+  title: {}
+  code: {}
+  remark: {}
 classes:
   Base:
+    slots:
+      - title
+      - code
     attributes:
       label: {}
+    slot_usage:
+      title:
+        description: Title of a Base
 """
 
 TINY_SCHEMA = """
@@ -174,11 +184,21 @@ imports:
   - ./core
 default_prefix: ex
 default_range: string
+slots:
+  local note: {}
 classes:
   Thing:
     is_a: Base
+    slots:
+      - remark
+      - local note
     attributes:
       name: {}
+    slot_usage:
+      code:
+        required: true
+      label:
+        required: true
 """
 
 
@@ -273,10 +293,12 @@ def test_mergeimports_controls_imported_elements(tmp_path, generator, element_na
     names = element_names(generator(str(tmp_path / "tiny.yaml"), mergeimports=mergeimports).serialize())
 
     assert "Thing" in names["classes"]
-    assert "thing__name" in names["slots"]
-    # Imported: class Base and its attribute from ./core, type string from linkml:types.
+    # Thing_code and Thing_label come from Thing's slot_usage, so they are local although the slots they refine are not.
+    assert {"thing__name", "Thing_code", "Thing_label"} <= names["slots"]
+    # Imported: class Base and its slots from ./core, type string from linkml:types.
     assert ("Base" in names["classes"]) is mergeimports
-    assert ("base__label" in names["slots"]) is mergeimports
+    imported_slots = {"title", "code", "remark", "base__label", "Base_title"}
+    assert names["slots"] & imported_slots == (imported_slots if mergeimports else set())
     assert ("string" in names["types"]) is mergeimports
 
 
@@ -293,3 +315,26 @@ def test_yaml_without_merged_imports_resolves_them_through_imports(tmp_path):
     assert set(view.all_classes(imports=False)) == {"Thing"}
     assert set(view.all_classes()) == {"Thing", "Base"}
     assert view.get_type("string").from_schema == "https://w3id.org/linkml/types"
+
+    def thing_slots(view: SchemaView) -> dict[str, tuple[bool, str | None]]:
+        return {
+            slot.alias or slot.name: (bool(slot.required), slot.description)
+            for slot in view.class_induced_slots("Thing")
+        }
+
+    assert thing_slots(view) == thing_slots(SchemaView(str(tmp_path / "tiny.yaml")))
+
+
+def test_jsonld_without_merged_imports_keeps_slots_of_local_classes(tmp_path):
+    """``gen-jsonld --no-mergeimports`` drops only the slot names that ``imports`` cannot resolve."""
+    (tmp_path / "core.yaml").write_text(CORE_SCHEMA)
+    (tmp_path / "tiny.yaml").write_text(TINY_SCHEMA)
+
+    schema = json.loads(JSONLDGenerator(str(tmp_path / "tiny.yaml"), mergeimports=False).serialize())
+
+    (thing,) = schema["classes"]
+    # remark is defined in ./core; base__label and Base_title are names SchemaLoader made up.
+    assert set(thing["slots"]) == {"remark", "local_note", "thing__name", "Thing_code", "Thing_label"}
+    slots = {slot["name"]: slot for slot in schema["slots"]}
+    assert slots["Thing_code"]["required"] is True
+    assert slots["Thing_label"]["required"] is True

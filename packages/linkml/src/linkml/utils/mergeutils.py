@@ -18,7 +18,7 @@ from linkml_runtime.linkml_model.meta import (
     TypeDefinition,
     TypeDefinitionName,
 )
-from linkml_runtime.utils.formatutils import camelcase, underscore
+from linkml_runtime.utils.formatutils import camelcase, mangled_attribute_name, underscore
 from linkml_runtime.utils.namespaces import Namespaces
 from linkml_runtime.utils.yamlutils import extended_str
 
@@ -192,6 +192,13 @@ def remove_imported_elements(schema: SchemaDefinition) -> None:
     Generators that write the loaded schema out whole call this to leave those
     elements out. The schema's ``imports`` still point to where they come from.
 
+    References to the removed elements stay, because they resolve through ``imports``.
+    The exception is slots that ``SchemaLoader`` made from an imported class's
+    ``attributes`` or ``slot_usage`` (``base__label``, ``Base_label``). No schema defines
+    those names, so they are taken out of the remaining classes' ``slots``, and a slot that
+    has one as its ``is_a`` gets that slot's own parent instead. The remaining classes still
+    inherit the slots themselves from the imported class.
+
     >>> from linkml_runtime.linkml_model.meta import TypeDefinition
     >>> schema = SchemaDefinition(id="https://example.org/s", name="s")
     >>> schema.types["local"] = TypeDefinition("local", typeof="string")
@@ -200,9 +207,27 @@ def remove_imported_elements(schema: SchemaDefinition) -> None:
     >>> list(schema.types)
     ['local']
     """
+    attribute_slots = {
+        mangled_attribute_name(class_name, attribute_name)
+        for class_name, cls in schema.classes.items()
+        for attribute_name in cls.attributes
+    }
+    # Compare underscored names: JSONLDGenerator underscores references, but not the keys of schema.slots.
+    generated_parents = {
+        underscore(name): slot.is_a
+        for name, slot in schema.slots.items()
+        if slot.imported_from and (slot.is_usage_slot or name in attribute_slots)
+    }
+
     for elements in (schema.subsets, schema.types, schema.enums, schema.slots, schema.classes):
         for name in [name for name, element in elements.items() if element.imported_from]:
             del elements[name]
+
+    for cls in schema.classes.values():
+        cls.slots = [name for name in cls.slots if underscore(name) not in generated_parents]
+    for slot in schema.slots.values():
+        while slot.is_a and underscore(slot.is_a) in generated_parents:
+            slot.is_a = generated_parents[underscore(slot.is_a)]
 
 
 def merge_slots(
