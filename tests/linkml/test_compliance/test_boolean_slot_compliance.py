@@ -159,6 +159,7 @@ def test_slot_any_of(framework, data_name, value, is_valid, use_any_type, use_de
         expected_behavior=expected_behavior,
         description=f"validity {is_valid} check for value {value}",
         exclude_rdf=True,
+        strip_nulls=framework != JSON_SCHEMA,
     )
 
 
@@ -226,6 +227,7 @@ def test_slot_exactly_one_of(framework, data_name, value, is_valid):
         target_class=CLASS_C,
         expected_behavior=expected_behavior,
         description=f"validity {is_valid} check for value {value}",
+        strip_nulls=framework != JSON_SCHEMA,
     )
 
 
@@ -276,11 +278,16 @@ def test_slot_all_of(framework, data_name, value, is_valid):
                 "_mappings": {
                     JSON_SCHEMA: {
                         "s1": {
-                            "allOf": [
-                                {"maximum": 15, "minimum": 1},
-                                {"maximum": 30, "minimum": 10},
-                            ],
-                            "type": "integer",
+                            "anyOf": [
+                                {
+                                    "allOf": [
+                                        {"maximum": 15, "minimum": 1},
+                                        {"maximum": 30, "minimum": 10},
+                                    ],
+                                    "type": "integer",
+                                },
+                                {"type": "null"},
+                            ]
                         }
                     }
                 },
@@ -306,6 +313,7 @@ def test_slot_all_of(framework, data_name, value, is_valid):
         target_class=CLASS_C,
         expected_behavior=expected_behavior,
         description=f"validity {is_valid} check for value {value}",
+        strip_nulls=framework != JSON_SCHEMA,
     )
 
 
@@ -373,6 +381,7 @@ def test_slot_none_of(framework, data_name, value, is_valid):
         target_class=CLASS_C,
         expected_behavior=expected_behavior,
         description=f"validity {is_valid} check for value {value}",
+        strip_nulls=framework != JSON_SCHEMA,
     )
 
 

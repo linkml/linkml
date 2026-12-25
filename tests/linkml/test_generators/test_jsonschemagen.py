@@ -2079,3 +2079,378 @@ classes:
     generated = json.loads(JsonSchemaGenerator(str(schema_file)).serialize())
 
     assert generated["$defs"]["MyClass"]["properties"]["value"]["type"] == ["string", "null"]
+
+
+OPTIONAL_BOOLEAN_EXPRESSION_SCHEMA = """
+id: https://example.org/optional-bool-expr
+name: optional-bool-expr
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_range: string
+
+enums:
+  PitchKind:
+    permissible_values:
+      fastball:
+      slider:
+      changeup:
+
+slots:
+  pitch:
+    any_of:
+      - equals_string: fastball
+      - equals_string: slider
+  speed:
+    range: integer
+    any_of:
+      - equals_number: 90
+      - equals_number: 95
+  innings:
+    range: integer
+    all_of:
+      - minimum_value: 1
+  hand:
+    all_of:
+      - equals_string: right
+  result:
+    exactly_one_of:
+      - range: string
+      - range: integer
+  score:
+    range: integer
+    exactly_one_of:
+      - minimum_value: 1
+        maximum_value: 15
+      - minimum_value: 10
+        maximum_value: 30
+  forbidden_word:
+    none_of:
+      - pattern: "^bad"
+  forbidden_int:
+    range: integer
+    none_of:
+      - minimum_value: 1
+        maximum_value: 10
+  uncommitted_speed:
+    range: integer
+    value_presence: UNCOMMITTED
+    any_of:
+      - equals_number: 90
+      - equals_number: 95
+  annotated_hand:
+    description: Throwing hand
+    title: Hand
+    readonly: "fixed"
+    all_of:
+      - equals_string: right
+  enum_filtered:
+    range: PitchKind
+    any_of:
+      - equals_string: fastball
+      - equals_string: slider
+  multi_speed:
+    range: integer
+    multivalued: true
+    any_of:
+      - equals_number: 90
+      - equals_number: 95
+  req_speed:
+    required: true
+    range: integer
+    any_of:
+      - equals_number: 90
+      - equals_number: 95
+  req_hand:
+    required: true
+    all_of:
+      - equals_string: right
+  req_result:
+    required: true
+    exactly_one_of:
+      - range: string
+      - range: integer
+  req_forbidden:
+    required: true
+    range: integer
+    none_of:
+      - minimum_value: 1
+        maximum_value: 10
+
+classes:
+  Test:
+    tree_root: true
+    slots:
+      - pitch
+      - speed
+      - innings
+      - hand
+      - result
+      - score
+      - forbidden_word
+      - forbidden_int
+      - uncommitted_speed
+      - annotated_hand
+      - enum_filtered
+      - multi_speed
+      - req_speed
+      - req_hand
+      - req_result
+      - req_forbidden
+"""
+
+_REQUIRED_DEFAULTS = {
+    "req_speed": 90,
+    "req_hand": "right",
+    "req_result": "win",
+    "req_forbidden": 0,
+}
+
+
+@pytest.mark.parametrize(
+    "instance,expected_valid",
+    [
+        pytest.param(
+            {
+                **_REQUIRED_DEFAULTS,
+                "pitch": None,
+                "speed": None,
+                "innings": None,
+                "hand": None,
+                "result": None,
+                "score": None,
+                "forbidden_word": None,
+                "forbidden_int": None,
+                "uncommitted_speed": None,
+                "annotated_hand": None,
+                "enum_filtered": None,
+                "multi_speed": None,
+            },
+            True,
+            id="all-optional-null",
+        ),
+        pytest.param(
+            {
+                **_REQUIRED_DEFAULTS,
+                "pitch": "fastball",
+                "speed": 95,
+                "innings": 3,
+                "hand": "right",
+                "result": 4,
+                "score": 20,
+                "forbidden_word": "good",
+                "forbidden_int": 11,
+                "uncommitted_speed": 90,
+                "annotated_hand": "right",
+                "enum_filtered": "slider",
+                "multi_speed": [90, 95],
+            },
+            True,
+            id="all-valid-values",
+        ),
+        pytest.param({**_REQUIRED_DEFAULTS, "pitch": "curveball"}, False, id="pitch-invalid"),
+        pytest.param({**_REQUIRED_DEFAULTS, "speed": 91}, False, id="speed-invalid-number"),
+        pytest.param({**_REQUIRED_DEFAULTS, "speed": "90"}, False, id="speed-wrong-type"),
+        pytest.param({**_REQUIRED_DEFAULTS, "innings": 0}, False, id="innings-below-min"),
+        pytest.param({**_REQUIRED_DEFAULTS, "innings": "1"}, False, id="innings-wrong-type"),
+        pytest.param({**_REQUIRED_DEFAULTS, "hand": "left"}, False, id="hand-invalid"),
+        pytest.param({**_REQUIRED_DEFAULTS, "result": 3.5}, False, id="result-invalid-type"),
+        pytest.param({**_REQUIRED_DEFAULTS, "score": 12}, False, id="score-matches-two-branches"),
+        pytest.param({**_REQUIRED_DEFAULTS, "forbidden_word": "bad_pitch"}, False, id="forbidden-word-invalid"),
+        pytest.param({**_REQUIRED_DEFAULTS, "forbidden_int": 5}, False, id="forbidden-int-invalid"),
+        pytest.param({**_REQUIRED_DEFAULTS, "enum_filtered": "changeup"}, False, id="enum-filtered-invalid"),
+        pytest.param({**_REQUIRED_DEFAULTS, "multi_speed": [None]}, False, id="multi-speed-null-element"),
+        pytest.param({**_REQUIRED_DEFAULTS, "req_speed": None}, False, id="required-speed-rejects-null"),
+        pytest.param({**_REQUIRED_DEFAULTS, "req_hand": None}, False, id="required-hand-rejects-null"),
+        pytest.param({**_REQUIRED_DEFAULTS, "req_result": None}, False, id="required-result-rejects-null"),
+        pytest.param({**_REQUIRED_DEFAULTS, "req_forbidden": None}, False, id="required-forbidden-rejects-null"),
+    ],
+)
+def test_optional_boolean_expressions_accept_null(instance, expected_valid):
+    """Optional slots with boolean expressions must accept null while still enforcing constraints.
+
+    Regression test for https://github.com/linkml/linkml/issues/4367.
+    """
+    schema = json.loads(JsonSchemaGenerator(OPTIONAL_BOOLEAN_EXPRESSION_SCHEMA).serialize())
+    props = schema["$defs"]["Test"]["properties"]
+
+    # Property annotations stay at the property root when constraints are wrapped for nullability.
+    annotated = props["annotated_hand"]
+    assert annotated["description"] == "Throwing hand"
+    assert annotated["readOnly"] is True
+    assert {"type": "null"} in annotated["anyOf"]
+
+    # Required boolean slots must not be wrapped with null.
+    assert "anyOf" not in props["req_hand"]
+    assert "anyOf" not in props["req_result"]
+    assert "anyOf" not in props["req_forbidden"]
+    assert props["req_speed"]["type"] == "integer"
+
+    if expected_valid:
+        jsonschema.validate(instance, schema)
+    else:
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(instance, schema)
+
+
+def test_optional_boolean_expression_preserves_title_from_title():
+    """Title annotation stays at the property root when boolean constraints are wrapped."""
+    schema = json.loads(JsonSchemaGenerator(OPTIONAL_BOOLEAN_EXPRESSION_SCHEMA, title_from="title").serialize())
+    annotated = schema["$defs"]["Test"]["properties"]["annotated_hand"]
+    assert annotated["title"] == "Hand"
+    assert {"type": "null"} in annotated["anyOf"]
+
+
+@pytest.mark.parametrize(
+    "slot_name",
+    ["pitch", "speed", "innings", "hand", "result", "score", "forbidden_word", "forbidden_int", "multi_speed"],
+)
+def test_optional_boolean_expressions_without_include_null(slot_name):
+    """With include_null=False, optional slots with boolean expressions must still reject null."""
+    schema = json.loads(JsonSchemaGenerator(OPTIONAL_BOOLEAN_EXPRESSION_SCHEMA, include_null=False).serialize())
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({**_REQUIRED_DEFAULTS, slot_name: None}, schema)
+
+
+SUPERCLASS_BOOLEAN_UNION_SCHEMA = """
+id: https://example.org/superclass-bool-union
+name: superclass-bool-union
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_range: string
+classes:
+  NamedThing:
+    attributes:
+      id:
+        identifier: true
+        required: true
+  Person:
+    is_a: NamedThing
+    attributes:
+      age:
+        range: integer
+        required: true
+  Organization:
+    is_a: NamedThing
+    attributes:
+      num_employees:
+        range: integer
+  Container:
+    tree_root: true
+    attributes:
+      optional_entity:
+        range: NamedThing
+        inlined: true
+        any_of:
+          - range: Person
+          - range: Organization
+      required_entity:
+        range: NamedThing
+        required: true
+        inlined: true
+        any_of:
+          - range: Person
+          - range: Organization
+      optional_xor_entity:
+        range: NamedThing
+        inlined: true
+        exactly_one_of:
+          - range: Person
+          - range: Organization
+      optional_not_person:
+        range: NamedThing
+        inlined: true
+        none_of:
+          - range: Person
+      required_not_person:
+        range: NamedThing
+        required: true
+        inlined: true
+        none_of:
+          - range: Person
+"""
+
+_SUPERCLASS_REQUIRED = {
+    "required_entity": {"id": "p_req", "age": 42},
+    "required_not_person": {"id": "nt_req"},
+}
+
+
+@pytest.mark.parametrize(
+    "instance,expected_valid",
+    [
+        pytest.param({**_SUPERCLASS_REQUIRED, "optional_entity": {"id": "p1", "age": 3}}, True, id="opt-person"),
+        pytest.param(
+            {**_SUPERCLASS_REQUIRED, "optional_entity": {"id": "o1", "num_employees": 10}}, True, id="opt-org"
+        ),
+        pytest.param({**_SUPERCLASS_REQUIRED, "optional_entity": None}, True, id="opt-null"),
+        pytest.param({**_SUPERCLASS_REQUIRED, "optional_entity": {"id": "p1", "extra": 1}}, False, id="opt-extra-prop"),
+        pytest.param({**_SUPERCLASS_REQUIRED, "optional_entity": "p1"}, False, id="opt-wrong-type"),
+        pytest.param(
+            {"required_entity": {"id": "o_req", "num_employees": 5}, "required_not_person": {"id": "nt_req"}},
+            True,
+            id="req-org",
+        ),
+        pytest.param({"required_entity": None, "required_not_person": {"id": "nt_req"}}, False, id="req-rejects-null"),
+        pytest.param(
+            {"required_entity": {"id": "p1", "extra": 1}, "required_not_person": {"id": "nt_req"}},
+            False,
+            id="req-extra-prop",
+        ),
+        pytest.param({**_SUPERCLASS_REQUIRED, "optional_xor_entity": {"id": "p1", "age": 3}}, True, id="xor-person"),
+        pytest.param({**_SUPERCLASS_REQUIRED, "optional_xor_entity": None}, True, id="xor-null"),
+        pytest.param(
+            {**_SUPERCLASS_REQUIRED, "optional_xor_entity": {"id": "p1", "age": 3, "num_employees": 10}},
+            False,
+            id="xor-invalid-combined",
+        ),
+        pytest.param({**_SUPERCLASS_REQUIRED, "optional_not_person": {"id": "nt1"}}, True, id="none-of-named-thing"),
+        pytest.param({**_SUPERCLASS_REQUIRED, "optional_not_person": None}, True, id="none-of-null"),
+        pytest.param(
+            {**_SUPERCLASS_REQUIRED, "optional_not_person": {"id": "p1", "age": 3}}, False, id="none-of-rejects-person"
+        ),
+        pytest.param(
+            {**_SUPERCLASS_REQUIRED, "optional_not_person": "not-an-object"},
+            False,
+            id="none-of-keeps-outer-range",
+        ),
+    ],
+)
+def test_superclass_range_with_boolean_subclass_ranges(instance, expected_valid):
+    """Outer superclass $ref is dropped for positive boolean combinators whose members give class ranges.
+
+    Regression test for review feedback on https://github.com/linkml/linkml/pull/4386:
+    keeping ``$ref: #/$defs/NamedThing`` next to ``anyOf`` rejects valid subclass instances
+    when ``NamedThing`` has ``additionalProperties: false``.
+    """
+    schema = json.loads(JsonSchemaGenerator(SUPERCLASS_BOOLEAN_UNION_SCHEMA).serialize())
+    props = schema["$defs"]["Container"]["properties"]
+
+    # Outer superclass $ref must be dropped for both optional and required any_of/exactly_one_of.
+    assert props["optional_entity"] == {
+        "anyOf": [{"$ref": "#/$defs/Person"}, {"$ref": "#/$defs/Organization"}, {"type": "null"}]
+    }
+    assert props["required_entity"] == {"anyOf": [{"$ref": "#/$defs/Person"}, {"$ref": "#/$defs/Organization"}]}
+    assert props["optional_xor_entity"] == {
+        "anyOf": [{"oneOf": [{"$ref": "#/$defs/Person"}, {"$ref": "#/$defs/Organization"}]}, {"type": "null"}]
+    }
+    # none_of must keep the outer superclass $ref so non-NamedThing values are rejected.
+    assert props["optional_not_person"] == {
+        "anyOf": [
+            {"$ref": "#/$defs/NamedThing", "not": {"anyOf": [{"$ref": "#/$defs/Person"}]}},
+            {"type": "null"},
+        ]
+    }
+    assert props["required_not_person"] == {
+        "$ref": "#/$defs/NamedThing",
+        "not": {"anyOf": [{"$ref": "#/$defs/Person"}]},
+    }
+
+    if expected_valid:
+        jsonschema.validate(instance, schema)
+    else:
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(instance, schema)
