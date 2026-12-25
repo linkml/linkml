@@ -894,6 +894,17 @@ class JsonSchemaGenerator(Generator, LifecycleMixin):
         slot_is_multivalued = cast(bool, "multivalued" in slot and slot.multivalued)
         slot_is_inlined = self.schemaview.is_inlined(slot)
         slot_is_boolean = any([slot.any_of, slot.all_of, slot.exactly_one_of, slot.none_of])
+        drop_outer_class_ref = False
+        if slot_is_boolean and slot.range:
+            all_classes = self.schemaview.all_classes()
+            if slot.range in all_classes:
+                # When a positive boolean combinator specifies class ranges for every member,
+                # keeping the outer class $ref (e.g. a superclass with additionalProperties: false)
+                # rejects subclass instances that define extra attributes.
+                drop_outer_class_ref = self.is_class_unconstrained(self.schemaview.get_class(slot.range)) or any(
+                    members and all(m.range in all_classes for m in members)
+                    for members in (slot.any_of, slot.all_of, slot.exactly_one_of)
+                )
 
         typ = None
         if not omit_type:
@@ -939,11 +950,7 @@ class JsonSchemaGenerator(Generator, LifecycleMixin):
                     else:
                         prop = JsonSchema.array_of(JsonSchema.ref_for(reference), include_null, required=slot.required)
                 else:
-                    if not (
-                        slot_is_boolean
-                        and slot.range in self.schemaview.all_classes()
-                        and self.is_class_unconstrained(self.schemaview.get_class(slot.range))
-                    ):
+                    if not drop_outer_class_ref:
                         prop = JsonSchema.ref_for(
                             reference, required=slot.required or slot_is_boolean or not include_null
                         )
@@ -956,12 +963,13 @@ class JsonSchemaGenerator(Generator, LifecycleMixin):
                     # from the default_range would duplicate that constraint.  Skip it.
                     # An explicit range on a boolean slot is intentional and is kept.
                     if reference is not None:
-                        # for multivalued slots, nullability applies to the array (via array_of
-                        # below), not to the individual elements
-                        prop = JsonSchema.ref_for(
-                            reference,
-                            required=slot.required or slot_is_multivalued or slot_is_boolean or not include_null,
-                        )
+                        if not drop_outer_class_ref:
+                            # for multivalued slots, nullability applies to the array (via array_of
+                            # below), not to the individual elements
+                            prop = JsonSchema.ref_for(
+                                reference,
+                                required=slot.required or slot_is_multivalued or slot_is_boolean or not include_null,
+                            )
                     elif typ and fmt is None:
                         prop = JsonSchema({"type": typ})
                     elif typ:
