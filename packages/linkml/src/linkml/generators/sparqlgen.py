@@ -43,6 +43,7 @@ SELECT ?g ?s ?p WHERE {
 
 
 {% for slot in schema_view.class_induced_slots(cn) -%}
+{% set predicate = slot_uri(schema_view, cn, slot) | sparql_term -%}
 
 {% if slot.required %}
 # @CHECK required_{{ cn | sparql_name }}_{{ slot.name | sparql_name }}
@@ -53,10 +54,10 @@ SELECT
   ?predicate WHERE {
  GRAPH ?graph {
   ?subject rdf:type {{ schema_view.get_uri(cn) | sparql_term }} .
-  FILTER NOT EXISTS { ?subject  {{ slot_uri(schema_view, cn, slot) | sparql_term }} ?o  }
+  FILTER NOT EXISTS { ?subject  {{ predicate }} ?o  }
  }
  VALUES ?check { linkml:required }
- VALUES ?predicate { {{ slot_uri(schema_view, cn, slot) | sparql_term }} }
+ VALUES ?predicate { {{ predicate }} }
  {{ extra }}
 }  {{ limit }}
 {% endif %}
@@ -83,7 +84,7 @@ WHERE {
   }
  }
  VALUES ?check { linkml:range }
- VALUES ?predicate { {{ slot_uri(schema_view, cn, slot) | sparql_term }}  }
+ VALUES ?predicate { {{ predicate }}  }
  {{ extra }}
 }  {{ limit }}
 {% endif %}
