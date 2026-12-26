@@ -199,10 +199,10 @@ def query_prefixes(schemaview: SchemaView) -> dict[str, Prefix]:
 def slot_uri(schemaview: SchemaView, class_name: str, slot: SlotDefinition) -> str:
     """Return the URI of an induced slot of a class.
 
-    A slot with no declared URI takes the default prefix of the schema that defines it. An induced
-    slot cannot name that schema, because a ``slot_usage`` in another schema replaces its
-    ``from_schema``, so this function finds the definition again. An attribute of the class or of an
-    ancestor comes before a schema-level slot of the same name, as in ``SchemaView.induced_slot``.
+    A slot with no declared URI takes the default prefix of the schema that defines it. A
+    ``slot_usage`` in another schema replaces the ``from_schema`` of the induced slot (#4210), so this
+    function finds the definition again. As in ``SchemaView.induced_slot``, an attribute of the class
+    or of an ancestor comes before a schema-level slot of the same name.
     """
     if slot.slot_uri:
         return slot.slot_uri
@@ -232,14 +232,8 @@ class SparqlGenerator(Generator):
 
     def __post_init__(self):
         super().__post_init__()
-        # No copy of the view is needed here. #3778 added one because materialize_schema rewrote the
-        # schema, which corrupted the input of any generator run afterwards (#3770). Adding
-        # --no-mergeimports then showed that the rewrite itself gave wrong queries: moving attributes
-        # into the root schema changed the prefix of inherited ones, and attributes sharing a name
-        # overwrote each other. So the rewrite was removed, and query_prefixes and slot_uri read the
-        # same facts from the view, which leaves a copy nothing to protect. The one write left is
-        # domain_of, which SchemaView.induced_slot fills in for any reader of a view, including the
-        # other SchemaView generators.
+        # The queries are read from the caller's own view, so nothing here may change the schema (#3770).
+        # SchemaView.induced_slot still adds to domain_of, as it does for every generator that uses a view.
         self.queries = self.generate_sparql(named_graphs=self.named_graphs, limit=self.limit)
 
     def generate_sparql(self, named_graphs=None, limit: int = None):

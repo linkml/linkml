@@ -30,12 +30,11 @@ def test_sparqlgen_does_not_mutate_input_schemaview(kitchen_sink_path):
     """
     The generator must leave a caller-supplied schema as it found it.
 
-    Regression for #3770: sparqlgen moved ``attributes`` into ``slots`` on the shared schema. A later
-    generator that reused the same schema object then found the attributes missing. The generator now reads
-    the caller's schema with no copy in between, so this compares all of it.
+    Regression for #3770: sparqlgen moved ``attributes`` into ``slots`` on the shared schema, so a
+    later generator that used the same object found them missing.
 
-    Two fields are filled in first, because this generator is not what writes them. Reading a view sets
-    ``domain_of``, and the base generator sets ``metamodel_version``.
+    Reading a view sets ``domain_of``, and the base generator sets ``metamodel_version``. Both are
+    filled in first, so that the comparison covers everything else.
     """
     sv = SchemaView(kitchen_sink_path)
     for class_name in sv.all_classes():
@@ -55,9 +54,8 @@ def test_sparqlgen_path_and_object_inputs_match(kitchen_sink_path):
     """
     Path and pre-parsed-object inputs must produce identical output.
 
-    Regression for #3770: the base ``__post_init__`` rebuilt the SchemaView after ``materialize_schema``
-    ran, so path inputs silently dropped the prefixes it had added, yielding SPARQL that referenced
-    undeclared prefixes.
+    Regression for #3770: the base ``__post_init__`` rebuilt the SchemaView of a path input, which
+    dropped the prefixes sparqlgen had added, so its queries used undeclared prefixes.
     """
     from_path = SparqlGenerator(kitchen_sink_path).serialize()
     from_object = SparqlGenerator(SchemaView(kitchen_sink_path).schema).serialize()
@@ -222,8 +220,8 @@ def test_sparqlgen_emits_queries_for_imported_classes(tmp_path):
     A root schema that only ``imports:`` other modules must still produce queries for the imported
     classes when ``mergeimports`` is enabled (the default).
 
-    Regression for #3636: ``SparqlGenerator`` built its queries only from the root ``schema.classes``,
-    which holds no imported classes, and left the output directory empty.
+    Regression for #3636: the queries came only from the root ``schema.classes``, which holds no
+    imported classes, so the output directory stayed empty.
     """
     main = _write_import_only_fixture(tmp_path)
     out_dir = tmp_path / "out"
@@ -242,9 +240,9 @@ def test_sparqlgen_emits_queries_for_imported_classes(tmp_path):
 
 def test_sparqlgen_no_mergeimports_skips_imported_classes(tmp_path):
     """
-    With ``--no-mergeimports``, the generator should use only the classes declared in the root schema.
+    With ``--no-mergeimports``, only the classes declared in the root schema get queries.
 
-    The root schema of the import-only fixture declares no classes, so no ``.rq`` files should be written.
+    The root schema of this fixture declares none, so no ``.rq`` file is written.
     """
     main = _write_import_only_fixture(tmp_path)
     out_dir = tmp_path / "out"
@@ -505,7 +503,7 @@ def test_sparqlgen_no_mergeimports_queries_judge_data_correctly(tmp_path):
 
 def test_sparqlgen_prefix_declared_by_the_given_schema_is_kept(tmp_path):
     """
-    The schema given to the generator keeps the meaning of its own prefixes, and imported prefixes are all declared.
+    The schema given to the generator keeps its own prefixes, and the queries declare every imported prefix.
 
     ``title`` is also the name of a schema field, which must not hide a prefix with that name.
     """
