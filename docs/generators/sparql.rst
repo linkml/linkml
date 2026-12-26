@@ -68,7 +68,8 @@ writes queries only for the classes of the schema it is given:
 The imports are still read. A class is checked against the slots it inherits
 from an imported class, and a range that names an imported class also accepts
 that class's descendants. Each query declares the prefixes of the imported
-schemas too, so it runs on its own.
+schemas too, so it runs on its own. When two schemas give a prefix different IRIs,
+the queries use the IRI from the importing schema.
 
 Docs
 ----
