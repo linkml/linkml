@@ -520,3 +520,58 @@ def test_sparqlgen_prefix_declared_by_the_given_schema_is_kept(tmp_path):
     assert "PREFIX m: <https://example.org/m/>" in sparql
     assert "https://example.org/other/" not in sparql
     assert "PREFIX title: <https://example.org/title/>" in sparql
+
+
+def test_sparqlgen_importing_schema_replaces_the_prefix_of_its_import(tmp_path):
+    """When two imported schemas give a prefix different IRIs, the one that imports the other is used."""
+    schema = "id: https://example.org/{name}\nname: {name}\nimports: [{imports}]\nprefixes: {{{prefixes}}}\n"
+    for name, imports, prefixes in (
+        ("far", "", "x: https://example.org/far/"),
+        ("near", "./far", "x: https://example.org/near/"),
+        ("main", "./near", ""),
+    ):
+        (tmp_path / f"{name}.yaml").write_text(schema.format(name=name, imports=imports, prefixes=prefixes))
+
+    sparql = SparqlGenerator(str(tmp_path / "main.yaml")).serialize()
+
+    assert "PREFIX x: <https://example.org/near/>" in sparql
+    assert "https://example.org/far/" not in sparql
+
+
+def test_sparqlgen_queries_run_when_no_schema_declares_linkml():
+    """The required and range checks name ``linkml`` terms, so the queries declare that prefix themselves."""
+    schema = dedent(
+        """\
+        id: https://example.org/people
+        name: people
+        prefixes:
+          ex: https://example.org/
+        default_prefix: ex
+        classes:
+          Person:
+            attributes:
+              friend:
+                range: Person
+                required: true
+        """
+    )
+
+    queries = SparqlGenerator(schema).queries
+
+    assert set(queries) == {
+        "CHECK_permitted_Person",
+        "CHECK_required_Person_friend",
+        "CHECK_object_range_Person_friend",
+    }
+    for query in queries.values():
+        prepareQuery(query)
+
+
+def test_sparqlgen_checks_the_names_of_imported_classes(tmp_path):
+    """The name of an imported class becomes a query name too, so it gets the same check as the schema's own."""
+    base = _SPARQLGEN_BASE_WITH_OWN_PREFIX.replace("  Part: {}\n", '  Part: {}\n  "Part/Other": {}\n')
+    main, _ = _write_schemas(tmp_path, base=base)
+
+    with pytest.raises(ValueError, match="cannot be used in the name of a SPARQL query"):
+        SparqlGenerator(str(main), mergeimports=True)
+    assert set(SparqlGenerator(str(main), mergeimports=False).queries) == _MAIN_SCHEMA_QUERIES

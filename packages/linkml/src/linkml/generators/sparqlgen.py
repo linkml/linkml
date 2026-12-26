@@ -182,15 +182,16 @@ x = """
 def query_prefixes(schemaview: SchemaView) -> dict[str, Prefix]:
     """Return the prefixes that the queries declare.
 
-    A query can name a class or slot from any imported schema, even when no query is written for
-    that class, so the prefixes of every imported schema are included. When two schemas declare the
-    same prefix, the schema given to the generator comes first, and then the order of the imports.
+    A query can name a class or slot from any imported schema, so the prefixes of every import are
+    included. When two schemas give a prefix different IRIs, the importing schema replaces the one it
+    imports, as ``SchemaView`` does for classes and slots. The queries themselves use ``rdf`` and
+    ``linkml``, so those two are added when no schema declares them.
     """
-    prefixes = dict(schemaview.schema.prefixes)
-    prefixes.setdefault("rdf", Prefix("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"))
+    prefixes = {}
     for schema in schemaview.all_schema():
-        for name, prefix in schema.prefixes.items():
-            prefixes.setdefault(name, prefix)
+        prefixes.update(schema.prefixes)
+    prefixes.setdefault("rdf", Prefix("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"))
+    prefixes.setdefault("linkml", Prefix("linkml", "https://w3id.org/linkml/"))
     return prefixes
 
 
