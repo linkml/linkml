@@ -14,6 +14,8 @@ rules:
     include: []
     exclude: []
     exclude_type: []
+  no_schema_type_base:
+    level: disabled
   no_xsd_int_type:
     level: disabled
   no_invalid_slot_group:
