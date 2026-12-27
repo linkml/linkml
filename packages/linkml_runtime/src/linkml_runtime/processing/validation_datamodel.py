@@ -388,6 +388,10 @@ class ConstraintType(EnumDefinitionImpl):
         description="constraint in which the range is a type, and the slot value must conform to the type",
         meaning=SH["DatatypeConstraintComponent"],
     )
+    UnmappedTypeConstraint = PermissibleValue(
+        text="UnmappedTypeConstraint",
+        description="constraint where the slot value cannot be checked, because the base of its type is unknown",
+    )
     MinCountConstraint = PermissibleValue(
         text="MinCountConstraint",
         description="""cardinality constraint where the number of values of the slot must be greater or equal to a specified minimum""",

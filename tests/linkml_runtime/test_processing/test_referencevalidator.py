@@ -1156,5 +1156,42 @@ class ReferenceValidatorTestCase(unittest.TestCase):
         self.assertEqual(num_warnings, len(report.warnings()))
 
 
+@pytest.mark.parametrize(
+    "type_name,value,expected_output,expected_problems",
+    [
+        ("date_or_datetime", "2020-01-01", "2020-01-01", []),
+        ("string_with_uri", "x", "x", []),
+        ("integer_with_uri", "5", 5, []),
+        ("integer_with_uri", "5x", "5x", ["TypeConstraint"]),
+        ("unknown_base", "x", "x", ["UnmappedTypeConstraint"]),
+    ],
+)
+def test_normalize_type_without_xsd_uri(type_name, value, expected_output, expected_problems):
+    """A type is normalized by its base if its URI is not an XSD type, and reported if the base is unknown.
+
+    Regression test for https://github.com/linkml/linkml/issues/1808
+    """
+    schema = """
+id: https://example.org/types
+name: types
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/
+imports:
+  - linkml:types
+types:
+  string_with_uri: {uri: ex:MyString, base: str}
+  integer_with_uri: {uri: ex:MyInteger, typeof: integer}
+  unknown_base: {uri: ex:Unknown, base: Unknown}
+"""
+    validator = ReferenceValidator(SchemaView(schema))
+    report = Report()
+
+    output = validator.normalize_type(value, validator.derived_schema.types[type_name], report)
+
+    assert output == expected_output
+    assert [str(problem.type) for problem in report.errors()] == expected_problems
+
+
 if __name__ == "__main__":
     unittest.main()
