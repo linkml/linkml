@@ -39,6 +39,19 @@ validator (bundled with linkml):
    converted to RDF using the derived JSON-LD context.
 
 
+Version keys
+^^^^^^^^^^^^
+
+The generated document has two keys at its root that are not JSON Schema keywords:
+``metamodel_version``, and ``version`` with the version of the LinkML schema. Most validators
+ignore them, but some reject unknown keywords, such as Ajv in its default strict mode. Leave them
+out with ``--no-metadata``:
+
+.. code:: bash
+
+   gen-json-schema --no-metadata personinfo.yaml > personinfo.schema.json
+
+
 CURIE usage
 ^^^^^^^^^^^
 

@@ -541,12 +541,21 @@ class JsonSchemaGenerator(Generator, LifecycleMixin):
             # `not_closed`, which governs classes.
             top_additional_properties = True
 
+        # These two are not JSON Schema keywords, and strict validators such as Ajv reject unknown keywords.
+        version_metadata = (
+            {
+                "metamodel_version": self.schema.metamodel_version,
+                "version": self.schema.version if self.schema.version else None,
+            }
+            if self.metadata
+            else {}
+        )
+
         self.top_level_schema = JsonSchema(
             {
                 "$schema": "https://json-schema.org/draft/2019-09/schema",
                 "$id": self.schema.id,
-                "metamodel_version": self.schema.metamodel_version,
-                "version": self.schema.version if self.schema.version else None,
+                **version_metadata,
                 "title": self.schema.title if self.title_from == "title" and self.schema.title else self.schema.name,
                 "type": "object",
                 "additionalProperties": top_additional_properties,
