@@ -1083,6 +1083,32 @@ class ReferenceValidatorTestCase(unittest.TestCase):
         prefix_slot = sdc.attributes["prefixes"]
         self.assertEqual(prefix_slot.range, "prefix")
 
+    def test_problems_for_names_that_are_not_curies(self):
+        """Problems can be reported for classes, slots and data keys whose names contain spaces."""
+        sb = SchemaBuilder("test")
+        sb.add_class(
+            "my thing",
+            [
+                SlotDefinition("label", recommended=True),
+                SlotDefinition("full name", required=True),
+                SlotDefinition("note"),
+            ],
+            use_attributes=True,
+        )
+        sb.add_defaults()
+        normalizer = ReferenceValidator(SchemaView(sb.schema))
+        report = Report()
+        obj = {"note": "x", "unknown key": 1}
+        self.assertEqual({"note": "x", "unknown key": 1}, normalizer.normalize(obj, "my thing", report))
+        self.assertCountEqual(
+            [
+                ("RecommendedConstraint", "label", "my%20thing"),
+                ("RequiredConstraint", "full%20name", "my%20thing"),
+                ("ClosedClassConstraint", "my%20thing", "unknown%20key"),
+            ],
+            [(str(r.type), r.instantiates, r.predicate) for r in report.results_excluding_normalized()],
+        )
+
     def test_line_number(self):
         view = package_schemaview("linkml_runtime.linkml_model.meta")
         validator = ReferenceValidator(view)

@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import Enum
 from typing import Any, TextIO
+from urllib.parse import quote
 
 import click
 import yaml
@@ -159,6 +160,22 @@ COLLECTION_FORM_NORMALIZATION = tuple[CollectionForm, CollectionForm]
 COLLECTION_FORM_ANNOTATION_KEY = "collection_form"
 
 
+def _as_node_id(name: str | None) -> str | None:
+    """
+    Return a form of an element name or data key that is valid as the NodeId of a ValidationResult.
+
+    Names may contain spaces and other characters that no URI or CURIE has; those names are percent-encoded.
+
+    >>> _as_node_id("MyThing")
+    'MyThing'
+    >>> _as_node_id("my thing")
+    'my%20thing'
+    """
+    if name is None or URIorCURIE.is_valid(name):
+        return name
+    return quote(str(name), safe="")
+
+
 @dataclass
 class Normalization:
     """A transformation of a schema element"""
@@ -236,9 +253,9 @@ class Report:
     ):
         result = ValidationResult(
             type=problem_type,
-            instantiates=instantiates,
+            instantiates=_as_node_id(instantiates),
             subject=str(subject),
-            predicate=predicate,
+            predicate=_as_node_id(predicate),
             **kwargs,
         )
         locator = None
