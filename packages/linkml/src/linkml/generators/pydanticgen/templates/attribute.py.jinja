@@ -1,7 +1,7 @@
 {{name}}: {{ range }} = Field(default={{ field }}
-{%- if alias %}, alias="{{alias}}"{% endif -%}
-{%- if title != None %}, title="{{title}}"{% endif -%}
-{%- if description %}, description="""{{description}}"""{% endif -%}
+{%- if alias %}, alias={{ alias | pystr }}{% endif -%}
+{%- if title != None %}, title={{ title | pystr }}{% endif -%}
+{%- if description %}, description="""{{ description | pydoc(escape_all_quotes=True) }}"""{% endif -%}
 {%- if equals_number != None %}
     , le={{equals_number}}, ge={{equals_number}}
 {%- else -%}
