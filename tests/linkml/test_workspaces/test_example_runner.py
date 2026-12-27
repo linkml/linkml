@@ -131,3 +131,24 @@ def test_example_runner_non_defaults(example_runner):
     assert "Container-002.ttl" in example_runner.summary.outputs
     assert "Container-001" not in md
     assert "Container-002" in md
+
+
+def test_no_warning_when_one_format_has_counter_examples(example_runner, caplog):
+    """The counter examples here are all YAML, so the JSON pass finds none.
+    That is not a missing counter example, so do not warn."""
+    example_runner.input_formats = ["json", "yaml"]
+    with caplog.at_level("WARNING"):
+        example_runner.process_examples()
+    assert "No counter examples found" not in caplog.text
+
+
+def test_one_warning_when_no_format_has_counter_examples(example_runner, caplog, tmp_path):
+    """A folder with no counter example in any format is reported once, by name."""
+    empty = tmp_path / "none"
+    empty.mkdir()
+    example_runner.counter_example_input_directory = empty
+    example_runner.output_directory = tmp_path / "out"
+    example_runner.input_formats = ["json", "yaml"]
+    with caplog.at_level("WARNING"):
+        example_runner.process_examples()
+    assert caplog.text.count(f"No counter examples found in {empty}") == 1
