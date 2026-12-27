@@ -336,6 +336,19 @@ def test_unsupported_format_warns_and_falls_back():
     assert result
 
 
+def test_trix_round_trips():
+    """TriX holds several graphs, so rdflib refuses to write it from a plain ``Graph``.
+
+    Regression test for https://github.com/linkml/linkml/issues/2755
+    """
+    g = _shapes_graph(2)
+    with pytest.warns(RDFCanonicalizationWarning, match="does not support format"):
+        result = canonicalize_rdf_graph(g, output_format="trix")
+    dataset = rdflib.Dataset()
+    dataset.parse(data=result, format="trix")
+    assert rdflib.compare.isomorphic(g, dataset.default_graph)
+
+
 def test_unrelated_value_error_propagates(monkeypatch):
     """Any ``ValueError`` whose message doesn't begin with ``Invalid prefix`` is re-raised.
 
@@ -460,6 +473,20 @@ def test_fallback_preserves_relative_iri():
     with pytest.warns(RDFCanonicalizationWarning, match="non-standard RDF"):
         result = canonicalize_rdf_graph(g, output_format="turtle")
     assert "<testing>" in result
+
+
+@pytest.mark.parametrize("output_format", ["nquads", "trig", "trix"])
+def test_fallback_writes_formats_that_hold_several_graphs(output_format):
+    """The fallback for non-standard RDF also supports formats that rdflib only writes from a ``Dataset``.
+
+    Regression test for https://github.com/linkml/linkml/issues/2755
+    """
+    g = _shapes_graph(1)
+    g.add((URIRef("http://example.com/s"), URIRef("http://purl.org/ontology/bibo/status"), URIRef("testing")))
+    with pytest.warns(RDFCanonicalizationWarning, match="non-standard RDF|does not support format"):
+        result = canonicalize_rdf_graph(g, output_format=output_format)
+    assert "testing" in result
+    assert "http://example.com/p00" in result or "ex:p00" in result
 
 
 @pytest.mark.parametrize("output_format", ["turtle", "nt"])
