@@ -35,12 +35,14 @@ rdflib.term.Literal('well defined', lang='en')
 True
 """
 
+from collections import defaultdict
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
 from rdflib import BNode, Literal, URIRef
 
-from linkml_runtime.linkml_model.meta import Element, PermissibleValue, SlotDefinition
+from linkml_runtime.linkml_model.meta import ClassDefinition, Element, PermissibleValue, SlotDefinition
 from linkml_runtime.utils.rdf_terms import value_term
 from linkml_runtime.utils.schemaview import SchemaView
 
@@ -54,19 +56,38 @@ class DeclaredAnnotation:
     slot: SlotDefinition = field(compare=False, hash=False, repr=False)
 
 
+@lru_cache(maxsize=4)
+def _classes_by_uri(sv: SchemaView, native: bool) -> dict[str, list[ClassDefinition]]:
+    """Return the classes by their ``class_uri`` or, if *native*, by the URI made of their name."""
+    classes: dict[str, list[ClassDefinition]] = defaultdict(list)
+    for cls in sv.all_classes().values():
+        classes[sv.get_uri(cls, expand=True, native=native)].append(cls)
+    return dict(classes)
+
+
+def metaclasses(sv: SchemaView, reference: str) -> list[ClassDefinition]:
+    """Return the classes of the schema and its imports that the ``instantiates`` value *reference* can name.
+
+    The range of ``instantiates`` is ``uriorcurie``, so a value is the ``class_uri`` of a class, which several
+    classes can share, or the URI made of its name. The name itself is accepted too, as for other references
+    to a class.
+    """
+    if reference in sv.all_classes():
+        return [sv.get_class(reference)]
+    uri = sv.expand_curie(reference)
+    return _classes_by_uri(sv, native=False).get(uri) or _classes_by_uri(sv, native=True).get(uri, [])
+
+
 def declaring_slots(sv: SchemaView, element: Element | PermissibleValue, tag: str) -> list[SlotDefinition]:
     """Return the slots of the metaclasses that *element* instantiates which declare annotation *tag*.
 
-    A metaclass is referenced by its class URI. A tag matches a slot by name or,
-    as a CURIE or IRI, by the slot's URI. Inherited and imported slots count.
+    A tag matches a slot by name or, as a CURIE or IRI, by the slot's URI. Inherited
+    and imported slots count.
     """
     expanded_tag = sv.expand_curie(tag)
     slots: list[SlotDefinition] = []
     for reference in element.instantiates:
-        metaclass_uri = sv.expand_curie(reference)
-        for cls in sv.all_classes().values():
-            if sv.get_uri(cls, expand=True) != metaclass_uri:
-                continue
+        for cls in metaclasses(sv, reference):
             for slot in sv.class_induced_slots(cls.name):
                 if slot.name == tag or sv.get_uri(slot, expand=True) == expanded_tag:
                     slots.append(slot)

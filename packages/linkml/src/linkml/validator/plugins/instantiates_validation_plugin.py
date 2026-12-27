@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
+from linkml.generators.common.annotations import metaclasses
 from linkml.validator.plugins.validation_plugin import ValidationPlugin
 from linkml.validator.report import Severity, ValidationResult
 from linkml.validator.validation_context import ValidationContext
@@ -86,19 +87,17 @@ def check_instantiates_constraints(schema_view: SchemaView) -> Iterator[Validati
             continue
 
         for instantiated_uri in class_def.instantiates:
-            instantiated_class = schema_view.get_class(str(instantiated_uri))
-            if instantiated_class is None:
+            instantiated_classes = metaclasses(schema_view, str(instantiated_uri))
+            if len(instantiated_classes) != 1:
+                problem = "is the URI of several classes" if instantiated_classes else "could not be resolved"
                 yield ValidationResult(
                     type="instantiates",
                     severity=Severity.WARN,
-                    message=(
-                        f"Class '{class_name}' instantiates '{instantiated_uri}' "
-                        f"which could not be resolved in the schema"
-                    ),
+                    message=(f"Class '{class_name}' instantiates '{instantiated_uri}' which {problem} in the schema"),
                 )
                 continue
 
-            annotations = instantiated_class.annotations or {}
+            annotations = instantiated_classes[0].annotations or {}
             for annotation_tag, checker_fn in _ANNOTATION_CHECKERS.items():
                 annotation = annotations.get(annotation_tag)
                 if annotation is None:
