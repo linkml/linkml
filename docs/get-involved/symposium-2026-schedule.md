@@ -2,14 +2,13 @@
 
 ## Wednesday, December 2, 2026
 
-In Sessions 1 and 2, each presentation is 12 minutes, followed by 3 minutes for questions (15 minutes in total).
-
 ### Welcome & Keynote
 | Time (UTC) | Presentation Title | Presenter | Affiliation |
 | -- | -- | -- | -- |
-| 15:00–15:15 | Welcome & how this works | Nico Matentzoglu | Semanticly |
-| 15:15–15:45 | Keynote: LinkML: Things new and old | Chris Mungall | Lawrence Berkeley National Laboratory |
-| 15:45-15:55 | Break (10 minutes) | | |
+| 15:00–15:15 | [Welcome & how this works](https://doi.org/10.5281/zenodo.24797435) | Nico Matentzoglu | Semanticly |
+| 15:15–15:55 | Keynote: [LinkML: Things new and old](https://doi.org/10.5281/zenodo.24955425) | Chris Mungall | Lawrence Berkeley National Laboratory |
+
+In Sessions 1 and 2, each presentation is 12 minutes, followed by 3 minutes for questions (15 minutes in total).
 
 ### Session 1: Schemas & domain modelling
 Total Session 1 time: 15:55 to 17:25 (90 min)
@@ -30,13 +29,9 @@ Total Session 2 time: 17:35 to 18:50 (75 min)
 | 17:35–17:50 | Making the “Common” in CDEs More Common Using LinkML and Microschemas | Anne Thessen | University of North Carolina Chapel Hill |
 | 17:50–18:05 | LinkML Common Data Element Microschemas to Support Reuse of Myositis Clinical Research Data | Matthew Diller | National Library of Medicine |
 | 18:05–18:20 | [Generating the Human Reference Atlas KG](https://doi.org/10.5281/zenodo.24793891) | Bruce W. Herr II | Indiana University |
-| 18:20–18:35 | Heritage/Data Custodian | Simon Kemper | National Archives of the Netherlands, TextPast |
+| 18:20–18:35 | [Heritage/Data Custodian](https://www.textpast.com/pres/us-ca-ber-r-lbnl/20261202/ef06494d/) | Simon Kemper | National Archives of the Netherlands, TextPast |
 | 18:35–18:50 | SOMA: An Open Framework for Linking Outcomes, Measurements, Assays, and Evidence Across Biological Scales | Sierra Moxon | Lawrence Berkeley National Laboratory |
 
-### Wrap Up
-| Time (UTC) | Presentation Title | Presenter | Affiliation |
-| -- | -- | -- | -- |
-| 18:50–19:00 | Wrap-up day 1 & reminders about day 2 | Nico Matentzoglu | Semanticly |
 
 ## Thursday, December 3, 2026
 
@@ -45,17 +40,17 @@ In Sessions 3 to 5, each presentation is 10 minutes. Each session ends with a sh
 ### Welcome
 | Time (UTC) | Presentation Title | Presenter | Affiliation |
 | -- | -- | -- | -- |
-| 15:00–15:10 | Welcome + Day 1 highlights | Nico Matentzoglu | Semanticly |
+| 15:00–15:10 | [Welcome + Day 1 highlights](https://doi.org/10.5281/zenodo.24797435) | Nico Matentzoglu | Semanticly |
 
 ### Session 3: Tools, generators & workflows I
 Total Session 3 time: 15:10 to 16:20 (70 min)
 | Time (UTC) | Presentation Title | Presenter | Affiliation |
 | -- | -- | -- | -- |
 | 15:10–15:20 | [Term Harvester](https://doi.org/10.5281/zenodo.24803705) | Damion Dooley | Simon Fraser University |
-| 15:20–15:30 | LinkML Explorer: A highly interactive visualization tool for understanding schemas | Sigfried Gold | |
+| 15:20–15:30 | [LinkML Explorer: A highly interactive visualization tool for understanding schemas](https://sigfried.github.io/dynamic-model-var-docs/?tour=first-look) | Sigfried Gold | |
 | 15:30–15:40 | [Standardizing Prefixes, CURIEs, and URIs in LinkML Schemas with the Bioregistry/Semantic Farm](https://doi.org/10.5281/zenodo.24753476) | Charles Tapley Hoyt | RWTH Aachen University |
 | 15:40–15:50 | Tesserops: computable collaboration infrastructure | Julie McMurry | University of North Carolina Chapel Hill |
-| 15:50–16:00 | Native semantic storage: TypeDB as a LinkML store | Alex Walker | TypeDB |
+| 15:50–16:00 | [Native semantic storage: TypeDB as a LinkML store](https://doi.org/10.5281/zenodo.25076448) | Alex Walker | TypeDB |
 | 16:00–16:10 | [LinkML and Apache Ossie (incubating): two approaches to semantic modeling](https://doi.org/10.5281/zenodo.24821217) | Piotr Sowiński | NeverBlink |
 | 16:10–16:20 | Session Q&A | | |
 | 16:20–16:30 | Break (10 minutes) | | |
@@ -79,12 +74,12 @@ Total Session 5 time: 17:50 to 18:50 (60 min)
 | -- | -- | -- | -- |
 | 17:50–18:00 | [DataHarmonizer 2.0](https://doi.org/10.5281/zenodo.24803659) | Damion Dooley | Simon Fraser University |
 | 18:00–18:10 | [LinkML is Relatable](https://doi.org/10.5281/zenodo.24789106) | James Overton | Knocean Inc. |
-| 18:10–18:20 | [ohi LinkML: a modern tool stack for LinkML](https://doi.org/10.5281/zenodo.24821037) | Piotr Sowiński | NeverBlink |
-| 18:20–18:30 | From Spec to Study: LinkML-Map in Production with dm-bip | Corey Cox | University of North Carolina Chapel Hill |
+| 18:10–18:20 | From Spec to Study: LinkML-Map in Production with dm-bip | Corey Cox | University of North Carolina Chapel Hill |
+| 18:20–18:30 | [ohi LinkML: a modern tool stack for LinkML](https://doi.org/10.5281/zenodo.24821037) | Piotr Sowiński | NeverBlink |
 | 18:30–18:40 | [From Pydantic to LinkML without changing the schema: migrating the DANDI archive metadata models](https://doi.org/10.5281/zenodo.24789456) | Yaroslav Halchenko | Center for Open Neuroscience |
 | 18:40–18:50 | Session Q&A | | |
 
 ### Wrap Up
 | Time (UTC) | Presentation Title | Presenter | Affiliation |
 | -- | -- | -- | -- |
-| 18:50–19:00 | Wrap-up & next steps | Nico Matentzoglu | Semanticly |
+| 18:50–19:00 | [Wrap-up & next steps](https://doi.org/10.5281/zenodo.24797435) | Nico Matentzoglu | Semanticly |
