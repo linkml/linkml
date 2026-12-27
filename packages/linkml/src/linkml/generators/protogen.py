@@ -549,6 +549,10 @@ class ProtoGenerator(Generator):
                     value_ident = f"{base_ident}_V{suffix}"
                     suffix += 1
                 seen_values.add(value_ident)
+                value = enum.permissible_values[pv_name]
+                if value.description:
+                    for dline in value.description.split("\n"):
+                        lines.append(f"  // {dline}")
                 lines.append(f"  {value_ident} = {i};")
             lines.append("}")
             blocks.append("\n".join(lines))

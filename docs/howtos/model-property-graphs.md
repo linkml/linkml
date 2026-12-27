@@ -194,13 +194,12 @@ classes:
         range: string
         designates_type: true
       types:
-        name:
         range: string
         multivalued: true
   Edge:
     abstract: true
+    class_uri: rdf:Statement
     attributes:
-      class_uri: rdf:Statement
       subject:
         slot_uri: rdf:subject
         range: Node
@@ -398,8 +397,8 @@ We might do this by modifying the `Edge` class to have a distinct `type` attribu
 classes:
   Edge:
     abstract: true
+    class_uri: rdf:Statement
     attributes:
-      class_uri: rdf:Statement
       subject:
         slot_uri: rdf:subject
         range: Node
