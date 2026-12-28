@@ -130,6 +130,47 @@ enums:
         assert f"\n{line}\n" in gen_output
 
 
+def test_pydantic_enum_without_values():
+    """An enum with no permissible values validates as a plain string, as a regular enum does, and has a JSON Schema."""
+    unit_test_schema = """
+id: unit_test
+name: unit_test
+
+prefixes:
+  ex: https://example.org/
+  linkml: https://w3id.org/linkml/
+default_prefix: ex
+imports:
+  - linkml:types
+
+enums:
+  OpenEnum:
+    description: an open set of codes
+  ClosedEnum:
+    permissible_values:
+      IE:
+
+classes:
+  Thing:
+    attributes:
+      code:
+        range: OpenEnum
+      closed_code:
+        range: ClosedEnum
+"""
+    mod = PydanticGenerator(schema=unit_test_schema).compile_module()
+    thing = mod.Thing(code="IE", closed_code="IE")
+    assert type(thing.code) is str
+    assert type(thing.closed_code) is str
+    assert thing.code == "IE"
+    assert mod.Thing(code="1").code == "1"
+    with pytest.raises(ValidationError) as excinfo:
+        mod.Thing(code=1)
+    assert [(e["loc"], e["type"]) for e in excinfo.value.errors()] == [(("code",), "string_type")]
+    code = mod.Thing.model_json_schema()["properties"]["code"]
+    assert {"type": "string"} in code["anyOf"]
+
+
 def test_pydantic_enum_titles():
     unit_test_schema = """
 id: unit_test
@@ -240,6 +281,26 @@ enums:
             )
             in gen_output
         )
+
+
+def test_pydantic_keyword_slot_collision():
+    """A class with slots ``from`` and ``from_`` fails to generate rather than silently keeping one field."""
+    schema = """id: https://example.org/keyword-collision
+name: keyword-collision
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_range: string
+
+classes:
+  Window:
+    attributes:
+      from:
+      from_:
+"""
+    with pytest.raises(ValueError, match="slots 'from' and 'from_' would both be the Python field 'from_'"):
+        PydanticGenerator(schema).serialize()
 
 
 def test_pydantic_unmasked_keywords(input_path):
@@ -2672,6 +2733,19 @@ def test_generate_split_directory(input_path, tmp_path):
 
     # we didn't generate __init__.py files outside the topmost common directory
     assert not (tmp_path / "__init__.py").exists()
+
+
+@pytest.mark.pydanticgen_split
+def test_generate_split_default_pattern(input_path, tmp_path, monkeypatch):
+    """Without a split_pattern, generate_split uses the generator's default one."""
+    schema = input_path("split/main.yaml")
+    output_file = tmp_path / "split_default_pattern" / "main.py"
+    results = PydanticGenerator.generate_split(schema, output_file)
+
+    assert {result.path.name for result in results} == {"main.py", "schema_1.py", "schema_2.py"}
+    monkeypatch.syspath_prepend(str(tmp_path))
+    main = importlib.import_module("split_default_pattern.main")
+    assert issubclass(main.S1Inheritance, BaseModel)
 
 
 @pytest.mark.parametrize(

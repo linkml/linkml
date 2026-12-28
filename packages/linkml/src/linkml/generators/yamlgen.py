@@ -30,6 +30,8 @@ class YAMLGenerator(Generator):
         if validateonly:
             return self.synopsis.summary()
         else:
+            for cls in self.schema.classes.values():
+                self._add_class_uri_exact_mapping(cls)
             return as_yaml(self.schema)
 
 
@@ -43,7 +45,7 @@ class YAMLGenerator(Generator):
 )
 @click.option(
     "--validateonly/--generate",
-    "-V/-g",
+    " / -g",
     default=False,
     show_default=True,
     help="Just validate / generate output (default: generate)",
