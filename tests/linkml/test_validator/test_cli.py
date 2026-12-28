@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 from click.testing import CliRunner
 
 from linkml.validator.cli import Config, cli
@@ -41,6 +42,19 @@ def json_data_file(tmp_path):
         with open(data_path, "w") as data_file:
             json.dump(data, data_file)
         return str(data_path)
+
+    return create
+
+
+@pytest.fixture
+def config_with_data_sources(tmp_path):
+    """Write a config file with the given data sources and return its path"""
+
+    def create(data_sources):
+        config_path = tmp_path / "config.yaml"
+        config = {"schema": PERSONINFO_SCHEMA, "target_class": "Person", "data_sources": data_sources}
+        config_path.write_text(yaml.safe_dump(config))
+        return str(config_path)
 
     return create
 
@@ -279,6 +293,60 @@ classes:
     assert "--fix only supports" in result.output
 
 
+def test_fix_reads_data_source_from_config(cli_runner, json_data_file, config_with_data_sources):
+    """--fix corrects the data file that only the config file names."""
+
+    data_path = json_data_file({**VALID_PERSON_1, "age": "35"})
+
+    result = cli_runner.invoke(cli, ["--fix", "--config", config_with_data_sources([data_path])])
+    assert result.exception is None
+    assert yaml.safe_load(result.stdout) == VALID_PERSON_1
+    assert result.exit_code == 0
+
+
+def test_fix_config_data_source_overrides_argument(cli_runner, json_data_file, config_with_data_sources):
+    """--fix reads the data file from the config file when the command line names another one."""
+
+    config_data_path = json_data_file(VALID_PERSON_1, filename="config_data.json")
+    argument_data_path = json_data_file(VALID_PERSON_2, filename="argument_data.json")
+    config_path = config_with_data_sources([config_data_path])
+
+    result = cli_runner.invoke(cli, ["--fix", "--config", config_path, argument_data_path])
+    assert result.exception is None
+    assert yaml.safe_load(result.stdout) == VALID_PERSON_1
+    assert result.exit_code == 0
+
+
+def test_fix_rejects_several_data_sources_in_config(cli_runner, json_data_file, config_with_data_sources):
+    """--fix stops with a clear error when the config file names more than one data file."""
+
+    data_path = json_data_file(VALID_PERSON_1)
+
+    result = cli_runner.invoke(cli, ["--fix", "--config", config_with_data_sources([data_path, data_path])])
+    assert "--fix supports a single data file at a time" in result.output
+    assert result.exit_code == 1
+
+
+def test_fix_rejects_loader_in_config(cli_runner, json_data_file, config_with_data_sources):
+    """--fix stops with a clear error when the config file names a loader instead of a data file."""
+
+    loader = {"JsonLoader": {"source": json_data_file(VALID_PERSON_1)}}
+
+    result = cli_runner.invoke(cli, ["--fix", "--config", config_with_data_sources([loader])])
+    assert "--fix does not support a loader in data_sources" in result.output
+    assert result.exit_code == 1
+
+
+def test_fix_rejects_missing_file_in_config(cli_runner, tmp_path, config_with_data_sources):
+    """--fix stops with a clear error when the data file named in the config file does not exist."""
+
+    data_path = str(tmp_path / "missing.yaml")
+
+    result = cli_runner.invoke(cli, ["--fix", "--config", config_with_data_sources([data_path])])
+    assert "missing.yaml' does not exist" in result.output
+    assert result.exit_code == 2
+
+
 def test_invalid_json(cli_runner, json_data_file):
     """Verify that validation messages are emitted for invalid data"""
 
@@ -443,6 +511,17 @@ data_sources: []
     result = cli_runner.invoke(cli, ["--config", str(config_path)])
     assert result.exit_code == 1
     assert "No data files specified." in result.output
+
+
+@pytest.mark.parametrize("options", [[], ["--fix"]])
+def test_config_data_sources_empty_overrides_argument(cli_runner, json_data_file, config_with_data_sources, options):
+    """An empty data_sources list is a clear error, even when the command line names a data file."""
+
+    data_path = json_data_file(VALID_PERSON_1)
+
+    result = cli_runner.invoke(cli, ["--config", config_with_data_sources([]), *options, data_path])
+    assert "No data files specified" in result.output
+    assert result.exit_code == 1
 
 
 def test_config_data_sources_coerces_iterables_to_reusable_list():

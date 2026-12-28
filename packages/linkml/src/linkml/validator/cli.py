@@ -109,7 +109,7 @@ def _normalize_and_validate(
     if suffix not in _FIX_SUPPORTED_EXTENSIONS:
         raise click.ClickException(
             f"--fix only supports YAML and JSON files, got '{suffix}'. "
-            f"Use 'linkml validate -s schema.yaml {data_path}' without --fix for other formats."
+            "Run the same command without --fix to validate other formats."
         )
 
     sv = SchemaView(schema)
@@ -278,7 +278,7 @@ def cli(
             cfg.plugins["JsonschemaValidationPlugin"] = {}
         cfg.plugins["JsonschemaValidationPlugin"]["allow_null_for_optional_enums"] = True
 
-    if not data_sources and not cfg.data_sources:
+    if not cfg.data_sources:
         raise click.ClickException(
             "No data files specified.\n\n"
             "  Validate a schema:  linkml validate schema.yaml\n"
@@ -305,10 +305,17 @@ def cli(
     severity_counter = Counter()
 
     if fix:
-        if len(data_sources) > 1:
+        if len(cfg.data_sources) > 1:
             raise click.ClickException("--fix supports a single data file at a time.")
+        data_source = cfg.data_sources[0]
+        if not isinstance(data_source, str):
+            raise click.ClickException(
+                "--fix does not support a loader in data_sources. Give the path of a YAML or JSON file instead."
+            )
+        # Click checks a path given on the command line, but not one from the config file.
+        data_path = click.Path(exists=True, dir_okay=False).convert(data_source, None, None)
         severity_counter += _normalize_and_validate(
-            data_sources[0],
+            data_path,
             schema_def,
             cfg.target_class,
             plugins,
