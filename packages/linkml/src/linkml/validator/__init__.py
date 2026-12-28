@@ -162,7 +162,7 @@ def validate_file(
     :rtype: ValidationReport
     """
     schema_path = schema if isinstance(schema, str | Path) else None
-    loader = default_loader_for_file(file, schema_path=schema_path, target_class=target_class)
+    loader = default_loader_for_file(file, schema_path=schema_path, target_class=target_class, importmap=importmap)
     validator = _get_default_validator(schema, strict=strict, importmap=importmap)
     return validator.validate_source(loader, target_class)
 

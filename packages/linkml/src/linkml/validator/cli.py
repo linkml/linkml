@@ -54,11 +54,14 @@ def _resolve_loaders(
     *,
     schema_path: str | Path | None = None,
     target_class: str | None = None,
+    importmap: dict[str, str | dict] | None = None,
 ) -> list[Loader]:
     loaders = []
     for entry in loader_config:
         if isinstance(entry, str):
-            loader = default_loader_for_file(entry, schema_path=schema_path, target_class=target_class)
+            loader = default_loader_for_file(
+                entry, schema_path=schema_path, target_class=target_class, importmap=importmap
+            )
         elif isinstance(entry, dict):
             if len(entry) > 1:
                 raise click.ClickException(f"Invalid config. Dictionary entries should only have one key: {entry}")
@@ -328,7 +331,9 @@ def cli(
             import_map,
         )
     else:
-        loaders = _resolve_loaders(cfg.data_sources, schema_path=cfg.schema_path, target_class=cfg.target_class)
+        loaders = _resolve_loaders(
+            cfg.data_sources, schema_path=cfg.schema_path, target_class=cfg.target_class, importmap=import_map
+        )
         validator = Validator(
             schema_def, validation_plugins=plugins, strict=exit_on_first_failure, importmap=import_map
         )

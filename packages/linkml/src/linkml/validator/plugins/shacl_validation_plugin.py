@@ -42,11 +42,12 @@ class ShaclValidationPlugin(ValidationPlugin):
         if self.shacl_path:
             g.parse(str(self.shacl_path))
         else:
-            schema_hash = hash(str(context._schema))
+            # The importmap determines which imported definitions the shapes are built from
+            schema_hash = hash((str(context._schema), str(context._importmap)))
             if schema_hash in self._loaded_graphs:
                 g = self._loaded_graphs[schema_hash]
             else:
-                gen = ShaclGenerator(context._schema)
+                gen = ShaclGenerator(context._schema, importmap=context._importmap)
                 g = gen.as_graph()
                 self._loaded_graphs[schema_hash] = g
         return g
@@ -63,7 +64,7 @@ class ShaclValidationPlugin(ValidationPlugin):
 
         shacl_graph = self._shacl_graph(context)
         if isinstance(instance, dict):
-            pygen = PythonGenerator(context._schema)
+            pygen = PythonGenerator(context._schema, importmap=context._importmap)
             mod = pygen.compile_module()
             py_cls = getattr(mod, context._target_class)
             if self.raise_on_conversion_error:

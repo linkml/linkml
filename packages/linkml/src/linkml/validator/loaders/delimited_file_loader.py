@@ -1,7 +1,7 @@
 import csv
 import re
 from abc import ABC, abstractmethod
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 from linkml.validator.loaders.loader import Loader
@@ -23,7 +23,11 @@ def _parse_numeric(value: str):
 _NUMERIC_TYPE_NAMES = frozenset({"integer", "float", "double", "decimal"})
 
 
-def _get_numeric_slots(schema_path: str | Path, target_class: str) -> set[str]:
+def _get_numeric_slots(
+    schema_path: str | Path,
+    target_class: str,
+    importmap: Mapping[str, str | dict] | None = None,
+) -> set[str]:
     """Return column names whose schema range is a numeric type.
 
     Only these columns should be passed through ``_parse_numeric``. All others
@@ -31,11 +35,12 @@ def _get_numeric_slots(schema_path: str | Path, target_class: str) -> set[str]:
     as-is to avoid breaking validation.
 
     Uses ``SchemaView.type_ancestors()`` to walk ``typeof`` chains, so custom
-    types like ``typeof: string`` are handled correctly.
+    types like ``typeof: string`` are handled correctly. The schema's imports are
+    resolved through ``importmap`` when one is given.
     """
     from linkml_runtime import SchemaView
 
-    sv = SchemaView(str(schema_path))
+    sv = SchemaView(str(schema_path), importmap=importmap)
     numeric_slots: set[str] = set()
     all_types = sv.all_types()
     for slot in sv.class_induced_slots(target_class):
@@ -64,6 +69,7 @@ class _DelimitedFileLoader(Loader, ABC):
         index_slot_name: str | None = None,
         schema_path: str | Path | None = None,
         target_class: str | None = None,
+        importmap: Mapping[str, str | dict] | None = None,
     ) -> None:
         super().__init__(source)
         self.skip_empty_rows = skip_empty_rows
@@ -71,7 +77,7 @@ class _DelimitedFileLoader(Loader, ABC):
         # None means "no schema provided" → coerce everything (backward compat)
         # An empty set means "schema provided but no numeric slots" → coerce nothing
         self._numeric_slots: set[str] | None = (
-            _get_numeric_slots(schema_path, target_class)
+            _get_numeric_slots(schema_path, target_class, importmap)
             if schema_path is not None and target_class is not None
             else None
         )

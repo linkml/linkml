@@ -579,6 +579,8 @@ def importmap_schema_files(tmp_path):
         "    tree_root: true\n"
         "    attributes:\n"
         "      code: {equals_string: 'OK'}\n"
+        "      count: {range: integer}\n"
+        "      label: {range: string}\n"
     )
     user = tmp_path / "user_schema.yaml"
     user.write_text(
@@ -612,3 +614,32 @@ def test_importmap_option_resolves_imports(cli_runner, json_data_file, importmap
     assert result_ok.exception is None, result_ok.output
     assert "No issues found" in result_ok.output
     assert result_ok.exit_code == 0
+
+
+def test_importmap_option_with_fix(cli_runner, tmp_path, importmap_schema_files):
+    """``--fix`` normalizes and validates data against a schema whose import URI is
+    resolved through the importmap."""
+    user_schema, importmap = importmap_schema_files
+    data_path = tmp_path / "data.yaml"
+    data_path.write_text("code: nope\n")
+    result = cli_runner.invoke(
+        cli,
+        ["-s", user_schema, "-C", "Record", "--fix", "-im", importmap, str(data_path)],
+    )
+    assert "code: nope" in result.output
+    assert "'OK' was expected in /code" in result.output
+    assert result.exit_code == 1
+
+
+@pytest.mark.parametrize(("filename", "delimiter"), [("data.csv", ","), ("data.tsv", "\t")])
+def test_importmap_option_with_delimited_data(cli_runner, tmp_path, importmap_schema_files, filename, delimiter):
+    """CSV and TSV columns are typed from slots of a class resolved through the importmap."""
+    user_schema, importmap = importmap_schema_files
+    data_path = tmp_path / filename
+    data_path.write_text(f"code{delimiter}count{delimiter}label\nOK{delimiter}3{delimiter}123\n")
+    result = cli_runner.invoke(
+        cli,
+        ["-s", user_schema, "-C", "Record", "-im", importmap, str(data_path)],
+    )
+    assert result.output == "No issues found\n"
+    assert result.exit_code == 0
