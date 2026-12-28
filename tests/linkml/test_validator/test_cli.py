@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from linkml.validator.cli import cli
+from linkml.validator.cli import _resolve_loaders, cli
 
 VALID_PERSON_1 = {"id": "id:1", "name": "John Doe", "age": 35}
 VALID_PERSON_2 = {"id": "id:2", "name": "Jane Smith", "age": 25, "telephone": "555-555-5550"}
@@ -567,7 +567,9 @@ def test_allow_null_for_optional_enums_valid_value_unaffected(cli_runner, json_d
 @pytest.fixture
 def importmap_schema_files(tmp_path):
     """Write a base schema, a user schema that imports it by URI, and an importmap
-    file that maps the URI to the base schema path. Returns their paths."""
+    file that maps the URI to the base schema path. The importmap is in a separate
+    directory and its path is relative to that directory. Returns the paths of the user
+    schema and the importmap."""
     base = tmp_path / "base_schema.yaml"
     base.write_text(
         "id: https://example.org/base_schema/0.1.0\n"
@@ -589,8 +591,9 @@ def importmap_schema_files(tmp_path):
         "prefixes: {linkml: https://w3id.org/linkml/}\n"
         "imports: [linkml:types, https://example.org/base_schema/0.1.0]\n"
     )
-    importmap = tmp_path / "importmap.yaml"
-    importmap.write_text(f"https://example.org/base_schema/0.1.0: {base.with_suffix('')}\n")
+    importmap = tmp_path / "maps" / "importmap.yaml"
+    importmap.parent.mkdir()
+    importmap.write_text("https://example.org/base_schema/0.1.0: ../base_schema\n")
     return str(user), str(importmap)
 
 
@@ -643,3 +646,60 @@ def test_importmap_option_with_delimited_data(cli_runner, tmp_path, importmap_sc
     )
     assert result.output == "No issues found\n"
     assert result.exit_code == 0
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["", "# only a comment\n", "- a\n- b\n", "https://example.org/base: 1\n", '{"a": ', "a: [b\n"],
+    ids=["empty", "comment", "list", "non-path value", "malformed JSON", "malformed YAML"],
+)
+def test_importmap_option_rejects_invalid_file(cli_runner, tmp_path, json_data_file, content):
+    """An import-map file with unusable content is reported as a CLI error that names the file."""
+    importmap = tmp_path / "importmap.yaml"
+    importmap.write_text(content)
+    result = cli_runner.invoke(
+        cli,
+        ["-s", PERSONINFO_SCHEMA, "-C", "Person", "-im", str(importmap), json_data_file([VALID_PERSON_1])],
+    )
+    assert isinstance(result.exception, SystemExit)
+    assert result.exit_code == 1
+    assert f"import map {importmap}" in result.output
+
+
+def test_importmap_option_requires_schema(cli_runner):
+    """``--importmap`` is a usage error when schemas are validated against the metamodel."""
+    with cli_runner.isolated_filesystem():
+        Path("importmap.yaml").write_text("a: b\n")
+        result = cli_runner.invoke(cli, ["-im", "importmap.yaml", PERSONINFO_SCHEMA])
+    assert result.exit_code == 2
+    assert "--importmap requires" in result.output
+
+
+def test_importmap_reaches_loader_configured_with_schema_path(tmp_path, json_data_file):
+    """The importmap reaches a configured loader that reads a schema, and a loader that
+    takes no schema is built from its own options."""
+    uri = "https://example.org/base"
+    prefixes = {"linkml": "https://w3id.org/linkml/"}
+    attributes = {"count": {"range": "integer"}, "label": {"range": "string"}}
+    base = {
+        "id": uri,
+        "name": "base",
+        "prefixes": prefixes,
+        "imports": ["linkml:types"],
+        "classes": {"Record": {"attributes": attributes}},
+    }
+    schema_path = tmp_path / "user.json"
+    schema_path.write_text(
+        json.dumps({"id": "https://example.org/user", "name": "user", "prefixes": prefixes, "imports": [uri]})
+    )
+    csv_path = tmp_path / "data.csv"
+    csv_path.write_text("count,label\n3,123\n")
+    config = [
+        {"CsvLoader": {"source": str(csv_path), "schema_path": str(schema_path), "target_class": "Record"}},
+        {"JsonLoader": {"source": json_data_file([{"count": 4}])}},
+    ]
+
+    csv_loader, json_loader = _resolve_loaders(config, importmap={uri: base})
+
+    assert list(csv_loader.iter_instances()) == [{"count": 3, "label": "123"}]
+    assert list(json_loader.iter_instances()) == [{"count": 4}]

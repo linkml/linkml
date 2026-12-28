@@ -1,6 +1,6 @@
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from io import TextIOWrapper
 from typing import TYPE_CHECKING, Any
 
@@ -88,13 +88,13 @@ def map_import(importmap: dict[str, str], namespaces: Callable[[], "Namespaces"]
 
 
 def parse_import_map(
-    map_: "str | dict[str, str | dict[str, Any]] | TextIOWrapper | None",
+    map_: "str | Mapping[str, str | dict[str, Any]] | TextIOWrapper | None",
     base: str | None = None,
 ) -> "dict[str, str | dict[str, Any]]":
     """
     Process the import map
-    :param map_: A map location, the JSON for a map, YAML for a map or an existing dictionary.
-        Dictionary values may be file-path strings or in-memory schema dicts.
+    :param map_: A map location, the JSON for a map, YAML for a map or an existing mapping.
+        Mapping values may be file-path strings or in-memory schema dicts.
     :param base: Base location to turn relative locations into absolute
     :return: Import map
     """
@@ -105,6 +105,8 @@ def parse_import_map(
         return parse_import_map(map_.read(), base)
     elif isinstance(map_, dict):
         rval = map_
+    elif isinstance(map_, Mapping):
+        rval = dict(map_)
     elif map_.strip().startswith("{"):
         rval = json.loads(map_)
     elif "\n" in map_ or "\r" in map_ or " " in map_:

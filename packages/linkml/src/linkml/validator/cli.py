@@ -1,4 +1,5 @@
 import importlib
+import json
 import sys
 from collections import Counter
 from collections.abc import Iterable
@@ -49,6 +50,27 @@ def _resolve_plugins(plugin_config: dict[str, dict[str, Any]]) -> list[Validatio
     return plugins
 
 
+def _load_importmap(file: TextIO) -> dict[str, str | dict]:
+    """Read an import map from a YAML or JSON file.
+
+    Relative paths in the map are resolved against the directory of the file.
+
+    :param file: open import-map file
+    :return: map from import to a file path, a URL, or an inline schema
+    :raises click.ClickException: if the content is not a map of that form
+    """
+    text = file.read()
+    try:
+        content = json.loads(text) if text.lstrip().startswith("{") else yaml.safe_load(text)
+    except (ValueError, yaml.YAMLError) as e:
+        raise click.ClickException(f"Could not parse import map {file.name}: {e}") from e
+    if not isinstance(content, dict) or not all(isinstance(value, str | dict) for value in content.values()):
+        raise click.ClickException(
+            f"Invalid import map {file.name}: expected a mapping from imports to file paths, URLs, or inline schemas."
+        )
+    return parse_import_map(content, str(Path(file.name).parent))
+
+
 def _resolve_loaders(
     loader_config: Iterable[str | dict[str, dict[str, str]]],
     *,
@@ -66,7 +88,11 @@ def _resolve_loaders(
             if len(entry) > 1:
                 raise click.ClickException(f"Invalid config. Dictionary entries should only have one key: {entry}")
             class_name = next(iter(entry.keys()))
-            loader = _resolve_class(class_name, "linkml.validator.loaders", **entry[class_name])
+            options = entry[class_name]
+            # Loaders that read a schema need the importmap to resolve its imports
+            if importmap is not None and "schema_path" in options:
+                options = {"importmap": importmap, **options}
+            loader = _resolve_class(class_name, "linkml.validator.loaders", **options)
         else:
             raise click.ClickException("Invalid config. Data sources must be specified as a string or as dictionary.")
         loaders.append(loader)
@@ -259,6 +285,8 @@ def cli(
     """
     # Schema-against-metamodel mode: no -s flag
     if schema is None and not config:
+        if importmap is not None:
+            raise click.UsageError("--importmap requires -s/--schema or --config.")
         if not data_sources:
             raise click.ClickException("No files specified.")
         error_count = _validate_schema_against_metamodel(data_sources)
@@ -314,7 +342,7 @@ def cli(
         except ValueError as e:
             raise click.ClickException(str(e)) from e
 
-    import_map = parse_import_map(importmap.read(), str(Path(importmap.name).parent)) if importmap is not None else None
+    import_map = _load_importmap(importmap) if importmap is not None else None
 
     severity_counter = Counter()
 

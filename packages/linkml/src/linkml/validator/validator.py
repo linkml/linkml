@@ -23,10 +23,10 @@ class Validator:
     :param strict: If ``True``, stop validating after the first validation problem
         is found. Defaults to ``False``.
     :param importmap: A map used to resolve the schema's imports. Values may be
-        file-path/URL strings or in-memory schema dicts. Imports on the schema are
-        left intact and resolved through this map when the JSON Schema is generated,
-        so schemas with custom import URIs (for example, stored in a database) can be
-        validated without pre-merging or clearing their imports. Defaults to ``None``.
+        file-path/URL strings or in-memory schema dicts. Validation
+        plugins resolve the schema's imports through this map, so schemas with custom
+        import URIs (for example, stored in a database) can be validated. Defaults to
+        ``None``.
     """
 
     def __init__(

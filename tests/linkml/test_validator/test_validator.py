@@ -1,4 +1,5 @@
 from collections.abc import Iterable
+from types import MappingProxyType
 
 import pytest
 import yaml
@@ -6,7 +7,7 @@ import yaml
 from linkml.utils.exceptions import ValidationError
 from linkml.validator import Validator
 from linkml.validator.loaders import Loader
-from linkml.validator.plugins import JsonschemaValidationPlugin, ValidationPlugin
+from linkml.validator.plugins import JsonschemaValidationPlugin, PydanticValidationPlugin, ValidationPlugin
 from linkml.validator.report import Severity, ValidationResult
 from linkml.validator.validation_context import ValidationContext
 from linkml_runtime.linkml_model import ClassDefinition, SchemaDefinition
@@ -184,7 +185,7 @@ classes:
 # Schema with a custom import URI that resolves (via importmap) to a base schema
 # defining abstract MyClass/DataFile. Mirrors the issue #3349 reproduction: the
 # equals_string constraint on SpecificFile.label must be enforced, which requires
-# the imported definitions to be merged through the importmap rather than cleared.
+# the imported definitions to be merged through the importmap.
 _BASE_SCHEMA_YAML = """\
 id: https://example.org/base_schema/0.1.0
 name: base_schema
@@ -240,6 +241,8 @@ def importmap_factory(tmp_file_factory):
     ``kind="path"`` writes the base schema to disk and maps the import URI to that
     path (without the ``.yaml`` suffix). ``kind="dict"`` maps the URI to the base
     schema as an in-memory dict (the pattern used by database-backed callers).
+    ``kind="read-only mapping"`` holds the same content in a ``Mapping`` that is not
+    a ``dict``.
     """
 
     def factory(kind: str):
@@ -250,6 +253,8 @@ def importmap_factory(tmp_file_factory):
             importmap = {uri: base_path.removesuffix(".yaml")}
         elif kind == "dict":
             importmap = {uri: yaml.safe_load(_BASE_SCHEMA_YAML)}
+        elif kind == "read-only mapping":
+            importmap = MappingProxyType({uri: yaml.safe_load(_BASE_SCHEMA_YAML)})
         else:
             raise ValueError(kind)
         return user_schema, importmap
@@ -257,7 +262,7 @@ def importmap_factory(tmp_file_factory):
     return factory
 
 
-@pytest.mark.parametrize("kind", ["path", "dict"])
+@pytest.mark.parametrize("kind", ["path", "dict", "read-only mapping"])
 def test_importmap_enforces_imported_constraints(importmap_factory, kind):
     """A schema with a custom import URI validates correctly when an importmap is
     supplied: imports are resolved and merged, so the imported equals_string
@@ -273,10 +278,15 @@ def test_importmap_enforces_imported_constraints(importmap_factory, kind):
     assert good_report.results == []
 
 
-def test_importmap_stored_on_validator(importmap_factory):
+def test_importmap_with_pydantic_plugin(importmap_factory):
+    """The Pydantic model includes the required ``name`` slot inherited from an imported class."""
     user_schema, importmap = importmap_factory("dict")
-    validator = Validator(user_schema, [JsonschemaValidationPlugin(closed=True)], importmap=importmap)
-    assert validator._importmap is importmap
+    validator = Validator(user_schema, [PydanticValidationPlugin()], importmap=importmap)
+
+    report = validator.validate({"files": [{"file": "/data/file.txt", "label": "specific"}]})
+
+    assert len(report.results) == 1
+    assert "name" in report.results[0].message
 
 
 def test_importmap_reused_schema_object_does_not_collide():
@@ -309,8 +319,3 @@ def test_importmap_reused_schema_object_does_not_collide():
 
     assert report_aaa.results == []
     assert [r.message for r in report_bbb.results] == ["'BBB' was expected in /code"]
-
-
-def test_no_importmap_defaults_to_none():
-    validator = Validator(SCHEMA)
-    assert validator._importmap is None
