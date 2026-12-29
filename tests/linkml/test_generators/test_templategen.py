@@ -1519,3 +1519,344 @@ def test_legend_description_is_wrapped_and_cut_like_a_field_description():
 
 def test_template_with_a_legend_is_valid_yaml():
     assert yaml.safe_load(TemplateGenerator(schema(TAGGED)).serialize()) == {"a": "<a>", "b": "<b>", "c": "<c>"}
+
+
+# --------------------------------------------------------------------------------------------------
+# rules: conditional requirements shown on the affected slot
+# --------------------------------------------------------------------------------------------------
+
+RULE_SCHEMA = """\
+classes:
+  A:
+    tree_root: true
+    attributes:
+      trigger:
+      other:
+      count: {range: integer}
+      target:
+        description: The affected slot.
+        examples: [{value: x}]
+    rules:
+RULES
+"""
+
+
+def rule(pre: dict, post: dict, **extra) -> dict:
+    """Return a class rule whose preconditions and postconditions are the given ``slot_conditions``."""
+    return {
+        "preconditions": {"slot_conditions": pre},
+        "postconditions": {"slot_conditions": post},
+        **extra,
+    }
+
+
+def rules_schema(*rules: dict) -> str:
+    """Return a schema whose class ``A`` has the given rules."""
+    return RULE_SCHEMA.replace("RULES", textwrap.indent(yaml.safe_dump(list(rules), sort_keys=False), "      "))
+
+
+def rules_of(slot: str, *rules: dict, **kwargs) -> str | None:
+    """Return the ``rules: ...`` segment of ``slot``'s comment (as a single string), or ``None`` if it has none."""
+    lines = TemplateGenerator(schema(rules_schema(*rules)), **kwargs).serialize().splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith(f"{slot}:"))
+    end = start + 1
+    while end < len(lines) and lines[end].startswith("# "):
+        end += 1
+    text = " ".join([lines[start].split("  # ", 1)[1], *(line[2:] for line in lines[start + 1 : end])])
+    return text.split(" | rules: ", 1)[1] if " | rules: " in text else None
+
+
+PRESENT = {"value_presence": "PRESENT"}
+REQUIRE = {"target": {"required": True}}
+
+
+@pytest.mark.parametrize(
+    ("pre", "text"),
+    [
+        pytest.param({"trigger": PRESENT}, "required if trigger is PRESENT", id="presence"),
+        pytest.param({"trigger": {"value_presence": "ABSENT"}}, "required if trigger is ABSENT", id="absence"),
+        pytest.param(
+            {"trigger": PRESENT, "other": PRESENT},
+            "required if trigger is PRESENT and other is PRESENT",
+            id="several-presence-conditions-are-joined-by-and",
+        ),
+        pytest.param({"trigger": {"equals_string": "Yes"}}, "target required when trigger = Yes", id="equals-string"),
+        pytest.param({"count": {"equals_number": 3}}, "target required when count = 3", id="equals-number"),
+        pytest.param({"trigger": {"equals_string_in": ["a", "b"]}}, "target required when trigger in [a, b]", id="in"),
+        pytest.param({"count": {"minimum_value": 2}}, "target required when count >= 2", id="minimum"),
+        pytest.param({"count": {"maximum_value": 9}}, "target required when count <= 9", id="maximum"),
+        pytest.param({"trigger": {"pattern": "^x"}}, "target required when trigger matches ^x", id="pattern"),
+        pytest.param(
+            {"trigger": {"none_of": [{"equals_string": "No"}]}}, "target required when trigger != No", id="not-equal"
+        ),
+        pytest.param(
+            {"trigger": {"has_member": {"equals_string": "Other"}}},
+            "target required when trigger includes Other",
+            id="has-member",
+        ),
+        pytest.param(
+            {"trigger": {"equals_string": "Yes"}, "other": PRESENT},
+            "target required when trigger = Yes and other is PRESENT",
+            id="value-and-presence-use-the-value-form",
+        ),
+        pytest.param(
+            {"count": {"minimum_value": 1, "maximum_value": 5}},
+            "target required when count >= 1 and count <= 5",
+            id="one-slot-with-two-operators",
+        ),
+    ],
+)
+def test_rule_wording(pre, text):
+    assert rules_of("target", rule(pre, REQUIRE)) == text
+
+
+@pytest.mark.parametrize(
+    ("post", "verb"),
+    [
+        pytest.param({"required": True}, "required", id="required-true"),
+        pytest.param(PRESENT, "required", id="value-presence-present"),
+        pytest.param({"value_presence": "ABSENT"}, "absent", id="value-presence-absent"),
+    ],
+)
+def test_postcondition_decides_required_or_absent(post, verb):
+    assert rules_of("target", rule({"trigger": PRESENT}, {"target": post})) == f"{verb} if trigger is PRESENT"
+    assert rules_of("target", rule({"trigger": {"equals_string": "Y"}}, {"target": post})) == (
+        f"target {verb} when trigger = Y"
+    )
+
+
+def test_rules_are_comma_separated_in_schema_order():
+    assert rules_of(
+        "target",
+        rule({"trigger": {"equals_string": "Approved"}}, REQUIRE),
+        rule({"trigger": {"equals_string": "Published"}}, REQUIRE),
+        rule({"other": PRESENT}, REQUIRE),
+    ) == (
+        "target required when trigger = Approved, target required when trigger = Published,"
+        " required if other is PRESENT"
+    )
+
+
+def test_rule_is_shown_only_on_the_slot_it_affects():
+    rules = (rule({"trigger": PRESENT}, REQUIRE),)
+    assert rules_of("target", *rules) is not None
+    assert [rules_of(name, *rules) for name in ("trigger", "other", "count")] == [None, None, None]
+
+
+def test_rules_segment_comes_last_after_examples():
+    comment = TemplateGenerator(schema(rules_schema(rule({"trigger": PRESENT}, REQUIRE)))).serialize()
+    line = next(line for line in comment.splitlines() if line.startswith("target:"))
+    assert line.endswith(
+        "# optional | string | The affected slot. | examples: x | rules: required if trigger is PRESENT"
+    )
+
+
+def test_a_rule_does_not_change_the_required_or_optional_label():
+    text = TemplateGenerator(schema(rules_schema(rule({"trigger": PRESENT}, REQUIRE)))).serialize()
+    assert "target: <target>  # optional |" in text
+
+
+def test_slot_without_rules_has_no_rules_segment():
+    assert rules_of("target", rule({"trigger": PRESENT}, {"other": {"required": True}})) is None
+
+
+def test_deactivated_rule_is_left_out():
+    assert rules_of("target", rule({"trigger": PRESENT}, REQUIRE, deactivated=True)) is None
+
+
+UNSUPPORTED = {"multivalued": True}  # a slot condition this generator cannot express
+STUB = "conditional rule not shown (see schema)"
+
+
+@pytest.mark.parametrize(
+    ("post", "text"),
+    [
+        pytest.param({"equals_string": "x"}, "must be x", id="equals"),
+        pytest.param({"equals_number": 3}, "must be 3", id="equals-number"),
+        pytest.param({"equals_string_in": ["a", "b"]}, "must be in [a, b]", id="in"),
+        pytest.param({"minimum_value": 3}, "must be >= 3", id="minimum"),
+        pytest.param({"maximum_value": 9}, "must be <= 9", id="maximum"),
+        pytest.param({"pattern": "^x"}, "must match ^x", id="pattern"),
+        pytest.param({"has_member": {"equals_string": "Other"}}, "must include Other", id="includes"),
+        pytest.param({"none_of": [{"equals_string": "No"}]}, "must not be No", id="not-equal"),
+        pytest.param({"required": True, "minimum_value": 1}, "required and must be >= 1", id="required-and-a-value"),
+        pytest.param({"minimum_value": 1, "maximum_value": 5}, "must be >= 1 and must be <= 5", id="two-operators"),
+    ],
+)
+def test_value_constraint_postconditions(post, text):
+    assert rules_of("target", rule({"trigger": PRESENT}, {"target": post})) == f"{text} if trigger is PRESENT"
+    assert rules_of("target", rule({"trigger": {"equals_string": "Y"}}, {"target": post})) == (
+        f"target {text} when trigger = Y"
+    )
+
+
+@pytest.mark.parametrize(
+    "post",
+    [
+        pytest.param({"required": False}, id="required-false"),
+        pytest.param({"value_presence": "UNCOMMITTED"}, id="uncommitted"),
+    ],
+)
+def test_postcondition_that_says_nothing_is_ignored_without_a_fallback(post):
+    assert rules_of("target", rule({"trigger": PRESENT}, {"target": post})) is None
+
+
+def test_ignorable_postcondition_does_not_hide_the_others_of_the_same_rule():
+    post = {"target": {"required": True}, "other": {"required": False}}
+    assert rules_of("target", rule({"trigger": PRESENT}, post)) == "required if trigger is PRESENT"
+    assert rules_of("other", rule({"trigger": PRESENT}, post)) is None
+
+
+# a rule that cannot be shown is never dropped: the slots it affects get its description, or a stub
+
+DESCRIBED = {"description": "If   trigger is\n Yes then it depends."}
+
+
+@pytest.mark.parametrize(
+    "unsupported",
+    [
+        pytest.param(rule({"trigger": UNSUPPORTED}, REQUIRE), id="unsupported-precondition"),
+        pytest.param(rule({"trigger": PRESENT}, {"target": UNSUPPORTED}), id="unsupported-postcondition"),
+        pytest.param(
+            {
+                "preconditions": {"any_of": [{"slot_conditions": {"trigger": PRESENT}}]},
+                "postconditions": {"slot_conditions": REQUIRE},
+            },
+            id="any_of-in-preconditions",
+        ),
+        pytest.param(
+            {
+                "preconditions": {"slot_conditions": {"trigger": PRESENT}},
+                "postconditions": {"all_of": [{"slot_conditions": REQUIRE}], "slot_conditions": REQUIRE},
+            },
+            id="all_of-in-postconditions",
+        ),
+        pytest.param(
+            rule({"trigger": PRESENT}, REQUIRE, elseconditions={"slot_conditions": {"other": PRESENT}}), id="else"
+        ),
+    ],
+)
+def test_rule_that_cannot_be_shown_falls_back_to_its_description(unsupported, caplog):
+    assert rules_of("target", {**unsupported, **DESCRIBED}) == "If trigger is Yes then it depends."
+    assert "shown only as its description" in caplog.text
+
+
+def test_rule_that_cannot_be_shown_and_has_no_description_gets_a_stub():
+    assert rules_of("target", rule({"trigger": UNSUPPORTED}, REQUIRE)) == STUB
+
+
+def test_fallback_goes_on_every_slot_the_rule_affects_and_not_on_the_trigger():
+    unsupported = rule({"trigger": UNSUPPORTED}, {"target": {"required": True}, "other": {"required": True}})
+    assert [rules_of(name, unsupported) for name in ("target", "other", "trigger", "count")] == [STUB, STUB, None, None]
+
+
+def test_elsecondition_slots_get_the_fallback_too():
+    else_rule = rule({"trigger": PRESENT}, REQUIRE, elseconditions={"slot_conditions": {"other": {"required": True}}})
+    assert [rules_of(name, else_rule) for name in ("target", "other")] == [STUB, STUB]
+
+
+def test_fallback_is_listed_once_per_slot_and_alongside_ordinary_rules():
+    assert (
+        rules_of(
+            "target",
+            rule({"trigger": PRESENT}, REQUIRE),
+            rule({"trigger": UNSUPPORTED}, REQUIRE),
+            rule({"count": UNSUPPORTED}, REQUIRE),
+        )
+        == f"required if trigger is PRESENT, {STUB}"
+    )
+
+
+def test_deactivated_rule_is_not_shown_even_as_a_fallback():
+    assert rules_of("target", rule({"trigger": UNSUPPORTED}, REQUIRE, deactivated=True)) is None
+
+
+# bidirectional rules are also applied backwards
+
+
+def test_bidirectional_rule_also_applies_to_the_trigger():
+    bidirectional = rule({"trigger": PRESENT}, REQUIRE, bidirectional=True)
+    assert rules_of("target", bidirectional) == "required if trigger is PRESENT"
+    assert rules_of("trigger", bidirectional) == "required if target is PRESENT"
+
+
+def test_bidirectional_value_rule_reads_backwards_as_a_constraint():
+    bidirectional = rule({"trigger": {"equals_string": "Yes"}}, {"target": {"equals_string": "x"}}, bidirectional=True)
+    assert rules_of("target", bidirectional) == "target must be x when trigger = Yes"
+    assert rules_of("trigger", bidirectional) == "trigger must be Yes when target = x"
+
+
+def test_bidirectional_absent_rule():
+    bidirectional = rule({"trigger": PRESENT}, {"target": {"value_presence": "ABSENT"}}, bidirectional=True)
+    assert rules_of("trigger", bidirectional) == "required if target is ABSENT"
+
+
+def test_rule_without_bidirectional_is_not_applied_backwards():
+    assert rules_of("trigger", rule({"trigger": PRESENT}, REQUIRE)) is None
+    assert rules_of("trigger", rule({"trigger": PRESENT}, REQUIRE, bidirectional=False)) is None
+
+
+def test_bidirectional_rule_that_cannot_be_turned_round_falls_back_for_both_sides():
+    unsupported = rule({"trigger": UNSUPPORTED}, REQUIRE, bidirectional=True, description="See the policy.")
+    assert [rules_of(name, unsupported) for name in ("target", "trigger")] == ["See the policy."] * 2
+
+
+def test_slot_alias_is_used_in_rule_text():
+    body = """\
+    slots:
+      internal_trigger: {alias: external_trigger}
+    classes:
+      A:
+        tree_root: true
+        slots: [internal_trigger]
+        attributes:
+          target:
+        rules:
+          - preconditions: {slot_conditions: {internal_trigger: {equals_string: Y}}}
+            postconditions: {slot_conditions: {target: {required: true}}}
+    """
+    assert "rules: target required when external_trigger = Y" in generate(body)[-1]
+
+
+def test_rules_of_an_ancestor_apply_to_its_subclasses():
+    body = """\
+    classes:
+      Base:
+        abstract: true
+        attributes:
+          trigger:
+          target:
+        rules:
+          - preconditions: {slot_conditions: {trigger: {value_presence: PRESENT}}}
+            postconditions: {slot_conditions: {target: {required: true}}}
+      A:
+        tree_root: true
+        is_a: Base
+    """
+    assert generate(body)[-1].endswith("| rules: required if trigger is PRESENT")
+
+
+def test_rules_of_a_nested_class_are_shown_in_the_nested_object():
+    body = """\
+    classes:
+      B:
+        attributes:
+          trigger:
+          target:
+        rules:
+          - preconditions: {slot_conditions: {trigger: {equals_string: Y}}}
+            postconditions: {slot_conditions: {target: {required: true}}}
+      A:
+        tree_root: true
+        attributes:
+          b: {range: B, required: true}
+    """
+    lines = generate(body)
+    assert lines[-1].startswith("  target: <target>")
+    assert lines[-1].endswith("| rules: target required when trigger = Y")
+    assert "rules:" not in lines[-3]
+
+
+def test_template_with_rules_is_valid_yaml():
+    text = TemplateGenerator(schema(rules_schema(rule({"trigger": PRESENT}, REQUIRE)))).serialize()
+    assert set(yaml.safe_load(text)) == {"trigger", "other", "count", "target"}

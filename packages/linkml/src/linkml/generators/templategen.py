@@ -64,6 +64,7 @@ A segment is omitted when the schema has nothing to say for it:
 5. ``constraints: minimum_value: .., maximum_value: .., pattern: ..``
 6. ``allowed values: ..`` (the permissible values of an enum range)
 7. ``examples: ..`` (at most ``max_examples`` of them)
+8. ``rules: ..`` (the class rules that make this slot required or absent, comma separated; see below)
 
 Tag legend
 ----------
@@ -78,6 +79,45 @@ used, with the description of the subset from the schema (in the schema's order)
 Only subsets that occur on a slot of the template are listed. A tag whose subset has no description (or is not
 defined in the schema) is listed by name. Legend descriptions are wrapped like comments and are cut by
 ``max_description_length`` like field descriptions.
+
+Rules
+-----
+
+A class ``rules`` entry with ``preconditions`` and ``postconditions`` says that one slot depends on others.
+The rule is shown on the slot it *affects* (the one in the postconditions), as the last segment of its
+comment, ``rules: `` followed by the rules for that slot separated by commas::
+
+    authors:  # optional | ... | rules: authors required when release_status = Approved, authors required when ...
+    person:  # optional | ... | rules: absent if organization is PRESENT
+
+Two forms, by what the preconditions test:
+
+* only presence (``value_presence``): ``<outcome> if <slot> is PRESENT``; several conditions are joined by
+  ``and``;
+* anything else: ``<slot> <outcome> when <condition>``, with the conditions joined by ``and``.
+
+The outcome comes from the postcondition: ``required`` (``required: true`` or ``value_presence: PRESENT``),
+``absent`` (``value_presence: ABSENT``), or a constraint on the value, ``must be Y`` / ``must be in [a, b]`` /
+``must be >= 3`` / ``must match ^x`` / ``must include Y`` / ``must not be Y`` (several are joined by ``and``).
+The conditions understood, in preconditions and postconditions alike, are ``value_presence``
+(``is PRESENT`` / ``is ABSENT``), ``equals_string`` and ``equals_number`` (``=``), ``equals_string_in``
+(``in [a, b]``), ``minimum_value`` (``>=``), ``maximum_value`` (``<=``), ``pattern`` (``matches``),
+``has_member`` of an equals condition (``includes``) and ``none_of`` of equals conditions (``!=``).
+Slots are named by their alias if they have one.
+
+``bidirectional: true`` rules are also applied backwards: the postconditions become the conditions and the
+preconditions the outcome, so the slot that was the trigger gets its own entry (``required: true`` counts as
+``is PRESENT`` in that direction).
+
+Rules of a class's ancestors apply to it. The slot keeps its ``required`` / ``optional`` label: a rule does not
+change whether the slot is required in general. A deactivated rule is left out.
+
+**A rule that cannot be shown in this form is never dropped silently.** Instead the slots it affects get the
+rule's own ``description`` (or, if it has none, ``conditional rule not shown (see schema)``) in ``rules:``, and a
+warning is logged. This happens for ``elseconditions``; ``any_of`` / ``all_of`` / ``none_of`` /
+``exactly_one_of`` expressions in the preconditions or postconditions; a precondition or postcondition using
+nothing listed above; and a ``bidirectional`` rule that cannot be turned round. (A postcondition that only says
+``required: false`` or ``value_presence: UNCOMMITTED`` says nothing to show and is ignored.)
 
 Long comments: wrapping and the description cap
 -----------------------------------------------
@@ -487,10 +527,11 @@ class TemplateGenerator(Generator, LifecycleMixin):
         cls = self.before_generate_class(sv.get_class(class_name), sv)
         visiting = visiting | {cls.name}
         fields = []
+        rule_texts = self.rule_texts(cls)
         for slot in self.ordered_slots(cls.name):
             slot = self.before_generate_class_slot(slot, cls, sv)
             if slot.name != omit_slot:
-                fields.append(self.build_slot(slot, cls, visiting))
+                fields.append(self.build_slot(slot, cls, visiting, rule_texts))
         return fields
 
     def slot_kind(self, slot: SlotDefinition) -> Kind:
@@ -516,10 +557,13 @@ class TemplateGenerator(Generator, LifecycleMixin):
             return None
         return self._ifabsent_processor.process_slot(slot, cls)
 
-    def build_slot(self, slot: SlotDefinition, cls: ClassDefinition, visiting: frozenset[str]) -> TemplateField:
-        """Build the template field for one slot of ``cls``."""
+    def build_slot(
+        self, slot: SlotDefinition, cls: ClassDefinition, visiting: frozenset[str], rule_texts: dict[str, list[str]]
+    ) -> TemplateField:
+        """Build the template field for one slot of ``cls``; ``rule_texts`` are the rules of ``cls`` by slot name."""
         sv = self.schemaview
         self._used_tags.update(dict.fromkeys(slot.in_subset))
+        rules = rule_texts.get(slot.name, [])
         key = slot.alias or slot.name
         multivalued = bool(slot.multivalued)
         list_prefix = "list of " if multivalued else ""
@@ -534,7 +578,7 @@ class TemplateGenerator(Generator, LifecycleMixin):
             return TemplateField(
                 name=key,
                 value=value,
-                comment=self.comment(slot, label, list_prefix + type_text if type_text else unnamed),
+                comment=self.comment(slot, label, list_prefix + type_text if type_text else unnamed, rules),
                 multivalued=multivalued,
             )
 
@@ -559,7 +603,7 @@ class TemplateGenerator(Generator, LifecycleMixin):
         type_text = f"dict of {range_name} keyed by {identifier.name}" if as_dict else unnamed
         return TemplateField(
             name=key,
-            comment=self.comment(slot, label, type_text),
+            comment=self.comment(slot, label, type_text, rules),
             multivalued=multivalued and not as_dict,
             dict_key=placeholder_for(identifier.name) if as_dict else None,
             dict_key_comment=f"key: {identifier.name}" if as_dict else "",
@@ -570,7 +614,172 @@ class TemplateGenerator(Generator, LifecycleMixin):
         """Return the name of the (type or enum) range of a slot, falling back to the schema default range."""
         return slot.range or self.schemaview.schema.default_range or "string"
 
-    def comment(self, slot: SlotDefinition, label: str, type_text: str) -> str:
+    def slot_key(self, slot_name: str) -> str:
+        """Return the YAML key of a slot given by name: its alias if it has one."""
+        slot = self.schemaview.get_slot(slot_name, attributes=True)
+        return slot.alias if slot is not None and slot.alias else slot_name
+
+    @staticmethod
+    def condition_terms(condition: SlotDefinition) -> list[tuple[str, str]]:
+        """Return the (operator, value) pairs a slot condition expresses, e.g. ``("=", "Yes")``.
+
+        Operators: ``=``, ``in``, ``>=``, ``<=``, ``matches``, ``includes``, ``!=``.  The presence tests
+        (``value_presence``, ``required``) are not terms; see :meth:`condition_clauses` and :meth:`outcome`.
+        """
+        terms = [
+            (operator, str(value))
+            for operator, value in (
+                ("=", condition.equals_string),
+                ("=", condition.equals_number),
+                (">=", condition.minimum_value),
+                ("<=", condition.maximum_value),
+                ("matches", condition.pattern),
+            )
+            if value is not None
+        ]
+        if condition.equals_string_in:
+            terms.append(("in", f"[{', '.join(condition.equals_string_in)}]"))
+        for operator, expression in (("includes", condition.has_member), *(("!=", ex) for ex in condition.none_of)):
+            if expression is not None:
+                value = expression.equals_string if expression.equals_string is not None else expression.equals_number
+                if value is not None:
+                    terms.append((operator, str(value)))
+        return terms
+
+    def condition_clauses(
+        self, slot_name: str, condition: SlotDefinition, required_is_present: bool = False
+    ) -> list[str]:
+        """Return the clauses (``x = 1``, ``y is PRESENT``) a rule condition on one slot expresses.
+
+        An empty list means the condition uses nothing this generator understands.  ``required_is_present``
+        reads ``required: true`` as ``is PRESENT`` (used when a postcondition becomes a condition).
+        """
+        key = self.slot_key(slot_name)
+        clauses = []
+        if condition.value_presence is not None:
+            clauses.append(f"{key} is {condition.value_presence}")
+        elif required_is_present and condition.required:
+            clauses.append(f"{key} is PRESENT")
+        return clauses + [f"{key} {operator} {value}" for operator, value in self.condition_terms(condition)]
+
+    OUTCOME_WORDS: ClassVar[dict[str, str]] = {
+        "=": "must be",
+        "in": "must be in",
+        ">=": "must be >=",
+        "<=": "must be <=",
+        "matches": "must match",
+        "includes": "must include",
+        "!=": "must not be",
+    }
+    """How each operator reads when it is the outcome of a rule rather than a condition."""
+
+    def outcome(self, condition: SlotDefinition) -> str | None:
+        """Return what a rule requires of a slot (``required``, ``absent``, ``must be >= 3``), or ``None``.
+
+        ``None`` means the condition has nothing this generator can show.
+        """
+        words = []
+        if condition.required or str(condition.value_presence) == "PRESENT":
+            words.append("required")
+        elif str(condition.value_presence) == "ABSENT":
+            words.append("absent")
+        words += [f"{self.OUTCOME_WORDS[operator]} {value}" for operator, value in self.condition_terms(condition)]
+        return " and ".join(words) or None
+
+    @staticmethod
+    def is_ignorable(condition: SlotDefinition) -> bool:
+        """Whether a postcondition says nothing to show (``required: false`` or ``value_presence: UNCOMMITTED``)."""
+        return condition.required is False or str(condition.value_presence) == "UNCOMMITTED"
+
+    def directed_rule(
+        self,
+        conditions: dict[str, SlotDefinition],
+        outcomes: dict[str, SlotDefinition],
+        required_is_present: bool = False,
+    ) -> list[tuple[str, str]] | None:
+        """Turn "if ``conditions`` then ``outcomes``" into ``(slot name, rule text)`` pairs, one per outcome slot.
+
+        Returns ``None`` if a condition or an outcome cannot be expressed (the caller then falls back to the
+        rule's description).  ``required_is_present`` is passed on to :meth:`condition_clauses`.
+        """
+        clauses = {
+            name: self.condition_clauses(name, condition, required_is_present) for name, condition in conditions.items()
+        }
+        if not clauses or not all(clauses.values()):
+            return None
+        presence_only = all(
+            len(clauses[name]) == 1 and (c.value_presence is not None or (required_is_present and c.required))
+            for name, c in conditions.items()
+        )
+        condition_text = " and ".join(clause for group in clauses.values() for clause in group)
+        pairs = []
+        for name, condition in outcomes.items():
+            outcome = self.outcome(condition)
+            if outcome is None:
+                if self.is_ignorable(condition):
+                    continue
+                return None
+            text = (
+                f"{outcome} if {condition_text}"
+                if presence_only
+                else f"{self.slot_key(name)} {outcome} when {condition_text}"
+            )
+            pairs.append((name, text))
+        return pairs
+
+    @staticmethod
+    def has_expression(expression) -> bool:
+        """Whether a rule's class expression uses ``any_of`` / ``all_of`` / ``none_of`` / ``exactly_one_of``."""
+        return bool(
+            expression and (expression.any_of or expression.all_of or expression.none_of or expression.exactly_one_of)
+        )
+
+    def rule_entries(self, rule, class_name: str) -> list[tuple[str, str]]:
+        """Return the ``(slot name, rule text)`` pairs for one class rule, falling back to its description.
+
+        See "Rules" in the module documentation.
+        """
+        pre = rule.preconditions.slot_conditions if rule.preconditions else {}
+        post = rule.postconditions.slot_conditions if rule.postconditions else {}
+        else_ = rule.elseconditions
+        else_slots = list(else_.slot_conditions) if else_ else []
+        fallback = " ".join((rule.description or "conditional rule not shown (see schema)").split())
+
+        def fallback_for(names) -> list[tuple[str, str]]:
+            logger.warning("Rule of class %s is shown only as its description in the template", class_name)
+            return [(name, fallback) for name in names]
+
+        if (
+            else_slots
+            or self.has_expression(else_)
+            or self.has_expression(rule.preconditions)
+            or self.has_expression(rule.postconditions)
+        ):
+            return fallback_for([*post, *else_slots])
+        forward = self.directed_rule(pre, post)
+        entries = forward if forward is not None else fallback_for(post)
+        if rule.bidirectional:
+            backward = self.directed_rule(post, pre, required_is_present=True)
+            entries += backward if backward is not None else fallback_for(pre)
+        return entries
+
+    def rule_texts(self, cls: ClassDefinition) -> dict[str, list[str]]:
+        """Return, by slot name, the rule texts for the slots a rule of ``cls`` (or an ancestor) affects.
+
+        See "Rules" in the module documentation for the wording.
+        """
+        sv = self.schemaview
+        texts: dict[str, list[str]] = {}
+        for ancestor_name in sv.class_ancestors(cls.name):
+            for rule in sv.get_class(ancestor_name).rules:
+                if rule.deactivated:
+                    continue
+                for name, text in self.rule_entries(rule, ancestor_name):
+                    if text not in texts.setdefault(name, []):
+                        texts[name].append(text)
+        return texts
+
+    def comment(self, slot: SlotDefinition, label: str, type_text: str, rules: list[str] | None = None) -> str:
         """Return the inline annotation for a slot, without the leading ``#``.
 
         Segments, in order: ``label``, ``type_text``, subsets, description, constraints, permissible
@@ -601,6 +810,8 @@ class TemplateGenerator(Generator, LifecycleMixin):
         examples = [str(ex.value) for ex in slot.examples if ex.value is not None][: max(self.max_examples, 0)]
         if examples:
             segments.append("examples: " + ", ".join(examples))
+        if rules:
+            segments.append("rules: " + ", ".join(rules))
         return SEGMENT_SEPARATOR.join(" ".join(s.split()) for s in segments if s)
 
     def render_yaml(self, fields: list[TemplateField], indent: int = 0) -> list[str]:
