@@ -2407,20 +2407,22 @@
 
 <div class="viewcode-block" id="SchemaView.resolve_pattern">
 <a class="viewcode-back" href="../../../developers/schemaview.html#linkml_runtime.utils.schemaview.SchemaView.resolve_pattern">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">resolve_pattern</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">definition</span><span class="p">:</span> <span class="n">SlotDefinition</span> <span class="o">|</span> <span class="n">TypeDefinition</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">resolve_pattern</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">definition</span><span class="p">:</span> <span class="n">SlotDefinition</span> <span class="o">|</span> <span class="n">TypeDefinition</span><span class="p">,</span> <span class="n">schema_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Return the effective regular-expression pattern for a slot or type definition.</span>
 
 <span class="sd">        Structured patterns are resolved using settings from the schema that defined the</span>
 <span class="sd">        supplied definition. The definition and underlying schemas are not modified.</span>
 
 <span class="sd">        :param definition: slot or type definition whose pattern should be resolved</span>
+<span class="sd">        :param schema_id: id of the schema whose settings to use, defaults to the</span>
+<span class="sd">            definition&#39;s ``from_schema`` (or this view&#39;s schema if that is unset)</span>
 <span class="sd">        :return: asserted or materialized regular-expression pattern, if present</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">structured_pattern</span> <span class="o">=</span> <span class="n">definition</span><span class="o">.</span><span class="n">structured_pattern</span>
         <span class="k">if</span> <span class="n">structured_pattern</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">definition</span><span class="o">.</span><span class="n">pattern</span>
 
-        <span class="n">resolver</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pattern_resolver</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">definition</span><span class="o">.</span><span class="n">from_schema</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">schema</span><span class="o">.</span><span class="n">id</span><span class="p">))</span>
+        <span class="n">resolver</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pattern_resolver</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">schema_id</span> <span class="ow">or</span> <span class="n">definition</span><span class="o">.</span><span class="n">from_schema</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">schema</span><span class="o">.</span><span class="n">id</span><span class="p">))</span>
         <span class="n">pattern</span> <span class="o">=</span> <span class="n">structured_pattern</span><span class="o">.</span><span class="n">syntax</span>
         <span class="k">if</span> <span class="n">structured_pattern</span><span class="o">.</span><span class="n">interpolated</span><span class="p">:</span>
             <span class="n">pattern</span> <span class="o">=</span> <span class="n">resolver</span><span class="o">.</span><span class="n">resolve</span><span class="p">(</span><span class="n">pattern</span><span class="p">)</span>
@@ -2535,8 +2537,9 @@
             <span class="n">slot_usage</span> <span class="o">=</span> <span class="n">copy</span><span class="p">(</span><span class="n">asserted_slot_usage</span><span class="p">)</span>
             <span class="c1"># A slot_usage is defined as part of its owning class, so interpolate its</span>
             <span class="c1"># structured pattern using that class&#39;s schema rather than the base slot&#39;s.</span>
-            <span class="n">slot_usage</span><span class="o">.</span><span class="n">from_schema</span> <span class="o">=</span> <span class="n">owning_class</span><span class="o">.</span><span class="n">from_schema</span>
-            <span class="n">slot_usage</span><span class="o">.</span><span class="n">pattern</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">resolve_pattern</span><span class="p">(</span><span class="n">slot_usage</span><span class="p">)</span>
+            <span class="c1"># Pass the schema explicitly: setting `from_schema` on the copy would be</span>
+            <span class="c1"># inherited by the induced slot below.</span>
+            <span class="n">slot_usage</span><span class="o">.</span><span class="n">pattern</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">resolve_pattern</span><span class="p">(</span><span class="n">slot_usage</span><span class="p">,</span> <span class="n">schema_id</span><span class="o">=</span><span class="n">owning_class</span><span class="o">.</span><span class="n">from_schema</span><span class="p">)</span>
             <span class="n">resolved_slot_usages</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">class_ancestor</span><span class="p">,</span> <span class="n">slot_usage</span><span class="p">))</span>
 
         <span class="c1"># iterate through all metaslots, and potentially populate metaslot value for induced slot</span>
