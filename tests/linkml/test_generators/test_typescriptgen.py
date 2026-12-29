@@ -357,6 +357,8 @@ default_range: string
 types:
   birthday:
     typeof: date
+  timestamp:
+    typeof: datetime
 enums:
   role_enum:
     permissible_values:
@@ -378,6 +380,11 @@ classes:
         range: birthday
       last_seen:
         range: datetime
+      updated_at:
+        range: timestamp
+      seen_at:
+        range: datetime
+        multivalued: true
       homepage:
         range: uri
       price:
@@ -392,7 +399,9 @@ classes:
         "roles?: RoleEnum[],",
         "birth_date?: Date,",
         "born_on?: Date,",
-        "last_seen?: Date,",
+        "last_seen?: string,",
+        "updated_at?: string,",
+        "seen_at?: string[],",
         "homepage?: string,",
         "price?: string,",
     ],
@@ -415,7 +424,9 @@ def test_enum_and_date_ranges(line):
         "roles: o.roles ?? []",
         "birth_date: o.birth_date ?? new Date()",
         "born_on: o.born_on ?? new Date()",
-        "last_seen: o.last_seen ?? new Date()",
+        "last_seen: o.last_seen ?? null",
+        "updated_at: o.updated_at ?? null",
+        "seen_at: o.seen_at ?? []",
     ],
 )
 def test_enum_and_date_initial_values(line):

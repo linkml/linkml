@@ -28,7 +28,8 @@ type_map = {
     "Bool": "boolean",
     "float": "number",
     "XSDDate": "Date",
-    "XSDDateTime": "Date",
+    # Preserve the existing ISO datetime string representation.
+    "XSDDateTime": "string",
 }
 
 type_init_map = {
@@ -37,7 +38,7 @@ type_init_map = {
     "Bool": "false",
     "float": "0.0",
     "XSDDate": "new Date()",
-    "XSDDateTime": "new Date()",
+    "XSDDateTime": "null",
 }
 
 default_template = """
