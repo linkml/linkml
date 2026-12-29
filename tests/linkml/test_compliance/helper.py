@@ -669,6 +669,21 @@ def validated_schema(test: Callable, local_name: str, framework: str, **kwargs) 
     return schema
 
 
+def check_schema_refused(test: Callable, local_name: str, framework: str, match: str, **kwargs) -> None:
+    """
+    Check that a framework refuses to generate code for a schema, and record the framework as incomplete.
+
+    :param test: calling test function; MUST match name of test
+    :param local_name: name for this particular test combination
+    :param framework:
+    :param match: regular expression that the error message must match
+    :param kwargs: schema elements, as for :func:`validated_schema`
+    """
+    with pytest.raises(ValueError, match=match):
+        validated_schema(test, local_name, framework, **kwargs)
+    feature_dict[test.__name__].set_framework_behavior(framework, ValidationBehavior.INCOMPLETE)
+
+
 def _extract_mappings(schema: dict) -> Iterator[tuple[dict, list]]:
     """
     Extract key-values injected into the schema to represent expected outputs per generator.

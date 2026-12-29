@@ -1,18 +1,20 @@
 class {{ name }}(str{% if values %}, Enum{% endif %}):
 {% if description %}
     """
-    {{ description }}
+    {{ description | pydoc }}
     """
 {% endif %}
 {% if values %}
     {% for pv in values.values() %}
-    {{pv.label}} = "{{pv.value}}"
+    {{pv.label}} = {{ pv.value | pystr }}
         {% if pv.description %}
     """
-    {{ pv.description | indent(width=4) }}
+    {{ pv.description | pydoc | indent(width=4) }}
     """
         {% endif %}
     {% endfor %}
 {% else %}
-    pass
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> core_schema.CoreSchema:
+        return core_schema.str_schema()
 {% endif %}

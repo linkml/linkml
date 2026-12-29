@@ -1,4 +1,7 @@
-from linkml.generators.sparqlgen import SparqlGenerator
+import pytest
+import yaml
+
+from linkml.generators.sparqlgen import SparqlGenerator, sparql_iri, sparql_name, sparql_prefix, sparql_term
 from linkml_runtime import SchemaView
 
 
@@ -39,3 +42,110 @@ def test_sparqlgen_path_and_object_inputs_match(kitchen_sink_path):
     from_object = SparqlGenerator(SchemaView(kitchen_sink_path).schema).serialize()
     assert from_path == from_object
     assert "PREFIX rdf:" in from_path
+
+
+def _schema(
+    class_name: str = "Person", class_uri: str | None = None, prefix_reference: str = "https://example.org/"
+) -> str:
+    """Return a one-class schema for checking how names, URIs and prefixes are written into queries."""
+    person = {"attributes": {"name": {"required": True}}}
+    if class_uri is not None:
+        person["class_uri"] = class_uri
+    return yaml.safe_dump(
+        {
+            "id": "https://example.org/people",
+            "name": "people",
+            "prefixes": {"linkml": "https://w3id.org/linkml/", "ex": prefix_reference},
+            "default_prefix": "ex",
+            "default_range": "string",
+            "imports": ["linkml:types"],
+            "classes": {class_name: person},
+        }
+    )
+
+
+def test_sparqlgen_full_iri_class_uri():
+    """A class URI outside the known prefixes is written as an IRI in angle brackets."""
+    queries = SparqlGenerator(_schema(class_uri="http://other.example.org/Person")).queries
+
+    assert "?s rdf:type <http://other.example.org/Person>" in queries["CHECK_permitted_Person"]
+
+
+@pytest.mark.parametrize("class_name", ["Person\nAgent", "Person/Agent", "Person\\Agent"])
+def test_sparqlgen_class_name_must_fit_a_query_name(class_name):
+    """Class names become query names and file names, so they must be one line without path separators."""
+    with pytest.raises(ValueError, match="cannot be used in the name of a SPARQL query"):
+        SparqlGenerator(_schema(class_name=class_name))
+
+
+@pytest.mark.parametrize(
+    "class_uri", ["http://example.org/a>b", "http://example.org/a b", "http://example.org/{a}", "ex:a }"]
+)
+def test_sparqlgen_invalid_class_uri(class_uri):
+    with pytest.raises(ValueError, match="not a valid"):
+        SparqlGenerator(_schema(class_uri=class_uri))
+
+
+@pytest.mark.parametrize("prefix_reference", ["https://example.org/>", "https://example.org/\n"])
+def test_sparqlgen_invalid_prefix_reference(prefix_reference):
+    with pytest.raises(ValueError, match="not a valid"):
+        SparqlGenerator(_schema(prefix_reference=prefix_reference))
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ("ex:Person", "ex:Person"),
+        ("ex:has-part", "ex:has-part"),
+        (":Person", ":Person"),
+        ("http://example.org/Person", "<http://example.org/Person>"),
+        ("urn:uuid:1234", "urn:uuid:1234"),
+    ],
+)
+def test_sparql_term(value, expected):
+    assert sparql_term(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "ex:a }",
+        "ex:a .",
+        "http://example.org/a>b",
+        "ex:a\nb",
+        "ex:a\n",
+        "http://example.org/a\n",
+        "a b",
+        'ex:"a"',
+        "http://example.org/a\\b",
+    ],
+)
+def test_sparql_term_rejects_invalid(value):
+    with pytest.raises(ValueError):
+        sparql_term(value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["http://example.org/a>", "http://example.org/a b", "relative/path", "http://a/{b}", "http://example.org/\n"],
+)
+def test_sparql_iri_rejects_invalid(value):
+    with pytest.raises(ValueError, match="not a valid IRI"):
+        sparql_iri(value)
+
+
+@pytest.mark.parametrize(
+    "value,valid", [("ex", True), ("", True), ("my.prefix", True), ("ex:", False), ("e x", False), ("ex\n", False)]
+)
+def test_sparql_prefix(value, valid):
+    if valid:
+        assert sparql_prefix(value) == value
+    else:
+        with pytest.raises(ValueError, match="not a valid SPARQL prefix name"):
+            sparql_prefix(value)
+
+
+@pytest.mark.parametrize("value", ["a\nb", "a\rb", "a/b", "a\\b", "a\x00b"])
+def test_sparql_name_rejects_invalid(value):
+    with pytest.raises(ValueError, match="cannot be used in the name of a SPARQL query"):
+        sparql_name(value)
