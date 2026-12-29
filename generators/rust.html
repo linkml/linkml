@@ -669,7 +669,7 @@ cardinality checks, numeric bounds, and <code class="docutils literal notranslat
 <dl class="std option">
 <dt class="sig sig-object std" id="cmdoption-gen-rust-o">
 <span id="cmdoption-gen-rust-output"></span><span class="sig-name descname"><span class="pre">-o</span></span><span class="sig-prename descclassname"></span><span class="sig-prename descclassname"><span class="pre">,</span> </span><span class="sig-name descname"><span class="pre">--output</span></span><span class="sig-prename descclassname"> <span class="pre">&lt;output&gt;</span></span><a class="headerlink" href="#cmdoption-gen-rust-o" title="Link to this definition">¶</a></dt>
-<dd><p>Output directory (crate mode) or .rs file (file mode)</p>
+<dd><p>Output directory (crate mode) or ‘.rs’ file (file mode)</p>
 </dd></dl>
 
 <dl class="std option">
@@ -681,19 +681,19 @@ cardinality checks, numeric bounds, and <code class="docutils literal notranslat
 <dl class="std option">
 <dt class="sig sig-object std" id="cmdoption-gen-rust-handwritten-lib">
 <span id="cmdoption-gen-rust-no-handwritten-lib"></span><span class="sig-name descname"><span class="pre">--handwritten-lib</span></span><span class="sig-prename descclassname"></span><span class="sig-prename descclassname"><span class="pre">,</span> </span><span class="sig-name descname"><span class="pre">--no-handwritten-lib</span></span><span class="sig-prename descclassname"></span><a class="headerlink" href="#cmdoption-gen-rust-handwritten-lib" title="Link to this definition">¶</a></dt>
-<dd><p>When enabled, place generated sources under src/generated and create a shim lib.rs for handwritten code. The shim is only created on first run and left untouched on subsequent regenerations.</p>
+<dd><p>When enabled, place generated sources under ‘src/generated’ and create a shim ‘lib.rs’ for handwritten code. The shim is only created on first run and left untouched on subsequent regenerations.</p>
 </dd></dl>
 
 <dl class="std option">
 <dt class="sig sig-object std" id="cmdoption-gen-rust-s">
 <span id="cmdoption-gen-rust-serde"></span><span class="sig-name descname"><span class="pre">-s</span></span><span class="sig-prename descclassname"></span><span class="sig-prename descclassname"><span class="pre">,</span> </span><span class="sig-name descname"><span class="pre">--serde</span></span><span class="sig-prename descclassname"></span><a class="headerlink" href="#cmdoption-gen-rust-s" title="Link to this definition">¶</a></dt>
-<dd><p>Add ‘serde’ to Cargo.toml default features. Source always includes #[cfg(feature=”serde”)] derives/attrs; this flag only enables the crate feature by default.</p>
+<dd><p>Add ‘serde’ to ‘Cargo.toml’ default features. Source always includes ‘#[cfg(feature=”serde”)]’ derives/attrs; this flag only enables the crate feature by default.</p>
 </dd></dl>
 
 <dl class="std option">
 <dt class="sig sig-object std" id="cmdoption-gen-rust-p">
 <span id="cmdoption-gen-rust-pyo3"></span><span class="sig-name descname"><span class="pre">-p</span></span><span class="sig-prename descclassname"></span><span class="sig-prename descclassname"><span class="pre">,</span> </span><span class="sig-name descname"><span class="pre">--pyo3</span></span><span class="sig-prename descclassname"></span><a class="headerlink" href="#cmdoption-gen-rust-p" title="Link to this definition">¶</a></dt>
-<dd><p>Add ‘pyo3’ to Cargo.toml default features and emit Python module glue (cdylib + #[pymodule]). Source always includes #[cfg(feature=”pyo3”)] gates; this flag only enables the crate feature by default.</p>
+<dd><p>Add ‘pyo3’ to ‘Cargo.toml’ default features and emit Python module glue (‘cdylib’ + ‘#[pymodule]’). Source always includes ‘#[cfg(feature=”pyo3”)]’ gates; this flag only enables the crate feature by default.</p>
 </dd></dl>
 
 <dl class="std option">
@@ -821,7 +821,7 @@ cardinality checks, numeric bounds, and <code class="docutils literal notranslat
 <dl class="py attribute">
 <dt class="sig sig-object py" id="linkml.generators.rustgen.RustGenerator.expand_subproperty_of">
 <span class="sig-name descname"><span class="pre">expand_subproperty_of</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><span class="pre">bool</span></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">True</span></em><a class="headerlink" href="#linkml.generators.rustgen.RustGenerator.expand_subproperty_of" title="Link to this definition">¶</a></dt>
-<dd><p>If True, expand subproperty_of to Rust enums with slot descendants</p>
+<dd><p>If True, expand <code class="docutils literal notranslate"><span class="pre">subproperty_of</span></code> to Rust enums with slot descendants</p>
 </dd></dl>
 
 <dl class="py attribute">
@@ -882,13 +882,13 @@ cardinality checks, numeric bounds, and <code class="docutils literal notranslat
 <dl class="py attribute">
 <dt class="sig sig-object py" id="linkml.generators.rustgen.RustGenerator.handwritten_lib">
 <span class="sig-name descname"><span class="pre">handwritten_lib</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><span class="pre">bool</span></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></em><a class="headerlink" href="#linkml.generators.rustgen.RustGenerator.handwritten_lib" title="Link to this definition">¶</a></dt>
-<dd><p>Place generated sources under src/generated and leave src/lib.rs for user code</p>
+<dd><p>Place generated sources under <code class="docutils literal notranslate"><span class="pre">src/generated</span></code> and leave <code class="docutils literal notranslate"><span class="pre">src/lib.rs</span></code> for user code</p>
 </dd></dl>
 
 <dl class="py attribute">
 <dt class="sig sig-object py" id="linkml.generators.rustgen.RustGenerator.mode">
 <span class="sig-name descname"><span class="pre">mode</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Literal" title="(in Python v3.15)"><span class="pre">Literal</span></a><span class="p"><span class="pre">[</span></span><span class="s"><span class="pre">'crate'</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'file'</span></span><span class="p"><span class="pre">]</span></span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'crate'</span></em><a class="headerlink" href="#linkml.generators.rustgen.RustGenerator.mode" title="Link to this definition">¶</a></dt>
-<dd><p>Generate a cargo.toml file</p>
+<dd><p>Generate a <code class="docutils literal notranslate"><span class="pre">Cargo.toml</span></code> file</p>
 </dd></dl>
 
 <dl class="py attribute">

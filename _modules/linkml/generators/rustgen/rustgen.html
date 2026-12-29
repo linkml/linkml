@@ -810,9 +810,9 @@
     <span class="n">stubgen</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Generate pyo3-stub-gen instrumentation alongside PyO3 bindings&quot;&quot;&quot;</span>
     <span class="n">handwritten_lib</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Place generated sources under src/generated and leave src/lib.rs for user code&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Place generated sources under ``src/generated`` and leave ``src/lib.rs`` for user code&quot;&quot;&quot;</span>
     <span class="n">mode</span><span class="p">:</span> <span class="n">RUST_MODES</span> <span class="o">=</span> <span class="s2">&quot;crate&quot;</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Generate a cargo.toml file&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Generate a ``Cargo.toml`` file&quot;&quot;&quot;</span>
     <span class="n">output</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    * If ``mode == &quot;crate&quot;`` , a directory to contain the generated crate</span>
@@ -823,7 +823,7 @@
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">expand_subproperty_of</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;If True, expand subproperty_of to Rust enums with slot descendants&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;If True, expand ``subproperty_of`` to Rust enums with slot descendants&quot;&quot;&quot;</span>
 
     <span class="n">_environment</span><span class="p">:</span> <span class="n">Environment</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="n">_subproperty_enums</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="kc">None</span>  <span class="c1"># Cache for generated subproperty enums</span>
