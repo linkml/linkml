@@ -2181,3 +2181,30 @@ def test_ifabsent_not_matching_range_has_no_default(tmp_path, caplog, range_, if
 
     assert "default" not in prop
     assert "does not match its range" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "range_,ifabsent,inlined",
+    [
+        pytest.param("Status", "string(unknown)", False, id="invalid-enum"),
+        pytest.param("Child", "string(x)", True, id="inline-class"),
+    ],
+)
+def test_ifabsent_invalid_enum_or_class_has_no_default(tmp_path, caplog, range_, ifabsent, inlined):
+    """Unprocessable defaults do not prevent JSON Schema generation."""
+    schema_text = IFABSENT_SPECIAL_CASES_SCHEMA.replace(
+        "      plain:\n        range: string\n",
+        f"      plain:\n        range: {range_}\n        ifabsent: {ifabsent}\n"
+        f"        inlined: {str(inlined).lower()}\n"
+        "      status:\n        range: Status\n        ifabsent: string(active)\n"
+        "  Child:\n    attributes:\n      name:\n        range: string\n"
+        "enums:\n  Status:\n    permissible_values:\n      active:\n",
+    )
+    with caplog.at_level(logging.WARNING):
+        generated = _generate(tmp_path, schema_text)
+
+    props = generated["$defs"]["Thing"]["properties"]
+    assert "default" not in props["plain"]
+    assert props["status"]["default"] == "active"
+    assert "does not match its range" in caplog.text
+    assert "plain" in caplog.text

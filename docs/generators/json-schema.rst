@@ -193,8 +193,11 @@ numbers and booleans; strings, dates, URIs, CURIEs and enum values become JSON s
             }
 
 JSON-Schema validators do not fill in defaults; ``default`` is an annotation for
-tools and readers. Multivalued slots, ``bnode`` and ``default_ns`` get no default, and
-a value that does not fit the range of the slot is left out with a warning.
+tools and readers. Tools configured to populate defaults (for example, Ajv with
+``useDefaults`` enabled or form generators) may now insert values from ``ifabsent`` into
+data that previously had no generated default. Multivalued slots, ``bnode`` and
+``default_ns`` get no default. Class ranges and invalid enum values, like other values
+that do not fit the range of the slot, are left out with a warning.
 
 Inlining
 ^^^^^^^^

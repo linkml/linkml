@@ -81,8 +81,19 @@ class JsonSchemaIfAbsentProcessor(IfAbsentProcessor):
             return True, None
         if default_value in self._METAMODEL_RUNTIME_COMPUTED_IFABSENT and self.schema_view.schema.id == META_URI:
             return True, None
-        pattern = self._VALUE_PATTERNS.get(self._base_type(slot.range))
-        if pattern is not None and not pattern.fullmatch(default_value):
+        base_type = self._base_type(slot.range)
+        pattern = self._VALUE_PATTERNS.get(base_type)
+        invalid_default = pattern is not None and not pattern.fullmatch(default_value)
+        if base_type is None:
+            enum = self.schema_view.get_enum(slot.range)
+            # The shared processor only supports permissible enum values and
+            # cannot map class ranges to defaults.
+            invalid_default = (
+                default_value not in enum.permissible_values
+                if enum is not None
+                else self.schema_view.get_class(slot.range) is not None
+            )
+        if invalid_default:
             logger.warning(
                 f"The ifabsent value `{slot.ifabsent}` of the `{slot.name}` slot does not match its range "
                 f"`{slot.range}`; no default is written to the JSON Schema"
