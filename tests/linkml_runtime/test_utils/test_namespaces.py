@@ -1,3 +1,6 @@
+import copy
+import pickle
+
 import pytest
 from rdflib import URIRef
 from rdflib.namespace import SKOS
@@ -101,3 +104,25 @@ def test_prefix_suffix():
     assert ("farm", "") == ns.prefix_suffix("farm:")
     assert ("", "cow") == ns.prefix_suffix(":cow")
     assert (None, None) == ns.prefix_suffix("https://missing-prefix.org/farm/cow")
+
+
+@pytest.mark.parametrize(
+    "make_copy",
+    [Namespaces.copy, copy.copy, copy.deepcopy, lambda ns: pickle.loads(pickle.dumps(ns))],
+    ids=["copy_method", "copy_copy", "deepcopy", "pickle"],
+)
+def test_copy(make_copy):
+    """A copy is a Namespaces with the same entries, default and base, and changes on its own."""
+    ns = Namespaces()
+    ns["xsd"] = "http://www.w3.org/2001/XMLSchema#"
+    ns._default = "https://example.org/default/"
+    ns._base = "https://example.org/base/"
+
+    copied = make_copy(ns)
+
+    assert type(copied) is Namespaces
+    assert dict(copied) == dict(ns)
+    assert copied._default == ns._default
+    assert copied._base == ns._base
+    copied["ex"] = "https://example.org/"
+    assert "ex" not in ns
