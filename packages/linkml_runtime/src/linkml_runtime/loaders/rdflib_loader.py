@@ -66,7 +66,6 @@ class RDFLibLoader(Loader):
         :param ignore_unmapped_predicates: if True then a predicate that has no mapping to a slot does not raise an error
         :return: all instances of target class type
         """
-        schemaview.imports_closure()  # ensure all imported sub-schemas are in schema_map before namespaces() caches
         namespaces = schemaview.namespaces()
         uri_to_class_map = {}
         for cn, c in schemaview.all_classes().items():

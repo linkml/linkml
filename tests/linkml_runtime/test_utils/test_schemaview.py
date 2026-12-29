@@ -992,12 +992,11 @@ curi_maps_to_add = {
         },
     },
 }
-# Prefixes from imports only show up if a function that generates the imports closure is run.
+# Prefixes that an import adds; namespaces() loads the imports closure itself.
 imports_to_add = {
-    None: {"exp": {}, "imported": {}},
+    None: {"imported": {}},
     "linkml_types": {
         "text": "\nimports:\n  - linkml:types\n",
-        "exp": {},
         "imported": {
             "linkml": "https://w3id.org/linkml/",
             "xsd": "http://www.w3.org/2001/XMLSchema#",
@@ -1020,7 +1019,8 @@ def test_namespaces(prefix: str | None, curi_map: str | None, imports: str | Non
     To test this, the RDFS URL is "http://" in the "semweb_context" mapping and "https://" in the "prefixes" section.
     Whenever the prefixes section is present, it will override the value from semweb_context.
 
-    The `run_imports` parameter indicates whether or not schemas referenced under 'imports' should be imported; if not, none of the prefixes from imported schemas will be registered as `namespaces`.
+    The `run_imports` parameter indicates whether a function that loads the imports closure runs before
+    `namespaces`. The result is the same either way, because `namespaces` loads the closure itself.
     """
     schema = """
 id: https://w3id.org/linkml/examples/personinfo
@@ -1038,17 +1038,11 @@ name: personinfo
         # execute a function that will import linked schemas
         sv.all_schema()
 
-        assert sv.namespaces() == {
-            **curi_maps_to_add[curi_map]["exp"],
-            **prefixes_to_add[prefix]["exp"],
-            **imports_to_add[imports]["imported"],
-        }
-    else:
-        assert sv.namespaces() == {
-            **curi_maps_to_add[curi_map]["exp"],
-            **prefixes_to_add[prefix]["exp"],
-            **imports_to_add[imports]["exp"],
-        }
+    assert sv.namespaces() == {
+        **curi_maps_to_add[curi_map]["exp"],
+        **prefixes_to_add[prefix]["exp"],
+        **imports_to_add[imports]["imported"],
+    }
 
 
 CREATURE_EXPECTED = {
@@ -4037,3 +4031,108 @@ def test_relative_import_in_url_imported_schema(tmp_path: Path) -> None:
     slots = SchemaView(str(root)).all_slots(imports=True)
     assert "middle_slot" in slots
     assert "leaf_slot" in slots
+
+
+def test_namespaces_not_cached_while_imports_load(tmp_path: Path) -> None:
+    """Import resolution does not cache namespaces() before every import has loaded.
+
+    Repro from #3933: this import order maps the CURIE import ``childns:child`` before
+    ``linkml:types`` has loaded, so a namespaces() result cached at that point lacks
+    ``xsd``, which only ``linkml:types`` declares.
+    """
+    child_dir = tmp_path / "child"
+    child_dir.mkdir()
+    (child_dir / "child.yaml").write_text(
+        "id: https://example.org/child\nname: child\n"
+        "prefixes:\n  linkml: https://w3id.org/linkml/\n  child: https://example.org/child/\n"
+        "default_range: string\ndefault_prefix: child\nimports: [linkml:types]\n"
+        "classes:\n  Thing:\n    class_uri: child:Thing\n    attributes:\n      label:\n        range: string\n"
+    )
+    # as_uri() for the same reason as in test_relative_import_in_url_imported_schema
+    child_ns = child_dir.as_uri() + "/"
+    (tmp_path / "local_helper.yaml").write_text(
+        "id: https://example.org/local-helper\nname: local-helper\n"
+        "prefixes:\n  linkml: https://w3id.org/linkml/\n  helper: https://example.org/helper/\n"
+        f"  childns: {child_ns}\n"
+        "default_range: string\ndefault_prefix: helper\nimports: [linkml:types, childns:child]\n"
+        "classes:\n  HelperThing:\n    class_uri: helper:HelperThing\n"
+    )
+    root = tmp_path / "root.yaml"
+    root.write_text(
+        "id: https://example.org/root\nname: root\n"
+        "prefixes:\n  linkml: https://w3id.org/linkml/\n  root: https://example.org/root/\n"
+        f"  childns: {child_ns}\n"
+        "default_range: string\ndefault_prefix: root\nimports: [linkml:types, childns:child, ./local_helper]\n"
+        "classes:\n  RootThing:\n    is_a: Thing\n"
+    )
+
+    sv = SchemaView(str(root))
+    sv.imports_closure()
+    assert "xsd" in sv.namespaces()
+    assert sv.get_uri(sv.get_type("string"), expand=True) == "http://www.w3.org/2001/XMLSchema#string"
+
+
+def _write_curie_imports(tmp_path: Path, count: int) -> Path:
+    """Write a root schema that imports ``count`` modules by CURIE; each module redefines ``dcterms``."""
+    mods = tmp_path / "mods"
+    mods.mkdir()
+    for i in range(count):
+        (mods / f"m{i}.yaml").write_text(
+            f"id: https://example.org/m{i}\nname: m{i}\nprefixes:\n  dcterms: https://example.org/not-dcterms/\n"
+        )
+    root = tmp_path / "root.yaml"
+    imports = ", ".join(f"mods:m{i}" for i in range(count))
+    root.write_text(
+        "id: https://example.org/root\nname: root\ndefault_curi_maps: [semweb_context]\n"
+        f"prefixes:\n  mods: {mods.as_uri()}/\nimports: [{imports}]\n"
+    )
+    return root
+
+
+def test_loaded_namespaces_add_each_schema_once(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Import resolution adds the prefixes of each loaded schema to the namespaces once.
+
+    Every module overrides ``dcterms`` from the ``semweb_context`` map. A map rebuilt for each
+    CURIE import would log that override again for every module loaded so far.
+    """
+    sv = SchemaView(str(_write_curie_imports(tmp_path, 3)))
+    with caplog.at_level(logging.WARNING, logger="linkml_runtime.Namespaces"):
+        sv.imports_closure()
+    assert len([r for r in caplog.records if "dcterms namespace is already mapped" in r.getMessage()]) == 1
+    namespaces = dict(sv.namespaces())
+    assert namespaces["dcterms"] == "https://example.org/not-dcterms/"
+    # a modification rebuilds the map from every loaded schema, with the same result
+    sv.set_modified()
+    assert dict(sv.namespaces()) == namespaces
+
+
+def test_schemaview_deepcopy_after_curie_import(tmp_path: Path) -> None:
+    """A view that has resolved a CURIE import can still be deep-copied.
+
+    The copy carries the namespaces that import resolution built.
+    """
+    sv = SchemaView(str(_write_curie_imports(tmp_path, 1)))
+    closure = sv.imports_closure()
+    copied = deepcopy(sv)
+    assert copied.imports_closure() == closure
+    assert copied.namespaces()["dcterms"] == "https://example.org/not-dcterms/"
+
+
+def test_namespaces_change_leaves_imports_alone(tmp_path: Path) -> None:
+    """A change to the namespaces() result does not redirect a CURIE import."""
+    sv = SchemaView(str(_write_curie_imports(tmp_path, 1)))
+    sv.namespaces()["mods"] = (tmp_path / "elsewhere").as_uri() + "/"
+    sv.imports_closure()
+    assert sv.schema_map["mods:m0"].name == "m0"
+
+
+def test_namespaces_before_imports_closure(tmp_path: Path) -> None:
+    """namespaces() includes the prefixes of imports that nothing has loaded yet."""
+    schema = tmp_path / "child.yaml"
+    schema.write_text(
+        "id: https://example.org/child\nname: child\nprefixes:\n  linkml: https://w3id.org/linkml/\nimports: [linkml:types]\n"
+    )
+    sv = SchemaView(str(schema))
+    assert "xsd" in sv.namespaces()
+    sv.imports_closure()
+    assert "xsd" in sv.namespaces()
