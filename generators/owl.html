@@ -797,6 +797,28 @@ property, since each property needs to explicitly commit to being a
 translation of Biolink schema to OWL</p></li>
 </ul>
 </section>
+<section id="deterministic-output">
+<h3>Deterministic output<a class="headerlink" href="#deterministic-output" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">gen-owl</span></code> canonicalizes the graph with <a class="reference external" href="https://www.w3.org/TR/rdf-canon/">RDFC-1.0</a>
+before writing Turtle, N-Triples, N-Quads, RDF/XML, TriG or N3. For standard RDF in
+these formats, repeated runs over the same schema produce byte-identical output, so
+checked-in artifacts do not change between runs.</p>
+<p>RDFC-1.0 numbers blank nodes in canonical order (<code class="docutils literal notranslate"><span class="pre">_:c14n0</span></code>, <code class="docutils literal notranslate"><span class="pre">_:c14n1</span></code>, …),
+so adding a statement can renumber unrelated blank nodes. <code class="docutils literal notranslate"><span class="pre">--diff-stable</span></code>
+derives labels from blank-node neighborhoods instead, which reduces this churn
+but does not guarantee minimal diffs; see <a class="reference internal" href="../howtos/collaborative-development.html#rdf-in-version-control"><span class="std std-ref">Keep generated RDF diffs small</span></a> for how
+to enable it. The option is also available on <code class="docutils literal notranslate"><span class="pre">gen-rdf</span></code>, <code class="docutils literal notranslate"><span class="pre">gen-shacl</span></code> and
+<code class="docutils literal notranslate"><span class="pre">gen-shex</span> <span class="pre">--format</span> <span class="pre">rdf</span></code>.</p>
+<p>Two kinds of output are written by rdflib instead, with an
+<code class="docutils literal notranslate"><span class="pre">RDFCanonicalizationWarning</span></code>, and <code class="docutils literal notranslate"><span class="pre">--diff-stable</span></code> has no effect on them:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">--format</span> <span class="pre">json-ld</span></code> and <code class="docutils literal notranslate"><span class="pre">--format</span> <span class="pre">hext</span></code>. This output differs from run to run.</p></li>
+<li><p>Graphs that are not standard RDF. <code class="docutils literal notranslate"><span class="pre">gen-owl</span></code> writes a relative ontology IRI when
+the schema <code class="docutils literal notranslate"><span class="pre">id</span></code> is not an absolute IRI, and <code class="docutils literal notranslate"><span class="pre">gen-shacl</span> <span class="pre">--include-annotations</span></code>
+writes a literal as a predicate for an annotation tag that has no colon and is not
+declared through <code class="docutils literal notranslate"><span class="pre">instantiates</span></code>.</p></li>
+</ul>
+</section>
 </section>
 <section id="docs">
 <h2>Docs<a class="headerlink" href="#docs" title="Link to this heading">¶</a></h2>
@@ -1233,6 +1255,7 @@ whereas LinkML is closed-world</p>
 <li><a class="reference internal" href="#semantics-of-mapping-from-linkml">Semantics of mapping from LinkML</a></li>
 <li><a class="reference internal" href="#pitfalls">Pitfalls</a></li>
 <li><a class="reference internal" href="#other-examples">Other examples</a></li>
+<li><a class="reference internal" href="#deterministic-output">Deterministic output</a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#docs">Docs</a><ul>
