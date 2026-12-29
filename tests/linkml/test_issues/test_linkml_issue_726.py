@@ -63,12 +63,30 @@ def test_jsonschema():
     s3D = D["s3"]
     s4D = D["s4"]
 
-    assert s1C["const"] == "foo"
-    assert s2C["const"] == "bar"
-    assert "const" not in s1D
-    assert s2D["const"] == "bar"
+    # The slots are optional, so their allowed values also list null (#4362).
+    assert s1C["enum"] == ["foo", None]
+    assert s2C["enum"] == ["bar", None]
+    assert "const" not in s1D and "enum" not in s1D
+    assert s2D["enum"] == ["bar", None]
 
-    assert s3C["const"] == 32
-    assert s4C["const"] == 7
-    assert "const" not in s3D
-    assert s4D["const"] == 7
+    assert s3C["enum"] == [32, None]
+    assert s4C["enum"] == [7, None]
+    assert "const" not in s3D and "enum" not in s3D
+    assert s4D["enum"] == [7, None]
+
+
+def test_jsonschema_without_include_null():
+    gen = JsonSchemaGenerator(schema_str, include_null=False)
+    js = json.loads(gen.serialize())
+    top_props = js["properties"]
+    D = js["$defs"]["D"]["properties"]
+
+    assert top_props["s1"]["const"] == "foo"
+    assert top_props["s2"]["const"] == "bar"
+    assert "const" not in D["s1"]
+    assert D["s2"]["const"] == "bar"
+
+    assert top_props["s3"]["const"] == 32
+    assert top_props["s4"]["const"] == 7
+    assert "const" not in D["s3"]
+    assert D["s4"]["const"] == 7

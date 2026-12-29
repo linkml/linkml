@@ -986,6 +986,16 @@ class JsonSchemaGenerator(Generator, LifecycleMixin):
                 prop["contains"] = any_element_constraints
         else:
             prop.update(own_constraints)
+            if isinstance(prop.get("type"), list) and "null" in prop["type"]:
+                # An optional slot accepts null (see include_null), and JSON Schema checks
+                # "const" and "enum" separately from "type", so they must allow null too.
+                if "const" in prop or "enum" in prop:
+                    allowed = prop.pop("enum", None)
+                    if "const" in prop:
+                        value = prop.pop("const")
+                        # a value must match both const and enum, so keep their intersection
+                        allowed = [value] if allowed is None or value in allowed else []
+                    prop["enum"] = allowed if None in allowed else [*allowed, None]
 
         if prop.is_object:
             prop.add_keyword("minProperties", slot.minimum_cardinality)

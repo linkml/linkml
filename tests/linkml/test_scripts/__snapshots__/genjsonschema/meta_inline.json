@@ -523,7 +523,10 @@
             "description": "",
             "properties": {
                 "attribute5": {
-                    "const": "foo",
+                    "enum": [
+                        "foo",
+                        null
+                    ],
                     "type": [
                         "string",
                         "null"
@@ -540,7 +543,8 @@
                 "attribute6": {
                     "enum": [
                         "foo",
-                        "bar"
+                        "bar",
+                        null
                     ],
                     "type": [
                         "string",
@@ -972,7 +976,10 @@
                     ]
                 },
                 "species_name": {
-                    "const": "human",
+                    "enum": [
+                        "human",
+                        null
+                    ],
                     "pattern": "^[A-Z]+[a-z]+(-[A-Z]+[a-z]+)?\\\\.[A-Z]+(-[0-9]{4})?$",
                     "type": [
                         "string",
@@ -980,7 +987,10 @@
                     ]
                 },
                 "stomach_count": {
-                    "const": 1,
+                    "enum": [
+                        1,
+                        null
+                    ],
                     "type": [
                         "integer",
                         "null"
