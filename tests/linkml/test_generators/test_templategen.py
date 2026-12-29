@@ -6,6 +6,7 @@ to the placeholder or comment conventions shows up as a failing test.
 
 import re
 import textwrap
+from pathlib import Path
 
 import pytest
 import yaml
@@ -2038,20 +2039,41 @@ classes:
       groups: {range: Tag, multivalued: true, inlined: true}
 """
 
-TYPE_SAMPLES = {"integer": 1, "boolean": True, "date": "2020-01-31", "float": 1.5, "uriorcurie": "ex:thing"}
+BASE_SAMPLES = {
+    "int": 1,
+    "float": 1.5,
+    "Decimal": 1.5,
+    "Bool": True,
+    "XSDDate": "2020-01-31",
+    "XSDDateTime": "2020-01-31T12:30:00",
+    "XSDTime": "12:30:00",
+    "URIorCURIE": "ex:thing",
+    "URI": "https://example.org/x",
+}
+"""A typical value for each Python base type of a LinkML type; anything else is a string."""
+
+VALUES = {"name": "Ann Lee"}
+"""Values for slots whose pattern no generic sample satisfies, by slot name (the schema gives no example)."""
+
 PLACEHOLDER = re.compile(r"^<.+>$")
 
 
 def sample_value(sv: SchemaView, slot: SlotDefinition):
-    """Return a value a person might type for ``slot``: a schema example, a permissible value, or a typical value."""
+    """Return a value a person might type for ``slot``: a given or example value, an enum value or a typical one."""
     range_name = slot.any_of[0].range if slot.any_of else slot.range or sv.schema.default_range
+    if slot.name in VALUES:
+        return VALUES[slot.name]
     if slot.examples:
         return slot.examples[0].value
     if range_name in sv.all_enums():
         return next(iter(sv.get_enum(range_name).permissible_values))
+    if slot.equals_string is not None:
+        return slot.equals_string
+    if slot.equals_number is not None:
+        return slot.equals_number
     if slot.minimum_value is not None:
         return slot.minimum_value
-    return TYPE_SAMPLES.get(range_name, "text")
+    return BASE_SAMPLES.get(sv.induced_type(range_name).base if range_name in sv.all_types() else None, "text")
 
 
 def fill_in(sv: SchemaView, class_name: str, data: dict, keep_optional: bool = True) -> dict:
@@ -2134,3 +2156,25 @@ def test_template_keys_are_exactly_the_slots_of_the_class():
     assert set(data) == expected_keys
     assert "external_name" in data
     assert "internal_name" not in data
+
+
+# the same round trip over a realistic schema: kitchen_sink.yaml, minus its unsatisfiable `species name` pattern
+
+KITCHEN_SINK = str(Path(__file__).parent / "input" / "kitchen_sink_yaml_template.yaml")
+
+
+@pytest.mark.parametrize("keep_optional", [True, False], ids=["all-fields", "optional-deleted"])
+def test_filled_in_kitchen_sink_template_is_a_valid_instance(keep_optional):
+    generator = TemplateGenerator(KITCHEN_SINK)
+    data = yaml.safe_load(generator.serialize())
+    root = generator.root_class().name
+    filled = fill_in(generator.schemaview, root, data, keep_optional)
+    assert root == "Dataset"
+    assert placeholders(filled) == []
+    assert validate(filled, KITCHEN_SINK, root).results == []
+
+
+def test_kitchen_sink_template_is_rejected_until_it_is_filled_in():
+    generator = TemplateGenerator(KITCHEN_SINK)
+    data = yaml.safe_load(generator.serialize())
+    assert validate(data, KITCHEN_SINK, "Dataset").results
