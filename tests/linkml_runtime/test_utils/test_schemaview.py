@@ -1900,6 +1900,15 @@ def test_alias_slot(schema_view_no_imports: SchemaView) -> None:
     assert aliases_slot.alias is None  # Not set because underscore("aliases") == "aliases"
 
 
+def test_induced_class_unknown_name_raises(schema_view_no_imports: SchemaView) -> None:
+    """An unknown class name raises a ValueError that names the class.
+
+    See https://github.com/linkml/linkml/issues/3816
+    """
+    with pytest.raises(ValueError, match='No such class: "NoSuchClass"'):
+        schema_view_no_imports.induced_class("NoSuchClass")
+
+
 def test_induced_slot_underscored_name(schema_view_no_imports: SchemaView) -> None:
     """induced_slot must accept the underscore-normalised form of a slot name."""
     view = schema_view_no_imports
@@ -3226,6 +3235,57 @@ classes:
     imported_slot_usage = view.get_class("ImportedParent").slot_usage["value"]
     assert imported_slot_usage.pattern is None
     assert view.modifications == 0
+
+
+def test_induced_slot_keeps_from_schema_of_imported_slot(tmp_path: Path) -> None:
+    """Verify that refining an imported slot via slot_usage keeps the slot's from_schema
+    and URI in the imported schema, while the slot_usage's structured pattern is still
+    resolved with the settings of the class's schema (linkml/linkml#4301)."""
+    (tmp_path / "imported.yaml").write_text(
+        """
+id: https://example.org/imported
+name: imported
+prefixes:
+  imported: https://example.org/imported/
+default_prefix: imported
+settings:
+  word: "[a-z]+"
+slots:
+  value:
+    range: string
+"""
+    )
+    root_schema = tmp_path / "root.yaml"
+    root_schema.write_text(
+        """
+id: https://example.org/root
+name: root
+prefixes:
+  root: https://example.org/root/
+default_prefix: root
+imports:
+  - imported
+settings:
+  word: "[0-9]+"
+classes:
+  Container:
+    slots:
+      - value
+    slot_usage:
+      value:
+        structured_pattern:
+          syntax: "{word}"
+          interpolated: true
+"""
+    )
+    view = SchemaView(root_schema)
+
+    induced_slot = view.induced_slot("value", "Container")
+
+    assert induced_slot.from_schema == "https://example.org/imported"
+    assert view.get_uri(induced_slot, expand=True) == "https://example.org/imported/value"
+    assert view.get_uri(induced_slot, expand=True) == view.get_uri(view.get_slot("value"), expand=True)
+    assert induced_slot.pattern == r"^(?:[0-9]+)$"
 
 
 def test_induced_attribute_resolves_pattern_without_schema_slot() -> None:
