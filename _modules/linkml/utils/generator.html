@@ -565,7 +565,9 @@
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Size of the source file in bytes&quot;&quot;&quot;</span>
 
     <span class="n">logger</span><span class="p">:</span> <span class="n">logging</span><span class="o">.</span><span class="n">Logger</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Logger to use for logging messages&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Logger to use for logging messages. Without one, each generator class logs through a child</span>
+<span class="sd">    of this module&#39;s logger, named after the class, so that :attr:`log_level` applies to that</span>
+<span class="sd">    class only.&quot;&quot;&quot;</span>
 
     <span class="n">verbose</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Verbosity&quot;&quot;&quot;</span>
@@ -694,7 +696,13 @@
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_namespaces</span> <span class="ow">is</span> <span class="n">Generator</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">&quot;namespaces&quot;</span><span class="p">]:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_namespaces</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">logger</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">logger</span> <span class="o">=</span> <span class="n">logger</span>
+            <span class="c1"># A level set on this module&#39;s logger would apply to every generator, and to this</span>
+            <span class="c1"># module&#39;s own messages, for the rest of the process.</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">logger</span> <span class="o">=</span> <span class="n">logger</span><span class="o">.</span><span class="n">getChild</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">log_level</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="c1"># The command line passes None and leaves the level to the logging configuration,</span>
+                <span class="c1"># so clear any level that an earlier generator of this class set.</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">logger</span><span class="o">.</span><span class="n">setLevel</span><span class="p">(</span><span class="n">logging</span><span class="o">.</span><span class="n">NOTSET</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_init_common</span><span class="p">()</span>
         <span class="c1"># legacy: all generators should use &quot;mergeimports&quot;</span>
         <span class="c1"># self.merge_imports = self.mergeimports</span>

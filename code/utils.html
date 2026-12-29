@@ -839,7 +839,9 @@ from version control.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="linkml.utils.generator.Generator.logger">
 <span class="sig-name descname"><span class="pre">logger</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/logging.html#logging.Logger" title="(in Python v3.15)"><span class="pre">Logger</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#linkml.utils.generator.Generator.logger" title="Link to this definition">¶</a></dt>
-<dd><p>Logger to use for logging messages</p>
+<dd><p>Logger to use for logging messages. Without one, each generator class logs through a child
+of this module’s logger, named after the class, so that <a class="reference internal" href="#linkml.utils.generator.Generator.log_level" title="linkml.utils.generator.Generator.log_level"><code class="xref py py-attr docutils literal notranslate"><span class="pre">log_level</span></code></a> applies to that
+class only.</p>
 </dd></dl>
 
 <dl class="py attribute">
