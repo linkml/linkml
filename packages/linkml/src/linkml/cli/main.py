@@ -44,8 +44,8 @@ from linkml.generators.sqltablegen import cli as gen_sqltables
 from linkml.generators.sqlvalidationgen import cli as gen_sqlvalidation
 from linkml.generators.sssomgen import cli as gen_sssom
 from linkml.generators.summarygen import cli as gen_summary
-from linkml.generators.terminusdbgen import cli as gen_terminusdb
 from linkml.generators.templategen import cli as gen_template
+from linkml.generators.terminusdbgen import cli as gen_terminusdb
 from linkml.generators.typescriptgen import cli as gen_typescript
 from linkml.generators.yamlgen import cli as gen_yaml
 from linkml.generators.yarrrmlgen import cli as gen_yarrrml
