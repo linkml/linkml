@@ -2159,7 +2159,6 @@ def test_template_keys_are_exactly_the_slots_of_the_class():
 
 
 # the same round trip over a realistic schema: kitchen_sink.yaml, minus its unsatisfiable `species name` pattern
-
 KITCHEN_SINK = str(Path(__file__).parent / "input" / "kitchen_sink_yaml_template.yaml")
 
 
