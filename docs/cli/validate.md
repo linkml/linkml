@@ -31,6 +31,11 @@ With `--fix`, data is normalized before validation: types are coerced
 (e.g. `"5"` → `5`), collection forms are restructured, and the corrected
 data is output. Any issues that couldn't be fixed are reported.
 
+`--fix` corrects one YAML or JSON file at a time. Name the file on the command
+line, or under `data_sources` in the file that you pass to `--config`. If both
+name a file, `--fix` reads the one in the config file. The `data_sources` entry
+must be a file path, because `--fix` does not use loaders.
+
 For schema quality checks (naming conventions, recommended fields, canonical
 prefixes), use [`linkml lint`](./lint.md) instead.
 
