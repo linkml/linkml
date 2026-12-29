@@ -9,9 +9,12 @@ Targets lines not covered by plugin-level tests for cache-hit branch.
 """
 
 import json
+from copy import deepcopy
 
 import pytest
 
+from linkml.validator import Validator, validate
+from linkml.validator.plugins import JsonschemaValidationPlugin
 from linkml.validator.validation_context import (
     _JSON_SCHEMA_CACHE_MAXSIZE,
     ValidationContext,
@@ -752,3 +755,28 @@ def test_cache_hit_with_rules_and_range_descendants_matches_cold():
         cold_errs = sorted(e.message for e in cold.iter_errors(inst))
         warm_errs = sorted(e.message for e in warm.iter_errors(inst))
         assert cold_errs == warm_errs, (inst, cold_errs, warm_errs)
+
+
+def test_validators_share_cache_for_original_schema():
+    schema = _two_class_schema()
+    original = deepcopy(schema)
+    key = _make_cache_key(schema, include_range_class_descendants=True)
+
+    first = Validator(schema, validation_plugins=[JsonschemaValidationPlugin(closed=True)])
+    assert first.validate({"name": "Rex"}, "Animal").results == []
+    assert key in _json_schema_cache
+    cached = _json_schema_cache[key]
+
+    # A second Validator is built by the public convenience API on each call.
+    assert validate({"name": "Rex", "breed": "Lab"}, schema, "Dog").results == []
+    assert len(_json_schema_cache) == 1
+    assert _json_schema_cache[key] is cached
+    assert _schema_pins[key] is schema
+    assert schema == original
+
+    # Identical metadata must not alias different caller objects.
+    distinct = deepcopy(schema)
+    distinct.classes["Animal"].attributes["name"].required = True
+    assert validate({}, distinct, "Animal").results
+    assert len(_json_schema_cache) == 2
+    assert validate({}, schema, "Animal").results == []
