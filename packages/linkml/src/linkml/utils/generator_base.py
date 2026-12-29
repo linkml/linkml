@@ -22,7 +22,7 @@ class GeneratorBase(metaclass=abc.ABCMeta):
     Subclasses must:
 
     - declare a dataclass field for :attr:`schema` and for every option they honor,
-    - call :meth:`_init_common` from ``__post_init__``,
+    - call :meth:`_init_common` from ``__post_init__``, passing their module's logger,
     - implement :meth:`serialize`.
     """
 

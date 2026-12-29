@@ -1167,16 +1167,16 @@ def test_log_level_leaves_module_messages_alone(tmp_path, caplog):
     assert "ignoring unknown key 'typo_one'" in caplog.text
 
 
-@pytest.mark.parametrize(
-    ("generator_class", "kwargs"),
-    [
-        pytest.param(DBMLGenerator, {}, id="dbml"),
-        pytest.param(DocGenerator, {}, id="doc"),
-        pytest.param(ExcelGenerator, {}, id="excel"),
-        # the directory is only stored at construction, nothing is written there
-        pytest.param(MermaidClassDiagramGenerator, {"directory": "."}, id="mermaid"),
-    ],
-)
+GENERATORS_WITH_OWN_MESSAGES = [
+    pytest.param(DBMLGenerator, {}, id="dbml"),
+    pytest.param(DocGenerator, {}, id="doc"),
+    pytest.param(ExcelGenerator, {}, id="excel"),
+    # the directory is only stored at construction, nothing is written there
+    pytest.param(MermaidClassDiagramGenerator, {"directory": "."}, id="mermaid"),
+]
+
+
+@pytest.mark.parametrize(("generator_class", "kwargs"), GENERATORS_WITH_OWN_MESSAGES)
 def test_log_level_reaches_generator_messages(generator_class, kwargs, tmp_path, caplog):
     """log_level sets the level of the logger a generator logs its own messages through, and a
     later generator with log_level=None, as the command line passes it, gets no level from it."""
@@ -1187,3 +1187,12 @@ def test_log_level_reaches_generator_messages(generator_class, kwargs, tmp_path,
         assert not quiet.logger.isEnabledFor(logging.WARNING)
         later = generator_class(str(schema_path), log_level=None, **kwargs)
         assert later.logger.isEnabledFor(logging.WARNING)
+
+
+@pytest.mark.parametrize(("generator_class", "kwargs"), GENERATORS_WITH_OWN_MESSAGES)
+def test_generator_messages_use_the_logger_passed_in(generator_class, kwargs, tmp_path):
+    """A generator logs its own messages through the logger the caller passes."""
+    schema_path = tmp_path / "schema.yaml"
+    schema_path.write_text(DUPLICATE_RANK_SCHEMA)
+    logger = logging.getLogger("test_generator.passed_in")
+    assert generator_class(str(schema_path), logger=logger, **kwargs).logger is logger
