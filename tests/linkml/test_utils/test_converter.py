@@ -871,3 +871,32 @@ def test_empty_string_to_null_via_cli(cli_runner, tmp_path):
     content = json.loads(output_file.read_text())
     # Empty string should have been coerced to null (absent from JSON)
     assert content["items"][0].get("name") is None
+
+
+@pytest.mark.parametrize(
+    "input_format,suffix",
+    [
+        pytest.param("ttl", ".ttl", id="explicit-ttl"),
+        pytest.param("rdf", ".ttl", id="explicit-rdf"),
+        pytest.param(None, ".turtle", id="turtle-suffix"),
+    ],
+)
+def test_turtle_input_round_trip(input_path, cli_runner, tmp_path, input_format, suffix):
+    """Turtle input loads whether named ttl, rdf, or with a .turtle suffix (issue #1057)."""
+    schema = input_path("schema_with_inference.yaml")
+    data_in = input_path("data_example.yaml")
+    ttl_out = tmp_path / "data_example.ttl"
+    result = cli_runner.invoke(cli, ["--infer", "-s", schema, data_in, "-t", "ttl", "-o", ttl_out])
+    assert result.exit_code == 0, result.output
+
+    turtle_in = tmp_path / f"data_example{suffix}"
+    if turtle_in != ttl_out:
+        turtle_in.write_text(ttl_out.read_text())
+    json_out = tmp_path / "data_example.out.json"
+    args = ["-s", schema]
+    if input_format is not None:
+        args += ["-f", input_format]
+    args += [str(turtle_in), "-t", "json", "-o", str(json_out)]
+    result = cli_runner.invoke(cli, args)
+    assert result.exit_code == 0, result.output
+    check_output(json_out)
