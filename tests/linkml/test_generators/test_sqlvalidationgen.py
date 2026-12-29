@@ -10,6 +10,7 @@ from click.testing import CliRunner
 
 from linkml.generators.sqltablegen import SQLTableGenerator
 from linkml.generators.sqlvalidationgen import SQLValidationGenerator, cli
+from linkml.transformers.relmodel_transformer import ForeignKeyPolicy, RelationalModelTransformer
 from linkml_runtime.linkml_model import SchemaDefinition
 from linkml_runtime.linkml_model.meta import (
     AnonymousClassExpression,
@@ -17,7 +18,9 @@ from linkml_runtime.linkml_model.meta import (
     SlotDefinition,
     UniqueKey,
 )
+from linkml_runtime.loaders import yaml_loader
 from linkml_runtime.utils.schema_builder import SchemaBuilder
+from linkml_runtime.utils.schemaview import SchemaView
 
 
 @pytest.fixture
@@ -1288,3 +1291,509 @@ def test_interop_class_without_identifier_executes(no_identifier_schema, tmp_pat
     assert (table_name, column_name, constraint_type) == ("Measurement", "value", "range")
     assert record_id is None
     assert invalid_value == -1
+
+
+_INHERITED_RULE_SCHEMA = """
+id: https://example.org/inherited
+name: inherited
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/inherited/
+default_prefix: ex
+default_range: string
+imports:
+  - linkml:types
+classes:
+  Parent:
+    PARENT_KIND
+    attributes:
+      id:
+        identifier: true
+      guard: {}
+      target: {}
+    rules:
+      - RULE
+  Child:
+    CHILD_LINK
+"""
+
+_GUARD_IMPLIES_X = (
+    "preconditions: {slot_conditions: {guard: {equals_string: g}}}\n"
+    "        postconditions: {slot_conditions: {target: {equals_string: x}}}"
+)
+
+
+def _rule_violations(
+    tmp_path,
+    schema: str,
+    table_name: str,
+    rows: list[tuple],
+    columns: str = "id, guard, target",
+    use_foreign_keys: bool = True,
+) -> list[str]:
+    """Ids of the rows of *table_name* (*columns*) reported as rule violations, once per report."""
+    ddl = SQLTableGenerator(schema, dialect="sqlite", use_foreign_keys=use_foreign_keys).generate_ddl()
+    validation_sql = SQLValidationGenerator(
+        schema, dialect="sqlite", check_patterns=False, use_foreign_keys=use_foreign_keys
+    ).generate_validation_queries()
+    conn = sqlite3.connect(str(tmp_path / "rules.db"))
+    conn.create_function("REGEXP", 2, lambda pattern, value: re.search(pattern, value) is not None)
+    conn.executescript(ddl)
+    placeholders = ", ".join("?" * len(rows[0]))
+    conn.executemany(f'INSERT INTO "{table_name}" ({columns}) VALUES ({placeholders})', rows)
+    violations = conn.execute(validation_sql).fetchall() if validation_sql else []
+    conn.close()
+    return sorted(v[3] for v in violations if v[0] == table_name and v[2] == "rule")
+
+
+_ROWS = [("ok", "g", "x"), ("bad", "g", "y"), ("other", "h", "y")]
+
+
+@pytest.mark.parametrize(
+    "parent_kind,child_link",
+    [
+        pytest.param("", "is_a: Parent", id="is_a"),
+        pytest.param("abstract: true", "is_a: Parent", id="abstract-parent"),
+        pytest.param("mixin: true", "mixins: [Parent]", id="mixin"),
+    ],
+)
+def test_rule_applies_to_the_members_of_descendants(tmp_path, parent_kind, child_link):
+    """A rule applies to all members of its class, so a subclass's or mixin user's table is checked against it."""
+    schema = (
+        _INHERITED_RULE_SCHEMA.replace("PARENT_KIND", parent_kind)
+        .replace("CHILD_LINK", child_link)
+        .replace("RULE", _GUARD_IMPLIES_X)
+    )
+    assert _rule_violations(tmp_path, schema, "Child", _ROWS) == ["bad"]
+
+
+def test_inherited_deactivated_rule_is_not_applied(tmp_path):
+    """A deactivated rule stays inactive in the classes that inherit it."""
+    schema = (
+        _INHERITED_RULE_SCHEMA.replace("PARENT_KIND", "")
+        .replace("CHILD_LINK", "is_a: Parent")
+        .replace("RULE", "deactivated: true\n        " + _GUARD_IMPLIES_X)
+    )
+    assert _rule_violations(tmp_path, schema, "Child", _ROWS) == []
+
+
+@pytest.mark.parametrize(
+    "rule,expected",
+    [
+        pytest.param(
+            "preconditions: {slot_conditions: {guard: {value_presence: PRESENT}}}\n"
+            "        postconditions: {slot_conditions: {target: {equals_string: x}}}",
+            {"bad", "other", "empty"},
+            id="present-precondition",
+        ),
+        pytest.param(
+            "preconditions: {slot_conditions: {guard: {value_presence: ABSENT}}}\n"
+            "        postconditions: {slot_conditions: {target: {equals_string: x}}}",
+            {"unguarded"},
+            id="absent-precondition",
+        ),
+        pytest.param(
+            "preconditions: {slot_conditions: {guard: {equals_string: g}}}\n"
+            "        postconditions: {slot_conditions: {target: {value_presence: ABSENT}}}",
+            {"ok", "bad"},
+            id="absent-postcondition",
+        ),
+        pytest.param(
+            "preconditions: {slot_conditions: {guard: {equals_string: g}}}\n"
+            "        postconditions: {slot_conditions: {target: {value_presence: PRESENT}}}",
+            {"empty"},
+            id="present-postcondition",
+        ),
+        pytest.param(
+            "preconditions: {slot_conditions: {guard: {equals_string: g}}}\n"
+            "        postconditions: {slot_conditions: {target: {value_presence: ABSENT, required: true}}}",
+            {"ok", "bad"},
+            id="value-presence-over-required",
+        ),
+    ],
+)
+def test_rule_value_presence(tmp_path, rule, expected):
+    """value_presence PRESENT asks for a value and ABSENT for none, in preconditions and postconditions."""
+    schema = (
+        _INHERITED_RULE_SCHEMA.replace("PARENT_KIND", "").replace("CHILD_LINK", "is_a: Parent").replace("RULE", rule)
+    )
+    rows = [*_ROWS, ("empty", "g", None), ("unguarded", None, "y")]
+    assert set(_rule_violations(tmp_path, schema, "Parent", rows)) == expected
+
+
+def test_rule_declared_on_parent_and_child_is_reported_once(tmp_path):
+    """A rule that a class both inherits and declares itself (even with a new description) is reported once."""
+    schema = (
+        _INHERITED_RULE_SCHEMA.replace("PARENT_KIND", "")
+        .replace(
+            "CHILD_LINK",
+            "is_a: Parent\n    rules:\n      - description: Child wording for the same rule\n        RULE",
+        )
+        .replace("RULE", _GUARD_IMPLIES_X)
+    )
+    assert _rule_violations(tmp_path, schema, "Child", _ROWS) == ["bad"]
+
+
+_ID_IS_OK = (
+    "preconditions: {slot_conditions: {guard: {equals_string: g}}}\n"
+    "        postconditions: {slot_conditions: {id: {equals_string: ok}}}"
+)
+_GUARD_IMPLIES_TARGET = (
+    "preconditions: {slot_conditions: {guard: {equals_string: g}}}\n"
+    "        postconditions: {slot_conditions: {target: {value_presence: PRESENT}}}"
+)
+
+
+@pytest.mark.parametrize(
+    "parent_kind,target,child_link",
+    [
+        pytest.param("", "target: {multivalued: true}", "is_a: Parent", id="own-slot"),
+        pytest.param(
+            "abstract: true",
+            "target: {}",
+            "is_a: Parent\n    slot_usage: {target: {multivalued: true}}",
+            id="multivalued-in-descendant",
+        ),
+    ],
+)
+def test_rule_on_a_multivalued_slot_is_skipped(tmp_path, caplog, parent_kind, target, child_link):
+    """Under default foreign-key layout, a multivalued slot has no column in its table: the rule is skipped."""
+    schema = (
+        _INHERITED_RULE_SCHEMA.replace("PARENT_KIND", parent_kind)
+        .replace("target: {}", target)
+        .replace("CHILD_LINK", child_link)
+        .replace("RULE", _GUARD_IMPLIES_TARGET + "\n      - " + _ID_IS_OK)
+    )
+    rows = [("ok", "g"), ("bad", "g")]
+    assert _rule_violations(tmp_path, schema, "Child", rows, columns="id, guard") == ["bad"]
+    assert "Skipping a rule of class 'Child': its table has no column for target" in caplog.text
+
+
+def test_rule_on_multivalued_slot_checked_without_foreign_keys(tmp_path):
+    """With --no-use-foreign-keys, multivalued slots stay columns on the class table and rules run on them."""
+    schema = (
+        _INHERITED_RULE_SCHEMA.replace("PARENT_KIND", "")
+        .replace("target: {}", "target: {multivalued: true}")
+        .replace("CHILD_LINK", "is_a: Parent")
+        .replace("RULE", _GUARD_IMPLIES_TARGET)
+    )
+    rows = [("ok", "g", "v1"), ("bad", "g", None)]
+    assert _rule_violations(tmp_path, schema, "Child", rows, use_foreign_keys=False) == ["bad"]
+
+
+def test_rule_on_object_fk_column_and_missing_descendant_slot_are_skipped(tmp_path, caplog):
+    """Under default layout, object-valued slots renamed to <slot>_<pk> and slots missing on a
+    descendant are skipped with a warning so the rest of the validation script executes."""
+    schema = """
+id: https://example.org/missing_cols
+name: missing_cols
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/missing_cols/
+default_prefix: ex
+default_range: string
+imports:
+  - linkml:types
+slots:
+  id: {identifier: true}
+  guard: {}
+  extra: {}
+classes:
+  Address:
+    attributes: {street: {}}
+  Parent:
+    abstract: true
+    slots: [id, guard]
+    rules:
+      - preconditions: {slot_conditions: {guard: {equals_string: g}}}
+        postconditions: {slot_conditions: {extra: {equals_string: x}}}
+  WithExtra:
+    is_a: Parent
+    slots: [extra]
+  WithoutExtra:
+    is_a: Parent
+  Person:
+    attributes:
+      id: {identifier: true}
+      address: {range: Address}
+      country: {}
+    rules:
+      - preconditions: {slot_conditions: {address: {value_presence: PRESENT}}}
+        postconditions: {slot_conditions: {country: {value_presence: PRESENT}}}
+"""
+    with caplog.at_level(logging.WARNING):
+        violations = _rule_violations(
+            tmp_path,
+            schema,
+            "WithExtra",
+            [("ok", "g", "x"), ("bad", "g", "y")],
+            columns="id, guard, extra",
+        )
+    assert violations == ["bad"]
+    assert "Skipping a rule of class 'WithoutExtra': its table has no column for extra" in caplog.text
+    assert "Skipping a rule of class 'Person': its table has no column for address" in caplog.text
+
+
+_CONDITION_SCHEMA = """
+id: https://example.org/mixed_pre
+name: mixed_pre
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/mixed_pre/
+default_prefix: ex
+default_range: string
+imports:
+  - linkml:types
+classes:
+  P:
+    attributes:
+      id: {identifier: true}
+      guard: {}
+      kind: {}
+      target: {}
+    rules:
+      - preconditions:
+          slot_conditions:
+            guard: {equals_string: g}
+            kind: @condition@
+        postconditions:
+          slot_conditions:
+            target: {equals_string: x}
+"""
+
+
+@pytest.mark.parametrize(
+    ("operator", "condition"),
+    [
+        ("any_of", "{any_of: [{equals_string: a}, {equals_string: b}]}"),
+        ("enum_range", "{enum_range: {permissible_values: {a: {}, b: {}}}}"),
+        ("minimum_cardinality", "{minimum_cardinality: 1}"),
+        ("maximum_cardinality", "{equals_string: a, maximum_cardinality: 0}"),
+        ("range", "{equals_string: a, range: integer}"),
+    ],
+)
+def test_mixed_precondition_with_unsupported_operator_skips_rule(tmp_path, caplog, operator, condition):
+    """A precondition mixing a translatable slot condition with an unsupported operator skips the rule
+    instead of dropping the unsupported condition and reporting rows outside the rule's scope."""
+    schema = _CONDITION_SCHEMA.replace("@condition@", condition)
+    rows = [("in_scope_bad", "g", "a", "y"), ("out_of_scope", "g", "zzz", "y"), ("ok", "g", "a", "x")]
+    with caplog.at_level(logging.WARNING):
+        violations = _rule_violations(tmp_path, schema, "P", rows, columns="id, guard, kind, target")
+    assert violations == []
+    assert f"unsupported operator(s) ({operator})" in caplog.text
+    assert "Skipping the rule" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "addition",
+    [
+        "range: string",
+        "recommended: true",
+        "multivalued: false",
+        "inlined: false",
+        "minimum_cardinality: 0",
+        "maximum_cardinality: 1",
+    ],
+)
+def test_precondition_that_adds_nothing_does_not_skip_the_rule(tmp_path, addition):
+    """What holds for every value of the slot does not change which rows a rule covers."""
+    schema = _CONDITION_SCHEMA.replace("@condition@", f"{{equals_string: a, {addition}}}")
+    rows = [("in_scope_bad", "g", "a", "y"), ("out_of_scope", "g", "zzz", "y"), ("ok", "g", "a", "x")]
+    assert _rule_violations(tmp_path, schema, "P", rows, columns="id, guard, kind, target") == ["in_scope_bad"]
+
+
+_IS_A_SCHEMA = """
+id: https://example.org/kinds
+name: kinds
+prefixes: {linkml: https://w3id.org/linkml/}
+imports: [linkml:types]
+default_range: string
+classes:
+  Base:
+    abstract: true
+    attributes:
+      id: {identifier: true}
+      guard: {alias: state}
+      target: {}
+    rules:
+      - @rule@
+  Task: {is_a: Base}
+  Other: {is_a: Base}
+"""
+
+
+@pytest.mark.parametrize(
+    "preconditions,expected",
+    [
+        pytest.param("{is_a: Task, slot_conditions: {guard: {equals_string: g}}}", ["bad"], id="class"),
+        pytest.param("{is_a: Base, slot_conditions: {guard: {equals_string: g}}}", ["bad"], id="ancestor"),
+        pytest.param("{is_a: Other, slot_conditions: {guard: {equals_string: g}}}", [], id="other-class"),
+        pytest.param("{is_a: Task}", ["bad", "other"], id="only-is_a"),
+        pytest.param("{is_a: Task, description: Only tasks}", ["bad", "other"], id="only-is_a-described"),
+        pytest.param("{is_a: Other}", [], id="only-another-class"),
+        pytest.param("{slot_conditions: {state: {equals_string: g, range: string}}}", ["bad"], id="alias"),
+    ],
+)
+def test_rule_precondition_is_a(tmp_path, preconditions, expected):
+    """Each row of a table is an instance of its class and the ancestors of that, and of no other class."""
+    rule = f"{{preconditions: {preconditions}, postconditions: {{slot_conditions: {{target: {{equals_string: x}}}}}}}}"
+    schema = _IS_A_SCHEMA.replace("@rule@", rule)
+    assert _rule_violations(tmp_path, schema, "Task", _ROWS, columns="id, state, target") == expected
+
+
+def test_rule_precondition_with_an_unknown_class_warns(tmp_path, caplog):
+    """No row is an instance of a class that the schema does not have."""
+    rule = "{preconditions: {is_a: Tsak}, postconditions: {slot_conditions: {target: {equals_string: x}}}}"
+    schema = _IS_A_SCHEMA.replace("@rule@", rule)
+    with caplog.at_level(logging.WARNING):
+        assert _rule_violations(tmp_path, schema, "Task", _ROWS, columns="id, state, target") == []
+    assert "A rule of class 'Task' has the unknown class 'Tsak' in its precondition" in caplog.messages
+
+
+@pytest.mark.parametrize(
+    "constraint,condition,expected",
+    [
+        ("range: Kind", "range: Kind", []),
+        ("range: Kind", "range: Kind, value_presence: PRESENT", ["a"]),
+        ("any_of: [{equals_string: a}, {equals_string: b}]", "any_of: [{equals_string: a}, {equals_string: b}]", []),
+        ("pattern: ^a$", "pattern: ^a$, structured_pattern: {syntax: ^a$}", ["a"]),
+    ],
+)
+def test_precondition_that_repeats_the_slot(tmp_path, constraint, condition, expected):
+    """A row without a value does not meet it, so it is translated or skips the rule, but is not dropped."""
+    schema = f"""
+id: https://example.org/repeated
+name: repeated
+prefixes: {{linkml: https://w3id.org/linkml/}}
+imports: [linkml:types]
+default_range: string
+enums:
+  Kind: {{permissible_values: {{a: {{}}, b: {{}}}}}}
+classes:
+  P:
+    attributes: {{id: {{identifier: true}}, kind: {{{constraint}}}, target: {{}}}}
+    rules:
+      - preconditions: {{slot_conditions: {{kind: {{{condition}}}}}}}
+        postconditions: {{slot_conditions: {{target: {{required: true}}}}}}
+"""
+    rows = [("a", "a", None), ("absent", None, None)]
+    assert _rule_violations(tmp_path, schema, "P", rows, columns="id, kind, target") == expected
+
+
+def test_more_queries_than_sqlite_accepts_in_a_compound_select(tmp_path):
+    """The script runs when the inherited rules need more than the 500 terms that SQLite accepts."""
+    rules = "\n".join(
+        f"      - {{preconditions: {{slot_conditions: {{guard: {{equals_string: g{i}}}}}}}, "
+        f"postconditions: {{slot_conditions: {{target: {{equals_string: x{i}}}}}}}}}"
+        for i in range(15)
+    )
+    schema = _IS_A_SCHEMA.replace("      - @rule@", rules) + "".join(f"  C{i}: {{is_a: Base}}\n" for i in range(40))
+    rows = [("ok", "g14", "x14"), ("bad", "g14", "x1")]
+    assert _rule_violations(tmp_path, schema, "C39", rows, columns="id, state, target") == ["bad"]
+
+
+@pytest.mark.parametrize(
+    "schema_name,use_foreign_keys",
+    [
+        ("kitchen_sink", True),
+        ("personinfo", True),
+        ("personinfo", False),
+        ("organization", True),
+        ("organization", False),
+    ],
+)
+def test_the_checked_columns_are_those_of_the_tables(input_path, tmp_path, schema_name, use_foreign_keys):
+    """Each table of ``gen-sqltables`` has the columns that are checked, and the script runs on these tables."""
+    schema = input_path(f"{schema_name}.yaml")
+    generator = SQLValidationGenerator(schema, check_patterns=False, use_foreign_keys=use_foreign_keys)
+    conn = sqlite3.connect(str(tmp_path / "tables.db"))
+    conn.executescript(SQLTableGenerator(schema, use_foreign_keys=use_foreign_keys).generate_ddl())
+    transformer = RelationalModelTransformer(SchemaView(schema))
+    transformer.foreign_key_policy = ForeignKeyPolicy.NO_FOREIGN_KEYS
+    view = SchemaView(transformer.transform().schema)
+    for class_name, columns in generator._table_columns(view).items():
+        created = {row[1] for row in conn.execute(f'PRAGMA table_info("{class_name}")')}
+        assert columns == created & set(view.get_class(class_name).attributes), class_name
+    assert conn.execute(generator.generate_validation_queries()).fetchall() == []
+
+
+def test_untranslated_part_of_a_postcondition_warns(tmp_path, caplog):
+    """The rest of the postcondition is still checked."""
+    rule = (
+        "{preconditions: {slot_conditions: {guard: {equals_string: g}}}, postconditions: "
+        "{is_a: Other, slot_conditions: {target: {equals_string: x, equals_expression: 'guard'}}}}"
+    )
+    with caplog.at_level(logging.WARNING):
+        violations = _rule_violations(
+            tmp_path, _IS_A_SCHEMA.replace("@rule@", rule), "Task", _ROWS, columns="id, state, target"
+        )
+    assert violations == ["bad"]
+    assert "Rule class expression 'is_a' is not yet supported in SQL validation" in caplog.messages
+    assert "Rule postcondition on 'target' uses unsupported operator(s) (equals_expression) in SQL validation" in (
+        caplog.messages
+    )
+
+
+def test_generation_leaves_the_unique_keys_of_the_schema_unchanged(caplog):
+    """The transformation to tables renames the slots of unique keys, which must not reach the caller's schema."""
+    schema = yaml_loader.loads(
+        """
+id: https://example.org/keys
+name: keys
+prefixes: {linkml: https://w3id.org/linkml/}
+imports: [linkml:types]
+default_range: string
+classes:
+  Org:
+    attributes: {id: {identifier: true}}
+  Badge:
+    attributes: {id: {identifier: true}, label: {}, org: {range: Org}}
+    unique_keys:
+      label_per_org: {unique_key_slots: [label, org]}
+""",
+        SchemaDefinition,
+    )
+    with caplog.at_level(logging.WARNING):
+        SQLValidationGenerator(schema).generate_validation_queries()
+    assert schema.classes["Badge"].unique_keys["label_per_org"].unique_key_slots == ["label", "org"]
+    assert "org_id" not in caplog.text
+
+
+@pytest.mark.parametrize("use_foreign_keys", [True, False])
+def test_checks_of_slots_without_a_column_do_not_break_the_script(tmp_path, caplog, use_foreign_keys):
+    """With foreign keys, multivalued and inlined object slots are not columns of the class's table; the other
+    checks still run. Without, they are, and are checked."""
+    schema = """
+id: https://example.org/layout
+name: layout
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/layout/
+default_prefix: ex
+default_range: string
+imports:
+  - linkml:types
+enums:
+  Label: {permissible_values: {a: {}, b: {}}}
+classes:
+  Address:
+    attributes: {street: {}}
+  Task:
+    attributes:
+      id: {identifier: true}
+      status: {required: true}
+      tags: {multivalued: true, required: true}
+      labels: {multivalued: true, range: Label}
+      address: {range: Address, required: true}
+"""
+    ddl = SQLTableGenerator(schema, dialect="sqlite", use_foreign_keys=use_foreign_keys).generate_ddl()
+    query = SQLValidationGenerator(
+        schema, dialect="sqlite", use_foreign_keys=use_foreign_keys
+    ).generate_validation_queries()
+    conn = sqlite3.connect(str(tmp_path / "layout.db"))
+    conn.executescript(ddl)
+    assert conn.execute(query).fetchall() == []
+    conn.close()
+    for slot in ("tags", "labels", "address"):
+        assert (f"Not checking '{slot}' of class 'Task'" in caplog.text) == use_foreign_keys
+        assert (f'"Task".{slot}' in query) != use_foreign_keys
