@@ -828,7 +828,7 @@ If a class and a slot share the same name, it can lead to confusion. In the abov
 Many LinkML generators will issue warnings when you have overlapping class and slot names, as it’s generally considered a bad practice. For instance:
 
 ```kotlin
-WARNING:linkml.utils.generator:Overlapping slot and class names: author
+WARNING:linkml.utils.generator.PythonGenerator:Overlapping slot and class names: author
 ```
 #### Serialization
 Despite the potential issues with overlapping names, the LinkML-to-OWL serialization will correctly generate an object property and a class with the same name:
