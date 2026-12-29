@@ -367,44 +367,29 @@ def cli(
     """
     Generate an entire project LinkML schema
 
-    Generate all downstream artefacts using default configuration:
-
-    .. code-block: bash
+    Generate all downstream artefacts using default configuration::
 
         gen-project -d . personinfo.yaml
 
-    Exclusion lists: all except ShEx:
-
-    .. code-block: bash
+    Exclusion lists: all except ShEx::
 
         gen-project --exclude shex -d . personinfo.yaml
 
-    Inclusion lists: only jsonschema and python:
+    Inclusion lists: only jsonschema and python::
 
-    .. code-block: bash
+        gen-project -I python -I jsonschema -d . personinfo.yaml
 
-       gen-project -I python -I jsonschema -d . personinfo.yaml
-
-    Configuration, on command line:
-
-    .. code-block: bash
+    Configuration, on command line::
 
         gen-project -A 'jsonschema: {top_class: Container}' -d . personinfo.yaml
 
-    Configuration, via yaml file:
-
-    .. code-block: bash
+    Configuration, via yaml file::
 
         gen-project --config config.yaml personinfo.yaml
 
-    config.yaml:
+    where ``config.yaml`` contains, for example::
 
-    .. code-block: yaml
-
-        directory: .
-        generator_args:
-          json_schema:
-            top_class: Container
+        {directory: ., generator_args: {json_schema: {top_class: Container}}}
 
     Both together: ``-A`` is layered over the file setting by setting, so naming one
     setting on the command line keeps the rest of that generator's settings from the file.
