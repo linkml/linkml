@@ -463,13 +463,11 @@ def test_output_prefixes(issue_429_graph):
     g = issue_429_graph
     nm = g.namespace_manager
     bound_prefixes = {pfx for pfx, _ in nm.namespaces()}
-    bound_uris = {str(ns) for _, ns in nm.namespaces()}
     # Key prefix namespaces must be bound.
     assert "ORCID" in bound_prefixes
     assert "personinfo" in bound_prefixes
-    # http://schema.org/ may be serialised as sdo: or schema1: depending on the
-    # semweb_context version; check the URI rather than the label.
-    assert "http://schema.org/" in bound_uris
+    # The schema declares sdo: for this namespace, which linkml:types calls schema:.
+    assert nm.store.prefix(URIRef("http://schema.org/")) == "sdo"
 
 
 def test_pydantic_model_dump():

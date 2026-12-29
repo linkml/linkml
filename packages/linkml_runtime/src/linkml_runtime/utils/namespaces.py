@@ -2,7 +2,7 @@ import builtins
 import json
 import keyword
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from prefixcommons import curie_util
 from prefixmaps.io.parser import load_context
@@ -12,6 +12,44 @@ from requests.structures import CaseInsensitiveDict
 
 from linkml_runtime.utils.uri_validator import validate_uri
 from linkml_runtime.utils.yamlutils import TypedNode
+
+if TYPE_CHECKING:
+    from linkml_runtime.linkml_model.meta import SchemaDefinition
+
+
+# Names that a graph keeps. XML reserves "xml" (Namespaces in XML, section 3), and rdflib writes RDF/XML with "rdf".
+_FIXED_NAMES = frozenset({"rdf", "xml"})
+
+
+def bind_prefix(graph: Graph, name: str, namespace: str) -> None:
+    """Bind *name* to *namespace* in *graph*, also if the graph uses the name for another namespace.
+
+    A name that begins with ``_`` or ``@`` is left out: it is not a prefix in Turtle or ShEx.
+    """
+    if not name.startswith(("_", "@")):
+        graph.bind(name, URIRef(namespace), replace=name not in _FIXED_NAMES)
+
+
+def bind_schema_prefixes(graph: Graph, schema: "SchemaDefinition") -> None:
+    """Bind the prefixes that *schema* declares in *graph*, each under its declared name.
+
+    A new rdflib graph already has names for well-known vocabularies, such as ``schema`` for
+    ``https://schema.org/``, and ``Graph.bind`` numbers a prefix whose name is taken. A declared
+    prefix takes the name instead. A graph writes one name per namespace, the one bound last, so
+    call this after binding prefixes from other sources.
+
+    >>> from linkml_runtime.linkml_model.meta import SchemaDefinition
+    >>> schema = SchemaDefinition(id="http://example.org/s", name="s", prefixes={"schema": "http://schema.org/"})
+    >>> numbered, graph = Graph(), Graph()
+    >>> numbered.bind("schema", "http://schema.org/")
+    >>> numbered.qname("http://schema.org/Person")
+    'schema1:Person'
+    >>> bind_schema_prefixes(graph, schema)
+    >>> graph.qname("http://schema.org/Person")
+    'schema:Person'
+    """
+    for prefix in schema.prefixes.values():
+        bind_prefix(graph, str(prefix.prefix_prefix), prefix.prefix_reference)
 
 
 def _prefix_to_python_var(prefix: str) -> str:
@@ -267,10 +305,9 @@ class Namespaces(CaseInsensitiveDict):
             return prefix + ":" + suffix
 
     def load_graph(self, g: Graph) -> Graph:
-        """Transfer all of the known namespaces into G"""
+        """Transfer all of the known namespaces into G, each under its own name"""
         for k, v in self.items():
-            if not k.startswith("_") and not k.startswith("@"):
-                g.bind(k, URIRef(v))
+            bind_prefix(g, k, v)
         return g
 
     def from_graph(self, g: Graph) -> "Namespaces":

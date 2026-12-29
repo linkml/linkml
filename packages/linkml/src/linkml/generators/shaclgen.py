@@ -20,6 +20,7 @@ from linkml.utils.generator import Generator, shared_arguments
 from linkml.utils.language_tags import LanguageTagResolver
 from linkml_runtime.linkml_model.meta import ClassDefinition, ElementName, PresenceEnum
 from linkml_runtime.utils.formatutils import underscore
+from linkml_runtime.utils.namespaces import bind_schema_prefixes
 from linkml_runtime.utils.rdf_canonicalize import canonicalize_rdf_graph
 from linkml_runtime.utils.rdf_terms import TermKind, type_term, value_term
 from linkml_runtime.utils.yamlutils import TypedNode, extended_float, extended_int, extended_str
@@ -211,8 +212,7 @@ class ShaclGenerator(Generator):
 
         ifabsent_processor = ShaclIfAbsentProcessor(sv)
 
-        for pfx in self.schema.prefixes.values():
-            g.bind(str(pfx.prefix_prefix), pfx.prefix_reference)
+        bind_schema_prefixes(g, self.schema)
 
         for c in sv.all_classes(imports=not self.exclude_imports).values():
 

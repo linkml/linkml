@@ -1,8 +1,9 @@
 import pytest
-from rdflib import URIRef
+from rdflib import RDF, Graph, Literal, Namespace, URIRef
 from rdflib.namespace import SKOS
 
-from linkml_runtime.utils.namespaces import Namespaces
+from linkml_runtime.linkml_model.meta import SchemaDefinition
+from linkml_runtime.utils.namespaces import Namespaces, bind_schema_prefixes
 
 
 def test_namespaces():
@@ -101,3 +102,47 @@ def test_prefix_suffix():
     assert ("farm", "") == ns.prefix_suffix("farm:")
     assert ("", "cow") == ns.prefix_suffix(":cow")
     assert (None, None) == ns.prefix_suffix("https://missing-prefix.org/farm/cow")
+
+
+@pytest.mark.parametrize(
+    ("name", "namespace"),
+    sorted((str(n), str(ns)) for n, ns in Graph().namespaces() if n and str(n) not in ("rdf", "xml")),
+)
+def test_bind_schema_prefixes_keeps_every_declared_name(name, namespace):
+    """A declared prefix keeps its name, whichever vocabulary rdflib uses that name for."""
+    graph = Graph()
+    schema = SchemaDefinition(id="http://example.org/s", name="s", prefixes={name: "http://example.org/own#"})
+
+    bind_schema_prefixes(graph, schema)
+
+    bound = {str(n): str(ns) for n, ns in graph.namespaces()}
+    assert bound[name] == "http://example.org/own#"
+    assert namespace not in bound.values()
+    assert f"{name}1" not in bound
+
+
+@pytest.mark.parametrize("fmt", ["turtle", "xml", "pretty-xml", "json-ld", "nt"])
+@pytest.mark.parametrize("name", ["rdf", "xml", "schema", "_own"])
+def test_bound_names_keep_the_graph(name, fmt):
+    """A graph with a declared name can be written and read in every format, also with a reserved name."""
+    graph = Graph()
+    schema = SchemaDefinition(id="http://example.org/s", name="s", prefixes={name: "http://example.org/own#"})
+    bind_schema_prefixes(graph, schema)
+    own = Namespace("http://example.org/own#")
+    graph.add((own.a, RDF.type, own.Person))
+    graph.add((own.a, own.label, Literal("Ada")))
+
+    parsed = Graph().parse(data=graph.serialize(format=fmt), format=fmt.removeprefix("pretty-"))
+
+    assert set(parsed) == set(graph)
+    assert "_own" not in dict(graph.namespaces())
+
+
+def test_load_graph_keeps_names():
+    """Namespaces keep their names in a graph that has other namespaces under these names."""
+    namespaces = Namespaces()
+    namespaces["schema"] = "http://schema.org/"
+
+    graph = namespaces.load_graph(Graph())
+
+    assert graph.qname("http://schema.org/Person") == "schema:Person"

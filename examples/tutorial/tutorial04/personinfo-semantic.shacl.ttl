@@ -29,13 +29,13 @@
 @prefix void: <http://rdfs.org/ns/void#> .
 @prefix dcam: <http://purl.org/dc/dcam/> .
 @prefix schema: <https://schema.org/> .
-@prefix schema1: <http://schema.org/> .
+@prefix schema: <http://schema.org/> .
 @prefix ORCID: <https://orcid.org/> .
-schema1:Person a sh:NodeShape ;
+schema:Person a sh:NodeShape ;
 	sh:closed true ;
 	sh:ignoredProperties _:c14n7 ;
 	sh:property _:c14n0 , _:c14n2 , _:c14n3 , _:c14n4 , _:c14n6 ;
-	sh:targetClass schema1:Person .
+	sh:targetClass schema:Person .
 personinfo:Container a sh:NodeShape ;
 	sh:closed true ;
 	sh:ignoredProperties _:c14n1 ;
@@ -47,7 +47,7 @@ _:c14n0 sh:datatype xsd:string ;
 	sh:minCount 1 ;
 	sh:nodeKind sh:Literal ;
 	sh:order 1 ;
-	sh:path schema1:name .
+	sh:path schema:name .
 _:c14n1 rdf:first rdf:type ;
 	rdf:rest rdf:nil .
 _:c14n2 sh:datatype xsd:string ;
@@ -66,9 +66,9 @@ _:c14n4 sh:datatype xsd:string ;
 	sh:maxCount 1 ;
 	sh:nodeKind sh:Literal ;
 	sh:order 3 ;
-	sh:path schema1:telephone ;
+	sh:path schema:telephone ;
 	sh:pattern "^[\\d\\(\\)\\-]+$" .
-_:c14n5 sh:class schema1:Person ;
+_:c14n5 sh:class schema:Person ;
 	sh:nodeKind sh:IRI ;
 	sh:order 0 ;
 	sh:path personinfo:persons .

@@ -3,7 +3,7 @@ BASE <https://w3id.org/linkml/examples/personinfo/>
 PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
 PREFIX linkml: <https://w3id.org/linkml/>
-PREFIX schema1: <http://schema.org/>
+PREFIX schema: <http://schema.org/>
 
 
 linkml:String xsd:string
@@ -51,11 +51,11 @@ linkml:Sparqlpath xsd:string
 }
 
 <Person> CLOSED {
-    (  $<Person_tes> (  schema1:name @linkml:String ;
+    (  $<Person_tes> (  schema:name @linkml:String ;
           <aliases> @linkml:String * ;
-          schema1:telephone @linkml:String ? ;
+          schema:telephone @linkml:String ? ;
           <age> @linkml:Integer ?
        ) ;
-       rdf:type [ schema1:Person ]
+       rdf:type [ schema:Person ]
     )
 }

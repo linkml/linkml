@@ -45,6 +45,8 @@ The [prefixes](https://w3id.org/linkml/prefixes) section contains a list of pref
 
 With the above prefixmap, the CURIE `schema:Person` will expand to http://schema.org/Person
 
+The generators for OWL, SHACL, ShEx and RDF, and the RDF dumper, write a namespace with the prefix declared here.
+
 LinkML also provides a way to import prefix maps to avoid repetitively declaring them, through
 [default_curi_maps](https://w3id.org/linkml/default_curi_maps). However, we now consider it
 best practice to explicitly declare prefix maps, and to use the linter to check for
