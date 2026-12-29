@@ -14,6 +14,8 @@ import click
 import pytest
 
 from linkml import LOCAL_METAMODEL_YAML_FILE
+from linkml.generators.protogen import ProtoGenerator
+from linkml.generators.pythongen import PythonGenerator
 from linkml.generators.shaclgen import ShaclGenerator
 from linkml.utils.generator import (
     Generator,
@@ -1109,3 +1111,53 @@ def test_apply_config_defaults_returns_the_same_dict():
         assert args == {"foo": "x"}
 
     assert CliRunner().invoke(cmd, [], standalone_mode=False).exception is None
+
+
+# ------------------------------------------------------------------------------
+# log_level stays with the generator that sets it
+# (https://github.com/linkml/linkml/issues/4428)
+# ------------------------------------------------------------------------------
+
+DUPLICATE_RANK_SCHEMA = """
+id: https://example.com/dup_rank
+name: dup_rank
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.com/
+default_prefix: ex
+default_range: string
+imports:
+  - linkml:types
+classes:
+  Person:
+    attributes:
+      name:
+        rank: 3
+      age:
+        rank: 3
+"""
+
+
+@pytest.mark.parametrize("quiet_generator", [PythonGenerator, ProtoGenerator], ids=["other_class", "same_class"])
+def test_log_level_leaves_later_generators_alone(quiet_generator, tmp_path, caplog):
+    """A generator built with log_level=ERROR leaves the warnings of a later generator alone.
+
+    The later generator gets log_level=None, as the command line passes it, so the logging
+    configuration decides its level, whichever generator was built before it.
+    """
+    schema_path = tmp_path / "schema.yaml"
+    schema_path.write_text(DUPLICATE_RANK_SCHEMA)
+    quiet_generator(str(schema_path), log_level=logging.ERROR)
+    with caplog.at_level(logging.WARNING):
+        ProtoGenerator(str(schema_path), log_level=None).serialize()
+    assert "Person.age: rank 3 is already used by name" in caplog.text
+
+
+def test_log_level_leaves_module_messages_alone(tmp_path, caplog):
+    """A generator built with log_level=ERROR leaves the warnings of this module's own code alone."""
+    schema_path = tmp_path / "schema.yaml"
+    schema_path.write_text(DUPLICATE_RANK_SCHEMA)
+    PythonGenerator(str(schema_path), log_level=logging.ERROR)
+    with caplog.at_level(logging.WARNING):
+        _invoke_with_config({"typo_one": 1})
+    assert "ignoring unknown key 'typo_one'" in caplog.text

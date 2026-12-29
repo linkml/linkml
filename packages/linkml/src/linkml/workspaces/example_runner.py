@@ -145,13 +145,16 @@ class ExampleRunner:
             input_dir = Path.cwd() / "examples"
         if counter_example_dir is None:
             counter_example_dir = Path.cwd() / "counter_examples"
+        found_counter_examples = False
         for fmt in self.input_formats:
             input_examples = glob.glob(os.path.join(str(input_dir), f"*.{fmt}"))
             input_counter_examples = glob.glob(os.path.join(str(counter_example_dir), f"*.{fmt}"))
-            if not input_counter_examples:
-                logger.warning(f"No counter examples found in {self.counter_example_input_directory}")
+            if input_counter_examples:
+                found_counter_examples = True
             self.process_examples_from_list(input_examples, fmt, False)
             self.process_examples_from_list(input_counter_examples, fmt, True)
+        if not found_counter_examples:
+            logger.warning(f"No counter examples found in {counter_example_dir}")
 
     def example_source_inputs(self, class_name: str = None) -> list[str]:
         """
