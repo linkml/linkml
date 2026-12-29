@@ -3,6 +3,20 @@
 This page is regularly updated to share links to previous LinkML workshops and presentations. Happy viewing!
 _____
 
+## Virtual LinkML Symposium 2026
+December 2 and 3, 2026 <br>
+Online <br>
+Organized by Sarah Gehrke and Nicolas Matentzoglu
+
+The first Virtual LinkML Symposium brought together a keynote by Chris Mungall and 28 talks in five sessions. Presenters shared their work on schemas, domain modelling, tools, generators, workflows, and AI. Read more on the [symposium page](symposium-2026.md), and find every talk's abstract on the [abstracts page](symposium-2026-abstracts.md).
+
+[Symposium recordings](https://www.youtube.com/playlist?list=PLXYvo4mBThnM) <br>
+[Welcome and closing slides](https://doi.org/10.5281/zenodo.24797435) <br>
+[Speakers' slides (LinkML Zenodo community)](https://zenodo.org/communities/linkml/) <br>
+[Symposium report](https://doi.org/10.5281/zenodo.24874697)
+
+_____
+
 ## Annotating Data with Ontologies: LinkML Can Help
 November 5, 2025 <br>
 16th International Conference on Biological and Biomedical Ontology (ICBO 2025) <br>

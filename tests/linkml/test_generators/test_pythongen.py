@@ -4,9 +4,11 @@ import re
 from types import ModuleType, SimpleNamespace
 
 import pytest
+import yaml
 from jsonasobj2 import as_json
 
 from linkml.generators.pythongen import PythonGenerator
+from linkml_runtime.dumpers import yaml_dumper
 from linkml_runtime.linkml_model.meta import ClassDefinition, SlotDefinition
 from linkml_runtime.loaders import json_loader
 from linkml_runtime.utils.compile_python import compile_python
@@ -187,6 +189,118 @@ classes:
     assert greeting.mood.code == module.CordialityLevel.heartfelt
 
 
+URI_TYPE_DESIGNATOR_SCHEMA = """
+id: https://example.org/issue4321
+name: issue4321
+
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/
+  schema: http://schema.org/
+
+default_prefix: ex
+default_range: string
+
+imports:
+  - linkml:types
+
+slots:
+  id:
+    identifier: true
+  type:
+    designates_type: true
+    range: uri
+
+classes:
+  Foo:
+    slots:
+      - id
+      - type
+  Bar:
+    is_a: Foo
+    class_uri: schema:Bar
+"""
+
+
+@pytest.mark.parametrize(
+    "class_name,expected_type",
+    [
+        ("Foo", "https://example.org/Foo"),
+        ("Bar", "http://schema.org/Bar"),
+    ],
+)
+def test_uri_type_designator_uses_class_uri(class_name: str, expected_type: str) -> None:
+    """A ``range: uri`` type designator holds the expanded ``class_uri`` of the class.
+
+    This is the value the JSON Schema generator and the ``__new__`` lookup use, so an
+    object built from its own type value keeps that value.
+
+    Regression test for https://github.com/linkml/linkml/issues/4321
+    """
+    module = make_python(URI_TYPE_DESIGNATOR_SCHEMA)
+    cls = getattr(module, class_name)
+
+    assert cls(id="ex:1").type == expected_type
+
+    rebuilt = module.Foo(id="ex:1", type=expected_type)
+    assert type(rebuilt) is cls
+    assert rebuilt.type == expected_type
+
+
+def test_uri_type_designator_of_imported_class_uses_its_own_namespace(tmp_path) -> None:
+    """A class imported from a schema with another default prefix keeps its own URI.
+
+    Regression test for https://github.com/linkml/linkml/issues/4321
+    """
+    (tmp_path / "base.yaml").write_text(
+        """
+id: https://example.org/base
+name: base
+prefixes:
+  linkml: https://w3id.org/linkml/
+  base: https://example.org/base/
+default_prefix: base
+default_range: string
+imports:
+  - linkml:types
+slots:
+  id:
+    identifier: true
+  type:
+    designates_type: true
+    range: uri
+classes:
+  Foo:
+    slots:
+      - id
+      - type
+"""
+    )
+    main_schema = tmp_path / "main.yaml"
+    main_schema.write_text(
+        """
+id: https://example.org/main
+name: main
+prefixes:
+  linkml: https://w3id.org/linkml/
+  main: https://example.org/main/
+default_prefix: main
+default_range: string
+imports:
+  - linkml:types
+  - base
+classes:
+  Bar:
+    is_a: Foo
+"""
+    )
+    module = make_python(str(main_schema))
+
+    assert module.Foo(id="main:1").type == "https://example.org/base/Foo"
+    assert module.Bar(id="main:1").type == "https://example.org/main/Bar"
+    assert type(module.Foo(id="main:1", type="https://example.org/base/Foo")) is module.Foo
+
+
 def test_issue_121_imported_type_is_emitted_once(input_path):
     """Imported LinkML types should remain available in generated Python."""
     python = PythonGenerator(input_path("issue_121.yaml")).serialize()
@@ -328,6 +442,76 @@ classes:
     module = make_python(yaml)
     obj = module.MyData(id="foo", items=["item #1", "item #2", "item #3"])
     assert obj.items == ["item #1", "item #2", "item #3"]
+
+
+# Keys whose slot name is not a Python identifier: Term's identifier ``term id`` keys an inlined dict
+# and list, and Window's required ``start-date`` keys an inlined list. Data uses ``term_id`` and
+# ``start_date``, as the dataclass fields, JSON Schema and Pydantic do.
+_SPACED_KEY_SCHEMA = """id: https://example.org/spaced-key
+name: spaced-key
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_range: string
+
+classes:
+  Term:
+    attributes:
+      term id:
+        identifier: true
+      label:
+  Window:
+    attributes:
+      start-date:
+        required: true
+      end:
+  Holder:
+    attributes:
+      id:
+        identifier: true
+      terms:
+        range: Term
+        multivalued: true
+        inlined: true
+      term list:
+        range: Term
+        multivalued: true
+        inlined_as_list: true
+      windows:
+        range: Window
+        multivalued: true
+        inlined_as_list: true
+"""
+
+
+@pytest.mark.parametrize(
+    "data,expected",
+    [
+        (
+            {"terms": {"ex:t1": {"label": "L"}}},
+            {"terms": {"ex:t1": {"term_id": "ex:t1", "label": "L"}}},
+        ),
+        (
+            {"term_list": [{"term_id": "ex:t1", "label": "L"}]},
+            {"term_list": [{"term_id": "ex:t1", "label": "L"}]},
+        ),
+        (
+            {"windows": [{"start_date": "2026-01-01", "end": "2026-02-01"}]},
+            {"windows": [{"start_date": "2026-01-01", "end": "2026-02-01"}]},
+        ),
+        (
+            {"windows": {"2026-01-01": "2026-02-01"}},
+            {"windows": [{"start_date": "2026-01-01", "end": "2026-02-01"}]},
+        ),
+    ],
+    ids=["dict-keyed-by-identifier", "list-with-identifier", "list-keyed-by-required-slot", "simpledict-shorthand"],
+)
+def test_inlined_collection_keyed_by_non_identifier_slot_name(data, expected):
+    """An inlined collection whose key's slot name has a space or hyphen loads under the underscored name."""
+    py_module = make_python(_SPACED_KEY_SCHEMA)
+    holder = py_module.Holder(id="h1", **data)
+    assert yaml.safe_load(yaml_dumper.dumps(holder)) == {"id": "h1", **expected}
 
 
 def test_permissible_values():

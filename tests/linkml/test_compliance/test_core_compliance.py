@@ -21,6 +21,7 @@ from tests.linkml.test_compliance.helper import (
     SQL_DDL_SQLITE,
     ValidationBehavior,
     check_data,
+    check_schema_refused,
     feature_category,
     metamodel_schemaview,
     validated_schema,
@@ -783,6 +784,17 @@ def test_non_standard_names(framework, class_name, safe_class_name, slot_name, s
         },
     }
     name = ensafeify(f"ClassNameEQ_{class_name}__SlotNameEQ_{slot_name}__TypeNameEQ_{type_name}")
+    if slot_name.startswith("1") and framework == PYTHON_DATACLASSES:
+        check_schema_refused(
+            test_non_standard_names,
+            name,
+            framework,
+            match="not a valid Python name",
+            classes=classes,
+            types=types,
+            core_elements=["name"],
+        )
+        return
     schema = validated_schema(test_cardinality, name, framework, classes=classes, types=types, core_elements=["name"])
     expected_behavior = ValidationBehavior.IMPLEMENTS
     instance = {
@@ -790,7 +802,7 @@ def test_non_standard_names(framework, class_name, safe_class_name, slot_name, s
     }
     exclude_rdf = False
     if slot_name.startswith("1"):
-        if framework in [PYTHON_DATACLASSES, PYDANTIC, SQL_DDL_SQLITE, PANDERA_POLARS_CLASS]:
+        if framework in [PYDANTIC, SQL_DDL_SQLITE, PANDERA_POLARS_CLASS]:
             expected_behavior = ValidationBehavior.INCOMPLETE
         exclude_rdf = True
     if class_name == "c" and framework in [JSON_SCHEMA, SHACL]:
@@ -859,6 +871,17 @@ def test_non_standard_enum_names(framework, enum_name, pv_name):
         },
     }
     name = ensafeify(f"EN{enum_name}_PV{pv_name}")
+    if "[" in enum_name and framework in [PYDANTIC, PYTHON_DATACLASSES]:
+        check_schema_refused(
+            test_non_standard_enum_names,
+            name,
+            framework,
+            match="not a valid Python name",
+            classes=classes,
+            enums=enums,
+            core_elements=["name"],
+        )
+        return
     schema = validated_schema(
         test_non_standard_enum_names,
         name,
@@ -873,9 +896,7 @@ def test_non_standard_enum_names(framework, enum_name, pv_name):
     }
     exclude_rdf = False
     if "[" in enum_name and framework in [
-        PYDANTIC,
         SQL_DDL_SQLITE,
-        PYTHON_DATACLASSES,
         OWL,
         SHACL,
         PANDERA_POLARS_CLASS,
