@@ -130,7 +130,7 @@ SERDE_IMPORTS = Imports(
             feature_flag="serde",
         ),
         Import(module="serde-value", version="0.7.0", objects=[ObjectImport(name="Value")]),
-        Import(module="serde_yml", version="0.0.12", feature_flag="serde", alias="_"),
+        Import(module="yaml_serde", version="0.10", feature_flag="serde", alias="_"),
         Import(module="serde_path_to_error", version="0.1.17", objects=[], feature_flag="serde"),
     ]
 )
@@ -394,9 +394,9 @@ class RustGenerator(Generator, LifecycleMixin):
     stubgen: bool = True
     """Generate pyo3-stub-gen instrumentation alongside PyO3 bindings"""
     handwritten_lib: bool = False
-    """Place generated sources under src/generated and leave src/lib.rs for user code"""
+    """Place generated sources under ``src/generated`` and leave ``src/lib.rs`` for user code"""
     mode: RUST_MODES = "crate"
-    """Generate a cargo.toml file"""
+    """Generate a ``Cargo.toml`` file"""
     output: Path | None = None
     """
     * If ``mode == "crate"`` , a directory to contain the generated crate
@@ -407,7 +407,7 @@ class RustGenerator(Generator, LifecycleMixin):
     """
 
     expand_subproperty_of: bool = True
-    """If True, expand subproperty_of to Rust enums with slot descendants"""
+    """If True, expand ``subproperty_of`` to Rust enums with slot descendants"""
 
     _environment: Environment | None = None
     _subproperty_enums: dict = None  # Cache for generated subproperty enums
