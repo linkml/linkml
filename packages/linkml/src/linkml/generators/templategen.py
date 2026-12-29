@@ -11,9 +11,11 @@ Placeholder convention
 
       name: <name>   # required | string | Full name
 
-* Optional slot: the whole entry is commented out; uncomment it to use it::
+* Optional slot: also a live key; it is marked ``optional`` in its comment. Delete or comment out the
+  entries you do not need (an optional entry is never commented out for you, so that nothing that could
+  be filled in is overlooked)::
 
-      # age: <age>   # optional | integer | Age in years
+      age: <age>   # optional | integer | Age in years
 
 * Reference to an object defined elsewhere (class range, not inlined)::
 
@@ -27,6 +29,24 @@ Placeholder convention
   Because ``<...>`` is never a valid value for a typed slot, a filled-in instance can be
   checked for forgotten placeholders by looking for values matching ``^<.+>$``.
 
+Field order
+-----------
+
+The fields of a class are listed in the order the LinkML specification gives for code generators
+(``07codegen.md``, "Constructors"):
+
+1. slots with a ``rank`` come first, lowest rank first (``rank`` is LinkML's display-order metaslot; it
+   does not affect semantics). A rank of ``0`` or a negative rank counts as a rank. Slots with the
+   same rank keep the order below;
+2. every other slot follows, starting from the root of the ``is_a``/``mixins`` hierarchy and working down to
+   the class itself; within one class its ``slots`` come before its ``attributes``.
+
+So an attribute declared in the schema text before the ``slots:`` of the same class is listed *after*
+them, unless it has a ``rank`` (LinkML does not keep the relative position of ``attributes`` and
+``slots`` in the source file). ``rank`` also applies to nested classes, and to ``rank`` set through
+``slot_usage``. Ordering is decided before the ``before_generate_class_slot`` hook runs, so a hook cannot
+reorder fields.
+
 Comment layout
 --------------
 
@@ -34,13 +54,51 @@ Each comment is a single line made of the following segments, in this order, joi
 A segment is omitted when the schema has nothing to say for it:
 
 1. ``required`` / ``optional`` / ``optional (default if absent)``
-2. the type (``string``, ``list of integer``, ``Person``, ``reference to Person (id)``,
-   ``string or integer`` for ``any_of``, ...)
-3. ``subsets: ...`` (from ``in_subset``)
+2. the type (``string``, ``list of integer``, ``reference to Person (id)``, ``string or integer`` for
+   ``any_of``, ...). The name of an enum or of an inlined class is *not* shown (the permissible values
+   and the nested fields say what is needed), so such a field has no type segment, or just ``list`` if it is
+   multivalued
+3. the tags of the slot, comma separated, without a label (the names in ``in_subset``; the LinkML term
+   "subset" is not used in the template). Each tag used is explained once in the legend at the top
 4. the description
 5. ``constraints: minimum_value: .., maximum_value: .., pattern: ..``
-6. ``values: ..`` (the permissible values of an enum range)
+6. ``allowed values: ..`` (the permissible values of an enum range)
 7. ``examples: ..`` (at most ``max_examples`` of them)
+
+Tag legend
+----------
+
+If any slot in the template has ``in_subset`` values, the template starts with a legend that lists each tag
+used, with the description of the subset from the schema (in the schema's order)::
+
+    # Tags used in the comments below:
+    #   required: Required for all datacards.
+    #   if_applicable: Optional, but recommended.
+
+Only subsets that occur on a slot of the template are listed. A tag whose subset has no description (or is not
+defined in the schema) is listed by name. Legend descriptions are wrapped like comments and are cut by
+``max_description_length`` like field descriptions.
+
+Long comments: wrapping and the description cap
+-----------------------------------------------
+
+Schema descriptions can be paragraphs long, so a comment is **wrapped** onto several lines whenever it
+is longer than :data:`COMMENT_WIDTH` (300) characters. The first line stays on the field's own line; each
+further line is a ``#`` line directly below it, at the field's indentation::
+
+    # filename: <filename>  # optional | string | the first 300 or so characters of a long description ...
+    # ... the next 300 or so characters | constraints: pattern: ^x$ | examples: a, b
+
+Lines are broken at spaces, so a line can be a little shorter than the width (a single word longer than the
+width, such as a long pattern, is never split and makes its line longer). Because the continuation lines are
+comments in their own right, so the template stays valid YAML.
+
+Wrapping always applies. ``max_description_length`` (``--max-description-length``) is an *additional*, optional
+cap on the **description only**. A description longer than the cap is cut so that it, including the trailing
+``...``, is at most that many characters, and ends in ``...`` to show that the template is showing an
+incomplete description. Nothing else in the comment is ever cut: the label, type, subsets, constraints,
+permissible values and examples are always shown in full, after the (shortened) description. The cap limits
+the description, not the comment, so a comment with many permissible values can still run to several lines.
 
 Slot ``ifabsent`` (default values)
 ----------------------------------
@@ -48,9 +106,9 @@ Slot ``ifabsent`` (default values)
 A slot with an ``ifabsent`` default does not need a value from the user: LinkML fills the
 default in when the slot is absent. The template therefore treats such a slot as follows:
 
-* it is **always optional**, i.e. commented out, **even if** ``required: true``;
+* it is **always optional**, **even if** ``required: true``;
 * the placeholder is replaced by the default value itself, so the user sees what will be
-  used if they leave the slot alone, and can uncomment and edit it to override;
+  used if they leave the slot alone, and can edit it to override;
 * the label reads ``optional (default if absent)``.
 
 The ``ifabsent`` string is interpreted by :class:`TemplateIfAbsentProcessor`, which reuses the
@@ -82,6 +140,7 @@ Recursion through inlined classes is cut off at the first repeated class.
 import logging
 import os
 import sys
+import textwrap
 from dataclasses import dataclass, field
 from typing import ClassVar, Literal
 
@@ -102,16 +161,59 @@ REQUIRED_LABEL = "required"
 """Comment label of a slot the user must fill in."""
 
 OPTIONAL_LABEL = "optional"
-"""Comment label of a slot the user may fill in (rendered commented out)."""
+"""Comment label of a slot the user may fill in."""
 
 DEFAULT_LABEL = "optional (default if absent)"
-"""Comment label of a slot with an ``ifabsent`` default (rendered commented out, default shown)."""
+"""Comment label of a slot with an ``ifabsent`` default (its default is shown as the value)."""
 
 SEGMENT_SEPARATOR = " | "
 """Separator between the segments of an inline comment."""
 
 INDENT = 2
 """Spaces per YAML nesting level."""
+
+COMMENT_WIDTH = 300
+"""Characters of comment text per line; a longer comment is wrapped onto continuation lines."""
+
+ELLIPSIS = "..."
+"""Marks a description that was cut short by ``max_description_length``."""
+
+
+def truncate_description(text: str, max_length: int | None) -> str:
+    """Cut ``text`` to at most ``max_length`` characters, ending in :data:`ELLIPSIS` if anything was cut.
+
+    The ellipsis counts towards the limit.  ``None`` means no limit.  Used for the description segment of a
+    comment only.
+
+    >>> truncate_description("abcdefghij", 8)
+    'abcde...'
+    >>> truncate_description("abcdefgh", 8)
+    'abcdefgh'
+    >>> truncate_description("abcdefghij", None)
+    'abcdefghij'
+    >>> truncate_description("ab cd efghij", 8)
+    'ab cd...'
+    """
+    if max_length is None or len(text) <= max_length:
+        return text
+    return text[: max_length - len(ELLIPSIS)].rstrip() + ELLIPSIS
+
+
+def wrap_comment(text: str, width: int = COMMENT_WIDTH) -> list[str]:
+    """Split a comment into lines of at most ``width`` characters, breaking at spaces.
+
+    A word longer than ``width`` is kept whole.  An empty comment gives no lines.
+
+    >>> wrap_comment("one two three four", width=9)
+    ['one two', 'three', 'four']
+    >>> wrap_comment("short")
+    ['short']
+    >>> wrap_comment("")
+    []
+    >>> wrap_comment("a verylongwordthatdoesnotfit b", width=5)
+    ['a', 'verylongwordthatdoesnotfit', 'b']
+    """
+    return textwrap.wrap(text, width=width, break_long_words=False, break_on_hyphens=False)
 
 
 def placeholder_for(name: str) -> str:
@@ -269,9 +371,6 @@ class TemplateField(BaseModel):
     multivalued: bool = False
     """Render as a YAML list."""
 
-    optional: bool = False
-    """Render commented out."""
-
     dict_key: str | None = None
     """For a slot inlined as a dictionary: the placeholder used as the dictionary key."""
 
@@ -320,7 +419,26 @@ class TemplateGenerator(Generator, LifecycleMixin):
     max_examples: int = 2
     """Maximum number of slot examples to show in each inline comment (0 shows none)."""
 
+    max_description_length: int | None = None
+    """Cap on the length of the description shown in each comment, in characters including the trailing ``...``
+    that marks a cut description; ``None`` (the default) means no cap.  Only the description is cut: the other
+    parts of the comment are always complete.  Comments are wrapped at :data:`COMMENT_WIDTH` either way."""
+
     _ifabsent_processor: TemplateIfAbsentProcessor | None = field(default=None, init=False, repr=False)
+
+    _used_tags: dict[str, None] = field(default_factory=dict, init=False, repr=False)
+    """Names of the subsets (tags) on the slots built so far, in order of first use."""
+
+    def __post_init__(self) -> None:
+        """Validate the options, then initialise the generator.
+
+        :raises ValueError: if ``max_description_length`` leaves no room for any text before the ellipsis.
+        """
+        super().__post_init__()
+        if self.max_description_length is not None and self.max_description_length <= len(ELLIPSIS):
+            raise ValueError(
+                f"max_description_length must be greater than {len(ELLIPSIS)}, got {self.max_description_length}"
+            )
 
     def root_class(self) -> ClassDefinition:
         """Return the class the template instantiates.
@@ -339,10 +457,11 @@ class TemplateGenerator(Generator, LifecycleMixin):
         raise ValueError("No class is marked tree_root: true; use --top-class to name the class to instantiate")
 
     def ordered_slots(self, class_name: str) -> list[SlotDefinition]:
-        """Return the induced slots of a class, root ancestor's slots first.
+        """Return the induced slots of a class in template order (see "Field order" in the module documentation).
 
-        Slots are ordered by the ancestor that introduces them (mixins and parents before the class
-        itself); within a class, ``slots`` come before ``attributes``, each in schema order.
+        Ranked slots come first, lowest ``rank`` first.  The rest, and slots of equal rank, are ordered by the
+        ancestor that introduces them (mixins and parents before the class itself); within a class, ``slots``
+        come before ``attributes``, each in schema order.
         """
         sv = self.schemaview
         names: list[str] = []
@@ -351,7 +470,9 @@ class TemplateGenerator(Generator, LifecycleMixin):
             for slot_name in [*ancestor.slots, *ancestor.attributes]:
                 if slot_name not in names:
                     names.append(slot_name)
-        return [sv.induced_slot(name, class_name) for name in names]
+        slots = [sv.induced_slot(name, class_name) for name in names]
+        # sorted() is stable: unranked slots (key True) follow the ranked ones in the order built above
+        return sorted(slots, key=lambda slot: (slot.rank is None, slot.rank or 0))
 
     def build_class(
         self, class_name: str, visiting: frozenset[str], omit_slot: str | None = None
@@ -398,28 +519,31 @@ class TemplateGenerator(Generator, LifecycleMixin):
     def build_slot(self, slot: SlotDefinition, cls: ClassDefinition, visiting: frozenset[str]) -> TemplateField:
         """Build the template field for one slot of ``cls``."""
         sv = self.schemaview
+        self._used_tags.update(dict.fromkeys(slot.in_subset))
         key = slot.alias or slot.name
         multivalued = bool(slot.multivalued)
         list_prefix = "list of " if multivalued else ""
+        # enums and inlined classes are not named: the allowed values / nested fields say what is needed
+        unnamed = "list" if multivalued else ""
         default = self.default_value(slot, cls)
         optional = not slot.required or default is not None
         label = DEFAULT_LABEL if default is not None else (OPTIONAL_LABEL if optional else REQUIRED_LABEL)
         kind = self.slot_kind(slot)
 
-        def leaf(value: str, type_text: str) -> TemplateField:
+        def leaf(value: str, type_text: str | None) -> TemplateField:
             return TemplateField(
                 name=key,
                 value=value,
-                comment=self.comment(slot, label, list_prefix + type_text),
+                comment=self.comment(slot, label, list_prefix + type_text if type_text else unnamed),
                 multivalued=multivalued,
-                optional=optional,
             )
 
         if kind == "union":
             alternatives = [alt.range or slot.range for alt in slot.any_of]
             return leaf(placeholder_for(key), " or ".join(dict.fromkeys(alternatives)))
         if kind in ("enum", "type"):
-            return leaf(placeholder_for(key) if default is None else default, self.range_name(slot))
+            type_text = self.range_name(slot) if kind == "type" else None
+            return leaf(placeholder_for(key) if default is None else default, type_text)
 
         range_name = slot.range
         identifier = sv.get_identifier_slot(range_name, use_key=True)
@@ -430,14 +554,13 @@ class TemplateGenerator(Generator, LifecycleMixin):
 
         as_dict = multivalued and identifier is not None and not slot.inlined_as_list
         children = self.build_class(range_name, visiting, omit_slot=identifier.name if as_dict else None)
-        type_text = f"dict of {range_name} keyed by {identifier.name}" if as_dict else f"{list_prefix}{range_name}"
         if not children and not as_dict:
-            return leaf("{}", type_text)
+            return leaf("{}", None)
+        type_text = f"dict of {range_name} keyed by {identifier.name}" if as_dict else unnamed
         return TemplateField(
             name=key,
             comment=self.comment(slot, label, type_text),
             multivalued=multivalued and not as_dict,
-            optional=optional,
             dict_key=placeholder_for(identifier.name) if as_dict else None,
             dict_key_comment=f"key: {identifier.name}" if as_dict else "",
             children=children,
@@ -451,14 +574,16 @@ class TemplateGenerator(Generator, LifecycleMixin):
         """Return the inline annotation for a slot, without the leading ``#``.
 
         Segments, in order: ``label``, ``type_text``, subsets, description, constraints, permissible
-        values, examples (see the module documentation).
+        values, examples (see the module documentation).  Only the description is cut, to
+        ``max_description_length`` if that is set.  The result is one line; wrapping it onto several lines happens
+        when it is rendered.
         """
         sv = self.schemaview
         segments = [label, type_text]
         if slot.in_subset:
-            segments.append("subsets: " + ", ".join(slot.in_subset))
+            segments.append(", ".join(slot.in_subset))
         if slot.description:
-            segments.append(" ".join(slot.description.split()))
+            segments.append(truncate_description(" ".join(slot.description.split()), self.max_description_length))
         constraints = [
             f"{name}: {value}"
             for name, value in (
@@ -472,31 +597,31 @@ class TemplateGenerator(Generator, LifecycleMixin):
             segments.append("constraints: " + ", ".join(constraints))
         enum = sv.get_enum(slot.range) if slot.range and not slot.any_of else None
         if enum is not None and enum.permissible_values:
-            segments.append("values: " + ", ".join(enum.permissible_values))
+            segments.append("allowed values: " + ", ".join(enum.permissible_values))
         examples = [str(ex.value) for ex in slot.examples if ex.value is not None][: max(self.max_examples, 0)]
         if examples:
             segments.append("examples: " + ", ".join(examples))
-        return SEGMENT_SEPARATOR.join(" ".join(s.split()) for s in segments)
+        return SEGMENT_SEPARATOR.join(" ".join(s.split()) for s in segments if s)
 
     def render_yaml(self, fields: list[TemplateField], indent: int = 0) -> list[str]:
-        """Render template fields as YAML lines; optional fields are commented out."""
-        lines: list[str] = []
-        for template_field in fields:
-            block = self._render_field(template_field, indent)
-            if template_field.optional:
-                block = [f"{line[:indent]}# {line[indent:]}" for line in block]
-            lines.extend(block)
-        return lines
+        """Render template fields as YAML lines."""
+        return [line for template_field in fields for line in self._render_field(template_field, indent)]
 
     def _render_field(self, f: TemplateField, indent: int) -> list[str]:
-        """Render one field (not yet commented out) at ``indent`` spaces."""
+        """Render one field at ``indent`` spaces.
+
+        The first line of the wrapped comment goes on the field's own line; the rest follow as ``#`` lines
+        at the field's indentation, before any value or child fields.
+        """
         pad = " " * indent
-        note = f"  # {f.comment}" if f.comment else ""
+        first, *rest = wrap_comment(f.comment) or [""]
+        note = f"  # {first}" if first else ""
+        continuation = [f"{pad}# {line}" for line in rest]
         if f.value is not None:
             if f.multivalued:
-                return [f"{pad}{f.name}:{note}", f"{pad}{' ' * INDENT}- {f.value}"]
-            return [f"{pad}{f.name}: {f.value}{note}"]
-        lines = [f"{pad}{f.name}:{note}"]
+                return [f"{pad}{f.name}:{note}", *continuation, f"{pad}{' ' * INDENT}- {f.value}"]
+            return [f"{pad}{f.name}: {f.value}{note}", *continuation]
+        lines = [f"{pad}{f.name}:{note}", *continuation]
         if f.dict_key is not None:
             key_note = f"  # {f.dict_key_comment}"
             lines.append(f"{pad}{' ' * INDENT}{f.dict_key}:{key_note}")
@@ -506,14 +631,29 @@ class TemplateGenerator(Generator, LifecycleMixin):
             return lines
         if not f.multivalued:
             return lines + self.render_yaml(f.children, indent + INDENT)
-        # list of mappings: the "- " marker replaces the indentation of the first live line
+        # list of mappings: the "- " marker replaces the indentation of the first line (always a live key)
         item = self.render_yaml(f.children, indent + 2 * INDENT)
-        marker = f"{pad}{' ' * INDENT}- "
-        for i, line in enumerate(item):
-            if not line.lstrip().startswith("#"):
-                item[i] = marker + line[indent + 2 * INDENT :]
-                return lines + item
-        return lines + item + [f"{marker}{{}}"]
+        item[0] = f"{pad}{' ' * INDENT}- " + item[0][indent + 2 * INDENT :]
+        return lines + item
+
+    def legend(self) -> list[str]:
+        """Return the comment lines explaining each tag used, or no lines if no slot has a tag.
+
+        Tags appear in the order the schema defines its subsets, then any undefined ones in order of use.
+        Descriptions are cut to ``max_description_length`` and wrapped like field comments.
+        """
+        if not self._used_tags:
+            return []
+        subsets = self.schemaview.all_subsets()
+        tags = [name for name in subsets if name in self._used_tags]
+        tags += [name for name in self._used_tags if name not in subsets]
+        lines = ["# Tags used in the comments below:"]
+        for tag in tags:
+            description = " ".join((tag in subsets and subsets[tag].description or "").split())
+            text = f"{tag}: {truncate_description(description, self.max_description_length)}" if description else tag
+            first, *rest = wrap_comment(text)
+            lines += [f"# {' ' * INDENT}{first}", *(f"# {' ' * 2 * INDENT}{line}" for line in rest)]
+        return [*lines, ""]
 
     def serialize(self, **kwargs) -> str:
         """Return the template as YAML."""
@@ -527,9 +667,11 @@ class TemplateGenerator(Generator, LifecycleMixin):
         lines = [
             f"# Instance template for {root.name}",
             f"# Replace each {placeholder_for('...')} with a value."
-            " Optional entries are commented out: uncomment to use.",
+            " Entries marked optional can be deleted or commented out if not needed.",
         ]
-        lines += self.render_yaml(self.build_class(root.name, frozenset()))
+        self._used_tags = {}
+        body = self.render_yaml(self.build_class(root.name, frozenset()))
+        lines += self.legend() + body
         return "\n".join(lines) + "\n"
 
 
@@ -543,6 +685,14 @@ class TemplateGenerator(Generator, LifecycleMixin):
     default=2,
     show_default=True,
     help="Maximum number of examples shown per field (0 for none).",
+)
+@click.option(
+    "--max-description-length",
+    type=click.IntRange(min=len(ELLIPSIS) + 1),
+    default=None,
+    help="Cut each field's description to at most this many characters, ending in '...'. Only the description "
+    "is cut; constraints, permissible values and examples are always shown in full. "
+    f"Default: no cap. Comments longer than {COMMENT_WIDTH} characters are always wrapped onto several lines.",
 )
 def cli(yamlfile: str, **kwargs) -> None:
     """Generate a fillable, annotated instance template from a LinkML schema."""
