@@ -1580,11 +1580,13 @@ present, then all entities are included.</p>
 <section id="linkml-generate-full-golang">
 <h4>golang<a class="headerlink" href="#linkml-generate-full-golang" title="Link to this heading">¶</a></h4>
 <p>Generate Golang structs from a LinkML schema.</p>
-<p>This generator produces idiomatic Go code with:
-- Structs for classes
-- Const blocks for enums
-- JSON tags for serialization
-- Struct embedding for inheritance</p>
+<p>This generator produces idiomatic Go code with:</p>
+<div class="line-block">
+<div class="line">- Structs for classes</div>
+<div class="line">- Const blocks for enums</div>
+<div class="line">- JSON tags for serialization</div>
+<div class="line">- Struct embedding for inheritance</div>
+</div>
 <div class="highlight-shell notranslate"><div class="highlight"><pre><span></span>linkml<span class="w"> </span>generate<span class="w"> </span><span class="o">(</span>full<span class="o">)</span><span class="w"> </span>golang<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span><span class="w"> </span>YAMLFILE
 </pre></div>
 </div>
