@@ -58,6 +58,11 @@ classes:
         description: >-
           Disallow slot_usage definitions where the name of the slot does not refer
           to an existing slot. Not auto-fixable.
+      no_literal_rdf_type:
+        range: RuleConfig
+        description: >-
+          Disallow a range with literal values, such as `string`, on a slot whose `slot_uri`
+          is `rdf:type`, type designators included. Not auto-fixable.
       no_undeclared_slots:
         range: RuleConfig
         description: >-
