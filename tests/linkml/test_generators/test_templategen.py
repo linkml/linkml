@@ -21,6 +21,8 @@ from linkml.generators.templategen import (
     wrap_comment,
     yaml_str,
 )
+from linkml.validator import validate
+from linkml_runtime import SchemaView
 from linkml_runtime.dumpers import yaml_dumper
 from linkml_runtime.linkml_model.meta import ClassDefinition, SchemaDefinition, SlotDefinition
 
@@ -1989,3 +1991,146 @@ def test_rules_of_a_nested_class_are_shown_in_the_nested_object():
 def test_template_with_rules_is_valid_yaml():
     text = TemplateGenerator(schema(rules_schema(rule({"trigger": PRESENT}, REQUIRE)))).serialize()
     assert set(yaml.safe_load(text)) == {"trigger", "other", "count", "target"}
+
+
+# --------------------------------------------------------------------------------------------------
+# round trip: a template, once filled in, is a valid instance of the schema
+# --------------------------------------------------------------------------------------------------
+
+ROUND_TRIP = """\
+slots:
+  internal_name: {alias: external_name}
+enums:
+  Status:
+    permissible_values:
+      active:
+      retired:
+classes:
+  Org:
+    attributes:
+      id: {identifier: true}
+      title:
+  Address:
+    attributes:
+      city: {required: true}
+      zip: {pattern: "^[0-9]{5}$", examples: [{value: "12345"}]}
+  Tag:
+    attributes:
+      label: {identifier: true}
+      note: {required: true}
+  Person:
+    tree_root: true
+    slots: [internal_name]
+    attributes:
+      id: {identifier: true, required: true}
+      name: {required: true, description: Full name.}
+      nickname:
+      age: {range: integer, minimum_value: 0, maximum_value: 120}
+      active: {range: boolean, required: true}
+      born: {range: date}
+      status: {range: Status, required: true, ifabsent: active}
+      email: {pattern: "^\\\\S+@\\\\S+$", examples: [{value: "a@b.org"}]}
+      score: {any_of: [{range: integer}, {range: string}]}
+      tags: {multivalued: true, required: true}
+      employer: {range: Org, required: true}
+      address: {range: Address, required: true}
+      homes: {range: Address, multivalued: true}
+      groups: {range: Tag, multivalued: true, inlined: true}
+"""
+
+TYPE_SAMPLES = {"integer": 1, "boolean": True, "date": "2020-01-31", "float": 1.5, "uriorcurie": "ex:thing"}
+PLACEHOLDER = re.compile(r"^<.+>$")
+
+
+def sample_value(sv: SchemaView, slot: SlotDefinition):
+    """Return a value a person might type for ``slot``: a schema example, a permissible value, or a typical value."""
+    range_name = slot.any_of[0].range if slot.any_of else slot.range or sv.schema.default_range
+    if slot.examples:
+        return slot.examples[0].value
+    if range_name in sv.all_enums():
+        return next(iter(sv.get_enum(range_name).permissible_values))
+    if slot.minimum_value is not None:
+        return slot.minimum_value
+    return TYPE_SAMPLES.get(range_name, "text")
+
+
+def fill_in(sv: SchemaView, class_name: str, data: dict, keep_optional: bool = True) -> dict:
+    """Replace every placeholder in the loaded template ``data`` of ``class_name`` with a valid value.
+
+    With ``keep_optional=False`` the optional entries are deleted instead, as the template's header invites.
+    """
+    slots = {(slot.alias or slot.name): slot for slot in sv.class_induced_slots(class_name)}
+    return {
+        key: fill_value(sv, slots[key], value, keep_optional)
+        for key, value in data.items()
+        if keep_optional or slots[key].required
+    }
+
+
+def fill_value(sv: SchemaView, slot: SlotDefinition, value, keep_optional: bool):
+    """Fill in one value of ``slot`` (a placeholder, a list, or a nested mapping) of a loaded template."""
+    is_class = slot.range in sv.all_classes()
+    if isinstance(value, list):
+        return [fill_value(sv, slot, item, keep_optional) for item in value]
+    if isinstance(value, dict) and is_class:
+        identifier = sv.get_identifier_slot(slot.range, use_key=True)
+        if slot.multivalued and sv.is_inlined(slot) and all(PLACEHOLDER.match(key) for key in value):
+            # a dictionary keyed by the identifier: one entry, with a real key
+            return {f"{identifier.name}1": fill_in(sv, slot.range, next(iter(value.values())) or {}, keep_optional)}
+        return fill_in(sv, slot.range, value, keep_optional)
+    if isinstance(value, str) and PLACEHOLDER.match(value):
+        return "ref1" if is_class and not sv.is_inlined(slot) else sample_value(sv, slot)
+    return value
+
+
+def placeholders(data) -> list[str]:
+    """Return every placeholder (a ``<...>`` string, as a value or a key) left in loaded data."""
+    if isinstance(data, dict):
+        return [p for key, value in data.items() for p in [*placeholders(key), *placeholders(value)]]
+    if isinstance(data, list):
+        return [p for item in data for p in placeholders(item)]
+    return [data] if isinstance(data, str) and PLACEHOLDER.match(data) else []
+
+
+def round_trip(**kwargs) -> tuple[TemplateGenerator, dict]:
+    """Return the generator for the round-trip schema and its loaded template."""
+    generator = TemplateGenerator(schema(ROUND_TRIP), **kwargs)
+    return generator, yaml.safe_load(generator.serialize())
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        pytest.param({}, id="defaults"),
+        pytest.param({"max_examples": 0}, id="no-examples"),
+        pytest.param({"max_description_length": 5}, id="description-cut"),
+    ],
+)
+def test_filled_in_template_is_a_valid_instance(kwargs):
+    generator, data = round_trip(**kwargs)
+    filled = fill_in(generator.schemaview, "Person", data)
+    assert placeholders(filled) == []
+    assert validate(filled, schema(ROUND_TRIP), "Person").results == []
+
+
+def test_template_with_the_optional_entries_deleted_is_valid_once_filled_in():
+    generator, data = round_trip()
+    filled = fill_in(generator.schemaview, "Person", data, keep_optional=False)
+    assert "nickname" not in filled and "age" not in filled
+    assert placeholders(filled) == []
+    assert validate(filled, schema(ROUND_TRIP), "Person").results == []
+
+
+def test_template_with_every_placeholder_left_in_is_rejected_by_the_validator():
+    _, data = round_trip()
+    rejected = {result.message.rsplit(" in /", 1)[1] for result in validate(data, schema(ROUND_TRIP), "Person").results}
+    # the slots whose type, pattern or enum a "<name>" placeholder cannot satisfy
+    assert {"active", "age", "born", "email"} <= {path.split("/")[0] for path in rejected}
+
+
+def test_template_keys_are_exactly_the_slots_of_the_class():
+    generator, data = round_trip()
+    expected_keys = {(slot.alias or slot.name) for slot in generator.schemaview.class_induced_slots("Person")}
+    assert set(data) == expected_keys
+    assert "external_name" in data
+    assert "internal_name" not in data
