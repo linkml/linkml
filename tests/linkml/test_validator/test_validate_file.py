@@ -205,3 +205,28 @@ def test_validate_file_resolves_nested_and_sibling_relative_imports(tmp_path, mo
     report = validate_file(str(data_path), str(RELATIVE_IMPORT_MAIN), target_class=target_class)
 
     assert report.results == []
+
+
+def test_validate_file_resolves_csv_schema_through_importmap(tmp_path):
+    """``validate_file`` types CSV columns from slots of a class resolved through ``importmap``."""
+    uri = "https://example.org/base"
+    base_schema = {
+        "id": uri,
+        "name": "base",
+        "prefixes": {"linkml": "https://w3id.org/linkml/"},
+        "imports": ["linkml:types"],
+        "classes": {"Record": {"attributes": {"count": {"range": "integer"}, "label": {"range": "string"}}}},
+    }
+    schema_path = tmp_path / "user.yaml"
+    schema_path.write_text(
+        "id: https://example.org/user\n"
+        "name: user\n"
+        "prefixes: {linkml: https://w3id.org/linkml/}\n"
+        f"imports: [linkml:types, {uri}]\n"
+    )
+    data_path = tmp_path / "data.csv"
+    data_path.write_text("count,label\n3,123\n")
+
+    report = validate_file(str(data_path), str(schema_path), "Record", importmap={uri: base_schema})
+
+    assert report.results == []

@@ -6,6 +6,7 @@ instance from a source. Instances of these classes are passed to
 """
 
 import os
+from collections.abc import Mapping
 from pathlib import Path
 
 from linkml.validator.loaders.delimited_file_loader import CsvLoader, TsvLoader
@@ -19,12 +20,17 @@ def default_loader_for_file(
     *,
     schema_path: str | Path | None = None,
     target_class: str | None = None,
+    importmap: Mapping[str, str | dict] | None = None,
 ) -> Loader:
     _, ext = os.path.splitext(file)
     if ext == ".csv":
-        return CsvLoader(file, skip_empty_rows=True, schema_path=schema_path, target_class=target_class)
+        return CsvLoader(
+            file, skip_empty_rows=True, schema_path=schema_path, target_class=target_class, importmap=importmap
+        )
     elif ext == ".tsv":
-        return TsvLoader(file, skip_empty_rows=True, schema_path=schema_path, target_class=target_class)
+        return TsvLoader(
+            file, skip_empty_rows=True, schema_path=schema_path, target_class=target_class, importmap=importmap
+        )
     elif ext == ".json":
         return JsonLoader(str(file))
     elif ext in (".yaml", ".yml"):

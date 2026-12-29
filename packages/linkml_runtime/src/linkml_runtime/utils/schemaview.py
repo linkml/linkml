@@ -2596,7 +2596,7 @@ class SchemaView:
     def materialize_derived_schema(self) -> SchemaDefinition:
         """Materialize a schema view into a schema definition."""
         derived_schema = deepcopy(self.schema)
-        derived_schemaview = SchemaView(derived_schema)
+        derived_schemaview = SchemaView(derived_schema, importmap=self.importmap)
         derived_schemaview.merge_imports()
         for typ in [deepcopy(t) for t in self.all_types().values()]:
             for typ_anc_name in self.type_ancestors(typ.name, reflexive=False):

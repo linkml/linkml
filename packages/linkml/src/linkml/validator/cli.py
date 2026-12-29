@@ -1,9 +1,10 @@
 import importlib
+import json
 import sys
 from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 import click
 import yaml
@@ -17,6 +18,7 @@ from linkml.validator.plugins import ValidationPlugin
 from linkml.validator.report import Severity
 from linkml_runtime.linkml_model import SchemaDefinition
 from linkml_runtime.loaders import yaml_loader
+from linkml_runtime.utils.context_utils import parse_import_map
 
 
 class Config(BaseModel):
@@ -48,21 +50,49 @@ def _resolve_plugins(plugin_config: dict[str, dict[str, Any]]) -> list[Validatio
     return plugins
 
 
+def _load_importmap(file: TextIO) -> dict[str, str | dict]:
+    """Read an import map from a YAML or JSON file.
+
+    Relative paths in the map are resolved against the directory of the file.
+
+    :param file: open import-map file
+    :return: map from import to a file path, a URL, or an inline schema
+    :raises click.ClickException: if the content is not a map of that form
+    """
+    text = file.read()
+    try:
+        content = json.loads(text) if text.lstrip().startswith("{") else yaml.safe_load(text)
+    except (ValueError, yaml.YAMLError) as e:
+        raise click.ClickException(f"Could not parse import map {file.name}: {e}") from e
+    if not isinstance(content, dict) or not all(isinstance(value, str | dict) for value in content.values()):
+        raise click.ClickException(
+            f"Invalid import map {file.name}: expected a mapping from imports to file paths, URLs, or inline schemas."
+        )
+    return parse_import_map(content, str(Path(file.name).parent))
+
+
 def _resolve_loaders(
     loader_config: Iterable[str | dict[str, dict[str, str]]],
     *,
     schema_path: str | Path | None = None,
     target_class: str | None = None,
+    importmap: dict[str, str | dict] | None = None,
 ) -> list[Loader]:
     loaders = []
     for entry in loader_config:
         if isinstance(entry, str):
-            loader = default_loader_for_file(entry, schema_path=schema_path, target_class=target_class)
+            loader = default_loader_for_file(
+                entry, schema_path=schema_path, target_class=target_class, importmap=importmap
+            )
         elif isinstance(entry, dict):
             if len(entry) > 1:
                 raise click.ClickException(f"Invalid config. Dictionary entries should only have one key: {entry}")
             class_name = next(iter(entry.keys()))
-            loader = _resolve_class(class_name, "linkml.validator.loaders", **entry[class_name])
+            options = entry[class_name]
+            # Loaders that read a schema need the importmap to resolve its imports
+            if importmap is not None and "schema_path" in options:
+                options = {"importmap": importmap, **options}
+            loader = _resolve_class(class_name, "linkml.validator.loaders", **options)
         else:
             raise click.ClickException("Invalid config. Data sources must be specified as a string or as dictionary.")
         loaders.append(loader)
@@ -94,6 +124,7 @@ def _normalize_and_validate(
     plugins: list[ValidationPlugin],
     exit_on_first_failure: bool,
     include_context: bool,
+    importmap: dict[str, str | dict] | None = None,
 ) -> Counter:
     """Run ReferenceValidator to normalize data, then validate the result
     using the standard Validator path.
@@ -113,7 +144,7 @@ def _normalize_and_validate(
             f"Use 'linkml validate -s schema.yaml {data_path}' without --fix for other formats."
         )
 
-    sv = SchemaView(schema)
+    sv = SchemaView(schema, importmap=importmap)
     normalizer = ReferenceValidator(sv)
 
     with open(data_path) as f:
@@ -140,7 +171,7 @@ def _normalize_and_validate(
     click.echo(yaml.dump(output_object, sort_keys=False))
 
     # Validate normalized output using the standard Validator path
-    validator = Validator(sv.schema, validation_plugins=plugins, strict=exit_on_first_failure)
+    validator = Validator(sv.schema, validation_plugins=plugins, strict=exit_on_first_failure, importmap=importmap)
     for result in validator.iter_results(output_object, target_class):
         severity_counter[result.severity] += 1
         click.echo(f"[{result.severity.value}] [{data_path}/{result.instance_index}] {result.message}", err=True)
@@ -225,6 +256,12 @@ class SchemaSource(click.ParamType):
     "Diagnostics go to stderr. The normalized output is then validated to "
     "report any remaining issues.",
 )
+@click.option(
+    "--importmap",
+    "-im",
+    type=click.File(),
+    help="Import mapping file (YAML or JSON) used to resolve the schema's imports.",
+)
 @click.argument("data_sources", nargs=-1, type=click.Path(exists=True))
 @click.version_option(__version__, "-V", "--version")
 def cli(
@@ -237,6 +274,7 @@ def cli(
     include_context: bool,
     allow_null_for_optional_enums: bool,
     fix: bool,
+    importmap: TextIO | None,
 ):
     """Validate data against a LinkML schema, or validate a schema against the metamodel.
 
@@ -248,6 +286,8 @@ def cli(
     """
     # Schema-against-metamodel mode: no -s flag
     if schema is None and not config:
+        if importmap is not None:
+            raise click.UsageError("--importmap requires -s/--schema or --config.")
         if not data_sources:
             raise click.ClickException("No files specified.")
         error_count = _validate_schema_against_metamodel(data_sources)
@@ -303,6 +343,8 @@ def cli(
         except ValueError as e:
             raise click.ClickException(str(e)) from e
 
+    import_map = _load_importmap(importmap) if importmap is not None else None
+
     severity_counter = Counter()
 
     if fix:
@@ -315,10 +357,15 @@ def cli(
             plugins,
             exit_on_first_failure,
             include_context,
+            import_map,
         )
     else:
-        loaders = _resolve_loaders(cfg.data_sources, schema_path=cfg.schema_path, target_class=cfg.target_class)
-        validator = Validator(schema_def, validation_plugins=plugins, strict=exit_on_first_failure)
+        loaders = _resolve_loaders(
+            cfg.data_sources, schema_path=cfg.schema_path, target_class=cfg.target_class, importmap=import_map
+        )
+        validator = Validator(
+            schema_def, validation_plugins=plugins, strict=exit_on_first_failure, importmap=import_map
+        )
 
         for loader in loaders:
             for result in validator.iter_results_from_source(loader, cfg.target_class):

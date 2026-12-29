@@ -664,6 +664,27 @@ def test_import_map_in_memory_dict_transitive(tmp_path: Path) -> None:
     assert view.induced_slot("leaf_attr", "RootClass").range == "string"
 
 
+def test_materialize_derived_schema_uses_importmap() -> None:
+    """Imported definitions resolved through the importmap are included in the derived schema."""
+    uri = "https://example.org/base"
+    base = {
+        "id": uri,
+        "name": "base",
+        "prefixes": {"linkml": "https://w3id.org/linkml/"},
+        "imports": ["linkml:types"],
+        "classes": {"Base": {"attributes": {"code": {"range": "string"}}}},
+    }
+    root = SchemaDefinition(
+        id="https://example.org/root",
+        name="root",
+        imports=["linkml:types", uri],
+        classes=[ClassDefinition(name="Root", is_a="Base")],
+    )
+    derived = SchemaView(root, importmap={uri: base}).materialize_derived_schema()
+    assert set(derived.classes) == {"Root", "Base"}
+    assert derived.classes["Root"].attributes["code"].range == "string"
+
+
 def _write_redirect_tree(tmp_path: Path, sub_imports: list[str]) -> Path:
     """``root_dir/main.yaml`` imports ``sub``, which an importmap redirects to
     ``elsewhere/sub.yaml``; ``sub``'s own imports must resolve next to it, not next to ``main``.
