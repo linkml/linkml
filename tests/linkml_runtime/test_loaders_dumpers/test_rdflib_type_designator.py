@@ -1,0 +1,250 @@
+"""Round trips of type designators through the rdflib dumper and loader."""
+
+from collections.abc import Callable
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+from rdflib import Graph, URIRef
+from rdflib.namespace import RDF
+
+from linkml.generators.pydanticgen import PydanticGenerator
+from linkml.generators.pythongen import PythonGenerator
+from linkml_runtime.dumpers import rdflib_dumper
+from linkml_runtime.loaders import rdflib_loader
+from linkml_runtime.utils.compile_python import compile_python
+from linkml_runtime.utils.schemaview import SchemaView
+
+SCHEMA = """
+id: https://example.org/foo
+name: foo
+prefixes:
+  linkml: https://w3id.org/linkml/
+  rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+  ex: https://example.org/
+default_prefix: ex
+imports:
+  - linkml:types
+default_range: string
+slots:
+  id:
+    identifier: true
+  type:
+    designates_type: true
+{designator}
+  foos:
+    range: Foo
+    multivalued: true
+    inlined_as_list: true
+classes:
+  Baz:
+    tree_root: true
+    slots:
+      - foos
+  Foo:
+    slots:
+      - id
+      - type
+  Bar:
+    is_a: Foo
+"""
+
+TWO_DESIGNATORS = """
+id: https://example.org/foo
+name: foo
+prefixes:
+  linkml: https://w3id.org/linkml/
+  rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+  ex: https://example.org/
+default_prefix: ex
+imports:
+  - linkml:types
+default_range: string
+slots:
+  id:
+    identifier: true
+  type:
+    designates_type: true
+    range: uriorcurie
+    slot_uri: rdf:type
+  kind:
+    designates_type: true
+    range: uriorcurie
+    slot_uri: rdf:type
+  foos:
+    range: Foo
+    multivalued: true
+    inlined_as_list: true
+  quxes:
+    range: Qux
+    multivalued: true
+    inlined_as_list: true
+classes:
+  Baz:
+    tree_root: true
+    slots:
+      - foos
+      - quxes
+  Foo:
+    slots:
+      - id
+      - type
+  Bar:
+    is_a: Foo
+  Qux:
+    slots:
+      - id
+      - kind
+  Quux:
+    is_a: Qux
+"""
+
+IMPORTING_SCHEMA = """
+id: https://example.org/importing
+name: importing
+prefixes:
+  linkml: https://w3id.org/linkml/
+  im: https://example.org/importing/
+default_prefix: im
+imports:
+  - linkml:types
+  - foo
+"""
+
+DESIGNATORS = [
+    pytest.param("    range: string", "Bar", id="string"),
+    pytest.param("    range: uriorcurie", "ex:Bar", id="uriorcurie"),
+    pytest.param("    range: uriorcurie\n    slot_uri: rdf:type", "ex:Bar", id="uriorcurie-on-rdf-type"),
+    pytest.param("    range: uri", "https://example.org/Bar", id="uri"),
+    pytest.param("    range: uri\n    slot_uri: rdf:type", "https://example.org/Bar", id="uri-on-rdf-type"),
+]
+
+EX_BAR = URIRef("https://example.org/Bar")
+EX_BAR1 = URIRef("https://example.org/bar1")
+
+
+def dataclasses_module(schema: str) -> ModuleType:
+    """Return the gen-python dataclasses for a schema."""
+    return PythonGenerator(schema).compile_module()
+
+
+def pydantic_module(schema: str) -> ModuleType:
+    """Return the gen-pydantic models for a schema."""
+    return compile_python(PydanticGenerator(schema).serialize())
+
+
+@pytest.mark.parametrize("designator,value", DESIGNATORS)
+def test_type_designator_round_trip(designator: str, value: str) -> None:
+    """A record keeps its class and designator value through RDF, and has one rdf:type."""
+    schema = SCHEMA.format(designator=designator)
+    schemaview = SchemaView(schema)
+    model = PythonGenerator(schema).compile_module()
+    data = model.Baz(foos=[{"id": "ex:bar1", "type": value}])
+
+    ttl = rdflib_dumper.dumps(data, schemaview=schemaview)
+    graph = Graph().parse(data=ttl, format="turtle")
+    assert list(graph.objects(EX_BAR1, RDF.type)) == [EX_BAR]
+
+    loaded = rdflib_loader.loads(ttl, target_class=model.Baz, schemaview=schemaview)
+    assert isinstance(loaded.foos[0], model.Bar)
+    assert loaded.foos[0].type == value
+
+
+@pytest.mark.parametrize("designator,value", DESIGNATORS)
+def test_type_designator_round_trip_pydantic(designator: str, value: str) -> None:
+    """A Pydantic model, which has no class_name, loads from RDF too."""
+    schema = SCHEMA.format(designator=designator)
+    schemaview = SchemaView(schema)
+    model = compile_python(PydanticGenerator(schema).serialize())
+    data = model.Baz(foos=[{"id": "ex:bar1", "type": value}])
+
+    ttl = rdflib_dumper.dumps(data, schemaview=schemaview)
+    assert rdflib_loader.loads(ttl, target_class=model.Baz, schemaview=schemaview) == data
+
+
+@pytest.mark.parametrize("designator,value", DESIGNATORS)
+def test_type_designator_on_root_record(designator: str, value: str) -> None:
+    """The loader finds a root record with a type designator by its rdf:type."""
+    schema = SCHEMA.format(designator=designator)
+    schemaview = SchemaView(schema)
+    model = PythonGenerator(schema).compile_module()
+    data = model.Bar(id="ex:bar1", type=value)
+
+    ttl = rdflib_dumper.dumps(data, schemaview=schemaview)
+    assert rdflib_loader.loads(ttl, target_class=model.Bar, schemaview=schemaview) == data
+
+
+@pytest.mark.parametrize("designator,value", DESIGNATORS)
+@pytest.mark.parametrize("generate", [dataclasses_module, pydantic_module], ids=["dataclasses", "pydantic"])
+def test_type_designator_from_imported_schema(
+    request: pytest.FixtureRequest,
+    tmp_path: Path,
+    generate: Callable[[str], ModuleType],
+    designator: str,
+    value: str,
+) -> None:
+    """A class from an imported schema keeps that schema's prefix in RDF, and its records load back as roots."""
+    if generate is dataclasses_module and value.startswith("https://"):
+        request.applymarker(
+            pytest.mark.xfail(
+                strict=True,
+                reason="gen-python sets a uri designator to class_model_uri, which takes the importing schema's prefix",
+            )
+        )
+    (tmp_path / "foo.yaml").write_text(SCHEMA.format(designator=designator))
+    (tmp_path / "importing.yaml").write_text(IMPORTING_SCHEMA)
+    schema = str(tmp_path / "importing.yaml")
+    schemaview = SchemaView(schema)
+    model = generate(schema)
+    data = model.Bar(id="ex:bar1", type=value)
+
+    ttl = rdflib_dumper.dumps(data, schemaview=schemaview)
+    assert list(Graph().parse(data=ttl, format="turtle").objects(EX_BAR1, RDF.type)) == [EX_BAR]
+    assert rdflib_loader.loads(ttl, target_class=model.Bar, schemaview=schemaview) == data
+
+
+def test_two_type_designators_on_rdf_type() -> None:
+    """Each record keeps its class when two type designators share rdf:type."""
+    schemaview = SchemaView(TWO_DESIGNATORS)
+    model = PythonGenerator(TWO_DESIGNATORS).compile_module()
+    data = model.Baz(foos=[{"id": "ex:bar1", "type": "ex:Bar"}], quxes=[{"id": "ex:quux1", "kind": "ex:Quux"}])
+
+    ttl = rdflib_dumper.dumps(data, schemaview=schemaview)
+    assert rdflib_loader.loads(ttl, target_class=model.Baz, schemaview=schemaview) == data
+
+
+@pytest.mark.parametrize(
+    "designator,predicate",
+    [
+        pytest.param("    range: uriorcurie", "ex:type", id="uriorcurie"),
+        pytest.param("    range: uriorcurie\n    slot_uri: rdf:type", "a", id="uriorcurie-on-rdf-type"),
+    ],
+)
+def test_type_designator_value_as_literal_curie(designator: str, predicate: str) -> None:
+    """The loader reads a designator value written as a literal CURIE, as older versions of the dumper wrote it."""
+    schema = SCHEMA.format(designator=designator)
+    schemaview = SchemaView(schema)
+    model = PythonGenerator(schema).compile_module()
+    ttl = f"""
+        @prefix ex: <https://example.org/> .
+        @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+        [] a ex:Baz ; ex:foos ex:bar1 .
+        ex:bar1 {predicate} "ex:Bar"^^xsd:anyURI .
+    """
+    loaded = rdflib_loader.loads(ttl, target_class=model.Baz, schemaview=schemaview)
+    assert isinstance(loaded.foos[0], model.Bar)
+    assert loaded.foos[0].type == "ex:Bar"
+
+
+def test_type_designator_value_naming_no_class() -> None:
+    """The loader rejects a designator value that names no class, and quotes the value."""
+    schema = SCHEMA.format(designator="    range: string")
+    schemaview = SchemaView(schema)
+    model = PythonGenerator(schema).compile_module()
+    ttl = """
+        @prefix ex: <https://example.org/> .
+        [] a ex:Baz ; ex:foos ex:bar1 .
+        ex:bar1 ex:type "Qux" .
+    """
+    with pytest.raises(ValueError, match="'Qux' names no class"):
+        rdflib_loader.loads(ttl, target_class=model.Baz, schemaview=schemaview)
