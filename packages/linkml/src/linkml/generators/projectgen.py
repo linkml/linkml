@@ -308,6 +308,8 @@ class ProjectGenerator:
                 # serialize(), not in their constructor; keep this generator's
                 # serialize-only keys out of the constructor call.
                 constructor_args = {k: v for k, v in schema_gen_args.items() if k not in gen_config.serialize_only}
+                # None leaves the level to the logging configuration, which --log_level sets.
+                constructor_args.setdefault("log_level", None)
                 gen = gen_config.generator(local_path, **constructor_args)
 
                 serialize_args = {"mergeimports": config.mergeimports}

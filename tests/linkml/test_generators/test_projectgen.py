@@ -1,3 +1,4 @@
+import logging
 import re
 from dataclasses import dataclass
 
@@ -441,3 +442,19 @@ def test_generate_coerces_a_bare_string_for_excludes_and_includes(tmp_path, sche
 
     assert (tmp_path / "out" / "graphql" / "schema.graphql").is_file()
     assert not (tmp_path / "out" / "schema.py").exists()
+
+
+@pytest.mark.parametrize(
+    ("generator_args", "shown"),
+    [
+        pytest.param({}, True, id="logging-configuration"),
+        pytest.param({"excel": {"log_level": "WARNING"}}, False, id="generator-args"),
+    ],
+)
+def test_generators_follow_the_logging_configuration(tmp_path, schema_path, caplog, generator_args, shown):
+    """--log_level sets up logging for the whole command, so the generators it builds follow
+    that level, not their own default. A log_level in generator_args still wins."""
+    config = ProjectConfiguration(directory=str(tmp_path / "out"), generator_args=generator_args, includes=["excel"])
+    with caplog.at_level(logging.INFO):
+        ProjectGenerator().generate(str(schema_path), config)
+    assert ("The Excel workbook has been written to" in caplog.text) is shown
