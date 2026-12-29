@@ -113,6 +113,7 @@ Others
    excel
    csv
    yaml
+   template
    pandera
 
 Feature Dashboard
