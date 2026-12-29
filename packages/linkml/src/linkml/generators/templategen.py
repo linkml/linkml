@@ -1,23 +1,21 @@
 """Generate a fillable, annotated instance template from a LinkML schema.
 
 The template is a self-documented YAML skeleton of one instance of the root class.
-Every slot becomes a key whose value is a placeholder, followed by an inline comment
-that documents the slot.
 
 Placeholder convention
 ----------------------
 
-* Required slot: a live key whose value is ``<slot_name>``::
+* Required slot: a live key whose value is ``<slot_name>``:
 
-      name: <name>   # required | string | Full name
+      name: <name>   # required | string | [subsets] | description
 
 * Optional slot: also a live key; it is marked ``optional`` in its comment. Delete or comment out the
   entries you do not need (an optional entry is never commented out for you, so that nothing that could
   be filled in is overlooked)::
 
-      age: <age>   # optional | integer | Age in years
+      age: <age>   # optional | integer| [subsets] | Age in years
 
-* Reference to an object defined elsewhere (class range, not inlined)::
+* Reference to an object defined elsewhere (class range, not inlined):
 
       employer: <Organization id>   # required | reference to Organization (id)
 
@@ -35,50 +33,35 @@ Field order
 The fields of a class are listed in the order the LinkML specification gives for code generators
 (``07codegen.md``, "Constructors"):
 
-1. slots with a ``rank`` come first, lowest rank first (``rank`` is LinkML's display-order metaslot; it
-   does not affect semantics). A rank of ``0`` or a negative rank counts as a rank. Slots with the
-   same rank keep the order below;
+1. slots with a ``rank`` come first, lowest rank first. Slots with the same rank keep the order below;
 2. every other slot follows, starting from the root of the ``is_a``/``mixins`` hierarchy and working down to
    the class itself; within one class its ``slots`` come before its ``attributes``.
 
-So an attribute declared in the schema text before the ``slots:`` of the same class is listed *after*
-them, unless it has a ``rank`` (LinkML does not keep the relative position of ``attributes`` and
-``slots`` in the source file). ``rank`` also applies to nested classes, and to ``rank`` set through
-``slot_usage``. Ordering is decided before the ``before_generate_class_slot`` hook runs, so a hook cannot
+Attributes declared in the schema text before the ``slots:`` of the same class are listed *after*
+them, unless it has a ``rank``.
+Ordering is decided before the ``before_generate_class_slot`` hook runs, so a hook cannot
 reorder fields.
 
 Comment layout
 --------------
 
 Each comment is a single line made of the following segments, in this order, joined by `` | ``.
-A segment is omitted when the schema has nothing to say for it:
+A segment is omitted when absent from the schema:
 
 1. ``required`` / ``optional`` / ``optional (default if absent)``
-2. the type (``string``, ``list of integer``, ``reference to Person (id)``, ``string or integer`` for
-   ``any_of``, ...). The name of an enum or of an inlined class is *not* shown (the permissible values
-   and the nested fields say what is needed), so such a field has no type segment, or just ``list`` if it is
-   multivalued
-3. the tags of the slot, comma separated, without a label (the names in ``in_subset``; the LinkML term
-   "subset" is not used in the template). Each tag used is explained once in the legend at the top
-4. the description
-5. ``constraints: minimum_value: .., maximum_value: .., pattern: ..``
-6. ``allowed values: ..`` (the permissible values of an enum range)
-7. ``examples: ..`` (at most ``max_examples`` of them)
-8. ``rules: ..`` (the class rules that make this slot required or absent, comma separated; see below)
+2. the type (``string``, ``list of integer``, ``reference to ClassName (id)``, ``string or integer`` for
+   ``any_of``, ...).
+3. the subsets/tags of the slot, comma separated, without a label. Subsets are at the top of the template in the legend.
+4. ``constraints: minimum_value: .., maximum_value: .., pattern: ..``
+5. ``allowed values: ..`` (the permissible values of an enum range)
+6. ``examples: ..`` (at most ``max_examples`` of them)
+7. ``rules: ..`` (the class rules that make this slot required or absent, comma separated; see below)
 
 Tag legend
 ----------
 
 If any slot in the template has ``in_subset`` values, the template starts with a legend that lists each tag
-used, with the description of the subset from the schema (in the schema's order)::
-
-    # Tags used in the comments below:
-    #   required: Required for all datacards.
-    #   if_applicable: Optional, but recommended.
-
-Only subsets that occur on a slot of the template are listed. A tag whose subset has no description (or is not
-defined in the schema) is listed by name. Legend descriptions are wrapped like comments and are cut by
-``max_description_length`` like field descriptions.
+used, with the description of the subset from the schema (in the schema's order):
 
 Rules
 -----
@@ -87,8 +70,8 @@ A class ``rules`` entry with ``preconditions`` and ``postconditions`` says that 
 The rule is shown on the slot it *affects* (the one in the postconditions), as the last segment of its
 comment, ``rules: `` followed by the rules for that slot separated by commas::
 
-    authors:  # optional | ... | rules: authors required when release_status = Approved, authors required when ...
-    person:  # optional | ... | rules: absent if organization is PRESENT
+    num_wheels:  # optional | ... | rules: num_wheels required when vehicle_type is one of car or bike
+    engine_type:  # optional | ... | rules: absent if vehicle_type is horse
 
 Two forms, by what the preconditions test:
 
@@ -181,6 +164,7 @@ import logging
 import os
 import sys
 import textwrap
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import ClassVar, Literal
 
@@ -433,8 +417,9 @@ class TemplateGenerator(Generator, LifecycleMixin):
 
     This generator fires the following :class:`.LifecycleMixin` methods:
 
-    * :meth:`.LifecycleMixin.before_generate_schema` -- once, with the schema, before anything is built.
-      A hook may modify the schema in place, or return a different one, which is then used.
+    * :meth:`.LifecycleMixin.before_generate_schema` -- once, with a private copy of the schema, before
+      anything is built. A hook may modify that copy in place, or return a different schema, which is then
+      used. The caller's schema (``self.schemaview``) is never modified.
     * :meth:`.LifecycleMixin.before_generate_class` -- for the root class and for each class
       rendered as a nested object, with the class from the schema.
     * :meth:`.LifecycleMixin.before_generate_class_slot` -- for each slot of each such class, with the
@@ -466,6 +451,9 @@ class TemplateGenerator(Generator, LifecycleMixin):
 
     _ifabsent_processor: TemplateIfAbsentProcessor | None = field(default=None, init=False, repr=False)
 
+    _view: SchemaView | None = field(default=None, init=False, repr=False)
+    """The private copy of the schema the current :meth:`serialize` call builds from."""
+
     _used_tags: dict[str, None] = field(default_factory=dict, init=False, repr=False)
     """Names of the subsets (tags) on the slots built so far, in order of first use."""
 
@@ -480,12 +468,21 @@ class TemplateGenerator(Generator, LifecycleMixin):
                 f"max_description_length must be greater than {len(ELLIPSIS)}, got {self.max_description_length}"
             )
 
+    @property
+    def view(self) -> SchemaView:
+        """The schema view the template is built from.
+
+        During :meth:`serialize` this is a private copy of the schema (see there); otherwise it is
+        ``self.schemaview``, which is only ever read.
+        """
+        return self._view if self._view is not None else self.schemaview
+
     def root_class(self) -> ClassDefinition:
         """Return the class the template instantiates.
 
         :raises ValueError: if ``top_class`` is unknown, or no class is a ``tree_root``.
         """
-        sv = self.schemaview
+        sv = self.view
         if self.top_class:
             cls = sv.get_class(self.top_class)
             if cls is None:
@@ -503,7 +500,7 @@ class TemplateGenerator(Generator, LifecycleMixin):
         ancestor that introduces them (mixins and parents before the class itself); within a class, ``slots``
         come before ``attributes``, each in schema order.
         """
-        sv = self.schemaview
+        sv = self.view
         names: list[str] = []
         for ancestor_name in reversed(sv.class_ancestors(class_name)):
             ancestor = sv.get_class(ancestor_name)
@@ -523,7 +520,7 @@ class TemplateGenerator(Generator, LifecycleMixin):
         :param omit_slot: name of a slot to leave out (the identifier of a class rendered as a dictionary
             value, since it is the dictionary key).
         """
-        sv = self.schemaview
+        sv = self.view
         cls = self.before_generate_class(sv.get_class(class_name), sv)
         visiting = visiting | {cls.name}
         fields = []
@@ -539,7 +536,7 @@ class TemplateGenerator(Generator, LifecycleMixin):
 
         ``any_of`` wins over ``range`` (an induced slot with ``any_of`` still carries the default range).
         """
-        sv = self.schemaview
+        sv = self.view
         if slot.any_of:
             return "union"
         if slot.range in sv.all_classes():
@@ -561,7 +558,7 @@ class TemplateGenerator(Generator, LifecycleMixin):
         self, slot: SlotDefinition, cls: ClassDefinition, visiting: frozenset[str], rule_texts: dict[str, list[str]]
     ) -> TemplateField:
         """Build the template field for one slot of ``cls``; ``rule_texts`` are the rules of ``cls`` by slot name."""
-        sv = self.schemaview
+        sv = self.view
         self._used_tags.update(dict.fromkeys(slot.in_subset))
         rules = rule_texts.get(slot.name, [])
         key = slot.alias or slot.name
@@ -612,11 +609,11 @@ class TemplateGenerator(Generator, LifecycleMixin):
 
     def range_name(self, slot: SlotDefinition) -> str:
         """Return the name of the (type or enum) range of a slot, falling back to the schema default range."""
-        return slot.range or self.schemaview.schema.default_range or "string"
+        return slot.range or self.view.schema.default_range or "string"
 
     def slot_key(self, slot_name: str) -> str:
         """Return the YAML key of a slot given by name: its alias if it has one."""
-        slot = self.schemaview.get_slot(slot_name, attributes=True)
+        slot = self.view.get_slot(slot_name, attributes=True)
         return slot.alias if slot is not None and slot.alias else slot_name
 
     @staticmethod
@@ -768,7 +765,7 @@ class TemplateGenerator(Generator, LifecycleMixin):
 
         See "Rules" in the module documentation for the wording.
         """
-        sv = self.schemaview
+        sv = self.view
         texts: dict[str, list[str]] = {}
         for ancestor_name in sv.class_ancestors(cls.name):
             for rule in sv.get_class(ancestor_name).rules:
@@ -787,7 +784,7 @@ class TemplateGenerator(Generator, LifecycleMixin):
         ``max_description_length`` if that is set.  The result is one line; wrapping it onto several lines happens
         when it is rendered.
         """
-        sv = self.schemaview
+        sv = self.view
         segments = [label, type_text]
         if slot.in_subset:
             segments.append(", ".join(slot.in_subset))
@@ -855,7 +852,7 @@ class TemplateGenerator(Generator, LifecycleMixin):
         """
         if not self._used_tags:
             return []
-        subsets = self.schemaview.all_subsets()
+        subsets = self.view.all_subsets()
         tags = [name for name in subsets if name in self._used_tags]
         tags += [name for name in self._used_tags if name not in subsets]
         lines = ["# Tags used in the comments below:"]
@@ -867,13 +864,20 @@ class TemplateGenerator(Generator, LifecycleMixin):
         return [*lines, ""]
 
     def serialize(self, **kwargs) -> str:
-        """Return the template as YAML."""
-        schema = self.before_generate_schema(self.schemaview.schema, self.schemaview)
-        if schema is not self.schemaview.schema:
-            self.schemaview = SchemaView(schema, importmap=self.importmap, base_dir=self.base_dir)
+        """Return the template as YAML.
+
+        The template is built from a private copy of the schema, so hooks may modify what they are given
+        without affecting ``self.schemaview`` (shared with the caller and with any other generator run on it),
+        and running ``serialize`` twice gives the same result.
+        """
+        view = SchemaView(deepcopy(self.schemaview.schema), importmap=self.importmap, base_dir=self.base_dir)
+        schema = self.before_generate_schema(view.schema, view)
+        if schema is view.schema:
+            view.set_modified()  # the hook may have changed the schema in place: drop SchemaView's caches
         else:
-            self.schemaview.set_modified()
-        self._ifabsent_processor = TemplateIfAbsentProcessor(self.schemaview)
+            view = SchemaView(schema, importmap=self.importmap, base_dir=self.base_dir)
+        self._view = view
+        self._ifabsent_processor = TemplateIfAbsentProcessor(self.view)
         root = self.root_class()
         lines = [
             f"# Instance template for {root.name}",

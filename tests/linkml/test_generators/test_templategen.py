@@ -21,6 +21,7 @@ from linkml.generators.templategen import (
     wrap_comment,
     yaml_str,
 )
+from linkml_runtime.dumpers import yaml_dumper
 from linkml_runtime.linkml_model.meta import ClassDefinition, SchemaDefinition, SlotDefinition
 
 pytestmark = pytest.mark.templategen
@@ -844,6 +845,134 @@ def test_before_generate_class_slot_receives_each_slot_with_its_class_and_can_ch
     lines = Hooked(schema(HOOK_SCHEMA)).serialize().splitlines()
     assert seen == [("Outer", "a"), ("Outer", "inner"), ("Inner", "x")]
     assert lines[-1] == "  x: <x>  # optional | string | changed by hook"
+
+
+# hooks work on a private copy of the schema: they must never change the caller's schema
+
+
+def dumped(generator: TemplateGenerator) -> str:
+    """Return the caller's schema (``generator.schemaview``) as YAML, to compare before and after."""
+    return yaml_dumper.dumps(generator.schemaview.schema)
+
+
+def test_before_generate_schema_hook_gets_a_private_copy_of_the_schema():
+    seen = {}
+
+    class Hooked(TemplateGenerator):
+        def before_generate_schema(self, schema, sv):
+            seen.update(schema=schema, view=sv)
+            return schema
+
+    generator = Hooked(schema(HOOK_SCHEMA))
+    generator.serialize()
+    assert seen["schema"] is not generator.schemaview.schema
+    assert seen["view"] is not generator.schemaview
+    assert seen["view"].schema is seen["schema"]
+
+
+def test_modifying_the_schema_in_before_generate_schema_leaves_the_callers_schema_alone():
+    class Hooked(TemplateGenerator):
+        def before_generate_schema(self, schema, sv):
+            schema.classes["Outer"].attributes["a"].required = False
+            schema.classes["Outer"].description = "changed"
+            del schema.classes["Inner"]
+            return schema
+
+    generator = Hooked(schema(HOOK_SCHEMA))
+    before = dumped(generator)
+    generator.serialize()
+    assert dumped(generator) == before
+    assert generator.schemaview.get_class("Inner") is not None
+    assert generator.schemaview.induced_slot("a", "Outer").required
+
+
+def test_returning_a_different_schema_does_not_replace_the_callers_schema():
+    class Hooked(TemplateGenerator):
+        def before_generate_schema(self, schema, sv):
+            other = SchemaDefinition(id="https://example.org/o", name="o", default_range="string")
+            other.classes["Only"] = ClassDefinition("Only", tree_root=True, attributes={"z": {"name": "z"}})
+            return other
+
+    generator = Hooked(schema(HOOK_SCHEMA))
+    before = dumped(generator)
+    assert generator.serialize().splitlines()[0] == "# Instance template for Only"
+    assert dumped(generator) == before
+    assert generator.schemaview.get_class("Outer") is not None
+
+
+def test_modifying_a_class_in_before_generate_class_leaves_the_callers_schema_alone():
+    class Hooked(TemplateGenerator):
+        def before_generate_class(self, cls, sv):
+            if cls.name == "Outer":
+                cls.attributes["a"].required = False
+                cls.attributes["extra"] = SlotDefinition("extra", required=True)
+            return cls
+
+    generator = Hooked(schema(HOOK_SCHEMA))
+    before = dumped(generator)
+    lines = generator.serialize().splitlines()
+    assert dumped(generator) == before
+    assert generator.schemaview.get_class("Outer").attributes.get("extra") is None
+    assert generator.schemaview.induced_slot("a", "Outer").required
+    assert not [line for line in lines if line.startswith("a: <a>  # required")]  # ... but the hook took effect
+
+
+def test_modifying_a_slot_in_before_generate_class_slot_leaves_the_callers_schema_alone():
+    class Hooked(TemplateGenerator):
+        def before_generate_class_slot(self, slot, cls, sv):
+            slot.required = False
+            slot.description = "changed"
+            return slot
+
+    generator = Hooked(schema(HOOK_SCHEMA))
+    before = dumped(generator)
+    generator.serialize()
+    assert dumped(generator) == before
+    assert generator.schemaview.induced_slot("a", "Outer").description is None
+
+
+def test_serialize_is_repeatable_even_when_a_hook_modifies_the_schema():
+    class Hooked(TemplateGenerator):
+        def before_generate_schema(self, schema, sv):
+            slot = schema.classes["Outer"].attributes["a"]
+            slot.required = not slot.required  # would flip on every run if the hook saw a shared schema
+            return schema
+
+    generator = Hooked(schema(HOOK_SCHEMA))
+    assert generator.serialize() == generator.serialize()
+
+
+def test_generators_sharing_a_schema_do_not_see_each_others_hook_changes():
+    class Hooked(TemplateGenerator):
+        def before_generate_schema(self, schema, sv):
+            schema.classes["Outer"].attributes["a"].required = False
+            return schema
+
+    plain = TemplateGenerator(schema(HOOK_SCHEMA))
+    hooked = Hooked(plain.schemaview.schema)
+    assert hooked.serialize() != plain.serialize()
+    assert "a: <a>  # required | string" in plain.serialize().splitlines()
+
+
+def test_imports_are_still_resolved_in_the_private_copy(tmp_path):
+    base = """\
+id: https://example.org/base
+name: base
+imports:
+  - linkml:types
+default_range: string
+classes:
+  Base:
+    abstract: true
+    attributes:
+      inherited: {required: true}
+"""
+    (tmp_path / "base.yaml").write_text(base)
+    main = schema("classes:\n  A:\n    tree_root: true\n    is_a: Base\n").replace(
+        "  - linkml:types", "  - linkml:types\n  - base"
+    )
+    (tmp_path / "main.yaml").write_text(main)
+    assert "inherited: <inherited>  # required | string" in TemplateGenerator(str(tmp_path / "main.yaml")).serialize()
 
 
 def test_hooks_do_nothing_by_default():
