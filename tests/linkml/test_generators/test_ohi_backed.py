@@ -1,9 +1,10 @@
 """Tests for the shared utilities behind ohi LinkML backed generators.
 
-These cover schema loading, reuse and release.
+These cover schema loading, reuse and release, and the log level.
 """
 
 import builtins
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
@@ -16,6 +17,7 @@ from linkml.generators.common.ohi import (
     bindings,
     build_info,
 )
+from linkml.generators.ossiegen import OssieGenerator
 from linkml.utils.generator_base import GeneratorBase
 from linkml_runtime import SchemaView
 
@@ -40,6 +42,12 @@ classes:
     description: Something
 """
 """A schema with no relative imports."""
+
+TWO_TREE_ROOTS_SCHEMA = f"""{INLINE_SCHEMA}    tree_root: true
+  Other:
+    tree_root: true
+"""
+"""A schema that ohi LinkML loads and reports an error for."""
 
 
 @dataclass
@@ -163,6 +171,19 @@ def test_context_manager_releases_the_schema():
         generator.serialize()
         assert generator._ohi_schema is not None
     assert generator._ohi_schema is None
+
+
+@pytest.mark.parametrize("quiet_generator", [OssieGenerator, _CountingGenerator], ids=["other_class", "same_class"])
+def test_log_level_leaves_later_generators_alone(quiet_generator, caplog):
+    """log_level=ERROR hides what ohi LinkML reports to that generator, not to a later one.
+
+    The later generator gets log_level=None, as the command line passes it.
+    """
+    with caplog.at_level(logging.WARNING):
+        quiet_generator(TWO_TREE_ROOTS_SCHEMA, log_level=logging.ERROR).serialize()
+        assert "ohi LinkML reported" not in caplog.text
+        _CountingGenerator(TWO_TREE_ROOTS_SCHEMA, log_level=None).serialize()
+    assert "ohi LinkML reported" in caplog.text
 
 
 def test_generatorversion_comes_from_the_bindings():

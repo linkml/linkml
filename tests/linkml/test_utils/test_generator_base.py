@@ -99,9 +99,7 @@ class _MinimalGenerator(GeneratorBase):
     valid_formats: ClassVar[list[str]] = ["json", "yaml"]
 
     def __post_init__(self) -> None:
-        if not self.logger:
-            self.logger = logging.getLogger(__name__)
-        self._init_common()
+        self._init_common(logging.getLogger(__name__))
 
     def serialize(self, **kwargs) -> str:
         return self.schema
@@ -130,6 +128,14 @@ def test_log_level_is_applied():
     logger = logging.getLogger("test_generator_base.level")
     _MinimalGenerator("x", log_level=logging.DEBUG, logger=logger)
     assert logger.level == logging.DEBUG
+
+
+def test_log_level_without_a_logger_stays_with_the_class():
+    """The level goes on a logger named after the class, not on the module's own logger."""
+    generator = _MinimalGenerator("x", log_level=logging.ERROR)
+    assert generator.logger.name == f"{__name__}._MinimalGenerator"
+    assert generator.logger.level == logging.ERROR
+    assert logging.getLogger(__name__).level == logging.NOTSET
 
 
 def test_no_metadata_drops_the_source_file_details():
