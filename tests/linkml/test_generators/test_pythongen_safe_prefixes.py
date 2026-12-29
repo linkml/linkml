@@ -138,6 +138,13 @@ def test_prefix_to_python_var_matches(prefix: str, expected: str) -> None:
     assert _prefix_to_python_var(prefix) == expected
 
 
+@pytest.mark.parametrize("prefix", ["a b", "a(b)", "a=b", "a\nb", 'a"b'])
+def test_prefix_that_cannot_be_a_name_is_refused(prefix: str) -> None:
+    """A prefix with other characters than letters, digits, ``.``, ``-`` and ``_`` has no Python name."""
+    with pytest.raises(ValueError, match="cannot be turned into a Python variable name"):
+        _prefix_to_python_var(prefix)
+
+
 # ---------------------------------------------------------------------------
 # Integration tests: end-to-end code generation and compilation
 #
