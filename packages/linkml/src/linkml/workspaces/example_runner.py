@@ -267,10 +267,14 @@ class ExampleRunner:
             for k, v in dict_obj.items():
                 if v is not None:
                     islot = sv.induced_slot(k, target_class)
-                    if islot.range not in sv.all_classes() and self._union_class_ranges(islot):
+                    if (
+                        not islot.multivalued
+                        and islot.range not in sv.all_classes()
+                        and self._union_class_ranges(islot)
+                    ):
                         # The range is a union such as exactly_one_of: [{range: A}, {range: B}].
                         # The generated class decides which member class the value is, so the
-                        # value is passed on as it is.
+                        # value is passed on as it is. PythonGenerator only expands scalar unions.
                         v2 = v
                     # if slot is a dictionary, repeat key in dictionary value object
                     elif islot.multivalued and islot.inlined and not islot.inlined_as_list:

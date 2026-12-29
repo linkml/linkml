@@ -187,3 +187,31 @@ def test_example_runner_union_class_ranges(tmp_path, union):
     runner.process_examples()
     assert runner.summary.outputs == ["TopClass-001.yaml", "TopClass-001.json", "TopClass-001.ttl"]
     assert "<https://example.org/union-ranges/Class1>" in (output_dir / "TopClass-001.ttl").read_text()
+
+
+@pytest.mark.parametrize("union", ["exactly_one_of", "any_of"])
+def test_example_runner_multivalued_union_class_ranges(tmp_path, union):
+    """Multivalued unions are not expanded by PythonGenerator.
+
+    Keep the existing load-time failure instead of stringifying dictionaries
+    and failing later when writing RDF.
+    """
+    schema_path = tmp_path / "schema.yaml"
+    schema_path.write_text(
+        UNION_RANGE_SCHEMA.format(union=union).replace("      attr1:\n", "      attr1:\n        multivalued: true\n")
+    )
+    examples_dir = tmp_path / "examples"
+    examples_dir.mkdir()
+    (examples_dir / "TopClass-001.yaml").write_text("attr1:\n  - attr2: somestring\n")
+    output_dir = tmp_path / "output"
+    runner = ExampleRunner(
+        schemaview=SchemaView(str(schema_path)),
+        input_directory=examples_dir,
+        counter_example_input_directory=tmp_path / "counter_examples",
+        output_directory=output_dir,
+    )
+
+    with pytest.raises(ValueError, match="Cannot determine single target class"):
+        runner.process_examples()
+    assert runner.summary.outputs == []
+    assert list(output_dir.iterdir()) == []
