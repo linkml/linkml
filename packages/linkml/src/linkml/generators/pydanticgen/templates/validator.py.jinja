@@ -1,6 +1,6 @@
 @field_validator('{{name}}')
     def pattern_{{name}}(cls, v):
-        pattern=re.compile(r"{{pattern}}")
+        pattern=re.compile({{ pattern | pyregex }})
         if isinstance(v, list):
             for element in v:
                 if isinstance(element, str) and not pattern.search(element):
