@@ -15,7 +15,6 @@ from tests.linkml_runtime.test_loaders_dumpers.models import ordered_list as mod
 SCHEMA = Path(__file__).parent / "models" / "ordered_list.yaml"
 
 
-
 @pytest.mark.parametrize("fmt", ["turtle", "ttl", "rdf"])
 def test_loader_accepts_turtle_format_aliases(fmt):
     """The loader accepts the ttl/rdf aliases LinkML uses for Turtle data."""
