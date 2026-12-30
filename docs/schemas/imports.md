@@ -40,6 +40,34 @@ If you include relative paths and make a release of your schema be
 sure that the imported modules are accessible and follow the same
 paths
 
+## Prefixes of imported schemas
+
+A CURIE is expanded with the prefixes of the schema that contains it. An import can therefore use a
+prefix for another namespace than your schema does:
+
+```yaml
+prefixes:
+  linkml: https://w3id.org/linkml/
+  schema: https://schema.org/
+
+imports:
+  - linkml:types   # declares schema: http://schema.org/
+
+classes:
+  Person:
+    class_uri: schema:Person   # https://schema.org/Person
+```
+
+In generated files the name belongs to the importing schema. The URIs that the import writes with
+this name are given in full.
+
+The same holds for `imports`: `core:types` in an import is looked up with the prefix `core` of that
+import. To read local copies of published schemas, use the option `--importmap` of the
+generators rather than another namespace for the prefix in your own schema.
+
+Declare every prefix that a schema uses in that schema. A prefix that only an import declares can
+change its meaning with the imports.
+
 ## Making merged files for distribution
 
 Sometimes it can be convenient to *merge imports* prior to

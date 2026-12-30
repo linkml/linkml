@@ -4,6 +4,7 @@ import warnings
 from collections import OrderedDict
 from collections.abc import Iterator, Mapping
 from copy import deepcopy
+from functools import partial
 from pathlib import Path
 from typing import Any, TextIO, cast
 from urllib.parse import urlparse
@@ -30,6 +31,7 @@ from linkml_runtime.utils.context_utils import parse_import_map
 from linkml_runtime.utils.formatutils import camelcase, mangled_attribute_name, sfx, underscore
 from linkml_runtime.utils.metamodelcore import Bool
 from linkml_runtime.utils.namespaces import Namespaces
+from linkml_runtime.utils.prefix_scope import expand_import, prefix_map, scope_imports, scope_prefixes
 from linkml_runtime.utils.yamlutils import TypedNode
 
 # Namespace given to a prefix that is used but not declared; not a declaration of the schema.
@@ -101,6 +103,15 @@ class SchemaLoader:
             )
             self.metadata = emit_metadata
 
+    def _keeps_curie(self, schema: SchemaDefinition, name: str) -> bool:
+        """Return whether the import *name* of *schema* stays a CURIE when *schema* loses the prefix.
+
+        This is so if the importmap has the import or its prefix, or if the prefix stands for a relative path:
+        a path would be resolved from the folder of the schema's own import name, which can be a CURIE.
+        """
+        mapped = name in self.importmap or name.partition(":")[0] in self.importmap
+        return mapped or expand_import(schema, name) is None
+
     def _resolve_string_import(self, mapped: str) -> "str | dict[str, Any]":
         """Expand CURIEs and re-apply the importmap to a string import target.
 
@@ -140,6 +151,7 @@ class SchemaLoader:
             self.namespaces.add_prefixmap(cmap, include_defaults=False)
 
         # Process imports
+        taken = prefix_map(self.schema)
         for imp in self.schema.imports:
             mapped = self.importmap.get(str(imp), imp)  # Import map may use CURIE
             # Path/CURIE manipulation only applies to string values; dict values are
@@ -182,6 +194,8 @@ class SchemaLoader:
                 #                            f"{self.loaded[import_schemadefinition.id][0]} : {loaded_schema[0]}")
             else:
                 self.loaded[import_schemadefinition.id] = loaded_schema
+                scope_imports(import_schemadefinition, taken, partial(self._keeps_curie, import_schemadefinition))
+                scope_prefixes(import_schemadefinition, taken)
                 merge_schemas(
                     self.schema,
                     import_schemadefinition,

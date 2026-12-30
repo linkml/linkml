@@ -1475,12 +1475,18 @@ version = {python_string(self.schema.version) if self.schema.version else None}
         if ns == "":
             ns = "DEFAULT_"
         if ns is None:
-            return '"str(uriorcurie)"', None
+            return f"URIRef({python_string(str(uriorcurie))})", None
         safe_ns = _safe_python_identifier(ns)
         return (
             safe_ns + (f".{ln}" if ln.isidentifier() and not keyword.iskeyword(ln) else f"[{ln!r}]"),
             safe_ns + f".curie({ln!r})",
         )
+
+    def _uri_expression(self, uri_or_curie: str) -> str:
+        """Return the Python expression for a URI: a member of its namespace, or a ``URIRef`` if no prefix fits."""
+        uri = self.namespaces.uri_for(uri_or_curie)
+        member = self.namespaces.curie_for(uri, default_ok=False, pythonform=True)
+        return member or f"URIRef({python_string(str(uri))})"
 
     def gen_slotdefs(self) -> str:
         if self.gen_slots:
@@ -1505,11 +1511,7 @@ version = {python_string(self.schema.version) if self.schema.version else None}
         else:
             rnge, _ = self.range_cardinality(slot, self.schema.classes[slot.domain] if slot.domain else None, True)
         if slot.mappings:
-            map_texts = [
-                self.namespaces.curie_for(self.namespaces.uri_for(m), default_ok=True, pythonform=True)
-                for m in slot.mappings
-                if m != slot.slot_uri
-            ]
+            map_texts = [self._uri_expression(m) for m in slot.mappings if m != slot.slot_uri]
         else:
             map_texts = []
         if map_texts:
@@ -1561,11 +1563,7 @@ class {enum_name}(EnumDefinitionImpl):
     def gen_enum_definition(self, enum: EnumDefinition, enum_name: str) -> str:
         enum_desc = self.process_multiline_string(enum.description, "\t\tdescription=") if enum.description else None
         desc = f"{enum_desc},\n" if enum.description else ""
-        enum_code_set = (
-            self.namespaces.curie_for(self.namespaces.uri_for(enum.code_set), default_ok=False, pythonform=True)
-            if enum.code_set
-            else None
-        )
+        enum_code_set = self._uri_expression(enum.code_set) if enum.code_set else None
         cs = f"\t\tcode_set={enum_code_set},\n" if enum_code_set else ""
         tag = f"\t\tcode_set_tag={python_string(enum.code_set_tag)},\n" if enum.code_set_tag else ""
         ver = f"\t\tcode_set_version={python_string(enum.code_set_version)},\n" if enum.code_set_version else ""
@@ -1649,10 +1647,7 @@ class {enum_name}(EnumDefinitionImpl):
         if pv.description:
             pv_attrs.append(f"{self.process_multiline_string(pv.description, f'{indent_str}description=')}")
         if pv.meaning:
-            pv_meaning = self.namespaces.curie_for(
-                self.namespaces.uri_for(pv.meaning), default_ok=False, pythonform=True
-            )
-            pv_attrs.append(f"{indent_str}meaning={pv_meaning}")
+            pv_attrs.append(f"{indent_str}meaning={self._uri_expression(pv.meaning)}")
 
         return "PermissibleValue(\n" + ",\n".join(pv_attrs) + ")"
 
