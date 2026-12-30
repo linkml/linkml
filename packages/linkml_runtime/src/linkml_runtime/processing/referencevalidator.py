@@ -78,6 +78,18 @@ XSD_OR_BASE_TO_PYTHON = {
     "xsd:time": (str, datetime.time, XSDTime),
 }
 
+# Python type mapping, for types whose URI is not one of the above, such as linkml:DateOrDatetime
+BASE_TO_PYTHON = {
+    "str": XSD_OR_BASE_TO_PYTHON["xsd:string"],
+    "int": XSD_OR_BASE_TO_PYTHON["xsd:integer"],
+    "float": XSD_OR_BASE_TO_PYTHON["xsd:float"],
+    "Bool": XSD_OR_BASE_TO_PYTHON["xsd:boolean"],
+    "Decimal": XSD_OR_BASE_TO_PYTHON["xsd:decimal"],
+    "XSDDateTime": XSD_OR_BASE_TO_PYTHON["xsd:dateTime"],
+    "XSDDate": XSD_OR_BASE_TO_PYTHON["xsd:date"],
+    "XSDTime": XSD_OR_BASE_TO_PYTHON["xsd:time"],
+}
+
 
 def _is_list_of_lists(x: Any) -> bool:
     """
@@ -822,6 +834,8 @@ class ReferenceValidator:
             expected_python_type = XSD_OR_BASE_TO_PYTHON[target.base]
         elif target.uri in XSD_OR_BASE_TO_PYTHON:
             expected_python_type = XSD_OR_BASE_TO_PYTHON[target.uri]
+        elif target.base in BASE_TO_PYTHON:
+            expected_python_type = BASE_TO_PYTHON[target.base]
         else:
             report.add_problem(ConstraintType.UnmappedTypeConstraint, target.name, input_object)
             return output_value
