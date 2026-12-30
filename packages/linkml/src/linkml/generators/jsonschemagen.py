@@ -1055,16 +1055,16 @@ class JsonSchemaGenerator(Generator, LifecycleMixin):
         else:
             prop_name = self.aliased_slot_name(slot)
         prop = self.get_subschema_for_slot(slot, include_null=self.include_null, cls=cls)
-        prop = self.after_generate_class_slot(
-            SlotResult.model_construct(schema_=prop, source=slot), cls, self.schemaview
-        ).schema_
-        subschema.add_property(prop_name, prop, value_required=value_required, value_disallowed=value_disallowed)
-
         if slot.designates_type:
             if "uriorcurie" in self.schemaview.type_ancestors(slot.range):
                 prop["enum"] = get_uriorcurie_type_designator_values(self.schemaview, cls)
             else:
                 prop["enum"] = [get_type_designator_value(self.schemaview, slot, cls)]
+
+        prop = self.after_generate_class_slot(
+            SlotResult.model_construct(schema_=prop, source=slot), cls, self.schemaview
+        ).schema_
+        subschema.add_property(prop_name, prop, value_required=value_required, value_disallowed=value_disallowed)
 
     def get_additional_properties(self, cls: ClassDefinition) -> bool | JsonSchema:
         """
