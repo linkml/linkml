@@ -267,7 +267,9 @@ class RDFLibLoader(Loader):
                 raise ValueError(
                     f"Cannot map Literal {o} to a slot {slot.name} whose range {slot.range} is not a type;"
                 )
-            return o.value
+            # rdflib yields None for a literal it cannot map to a Python value (e.g. rdf:langString
+            # without a language tag, or an ill-typed literal); keep the lexical form, don't drop it.
+            return str(o) if o.value is None else o.value
         elif isinstance(o, BNode):
             if self._range_term_kind(slot, schemaview) in (TermKind.BLANK_NODE, TermKind.BLANK_NODE_OR_IRI):
                 return f"_:{o}"
