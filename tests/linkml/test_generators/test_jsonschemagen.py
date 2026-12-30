@@ -2106,3 +2106,24 @@ classes:
     generated = json.loads(JsonSchemaGenerator(str(schema_file)).serialize())
 
     assert generated["$defs"]["MyClass"]["properties"]["value"]["type"] == ["string", "null"]
+
+
+@pytest.mark.parametrize("metadata", [True, False])
+def test_metadata_flag_controls_version_keys(metadata):
+    """``metamodel_version`` and ``version`` are not JSON Schema keywords, so ``--no-metadata`` leaves them out.
+
+    Regression test for https://github.com/linkml/linkml/issues/2610
+    """
+    schema = """
+id: https://example.org/versioned
+name: versioned
+version: 1.0.0
+classes:
+  MyClass: {}
+"""
+    with_metadata = json.loads(JsonSchemaGenerator(schema).serialize())
+    generated = json.loads(JsonSchemaGenerator(schema, metadata=metadata).serialize())
+
+    version_keys = {"metamodel_version", "version"}
+    assert version_keys & generated.keys() == (version_keys if metadata else set())
+    assert generated == {k: v for k, v in with_metadata.items() if metadata or k not in version_keys}
