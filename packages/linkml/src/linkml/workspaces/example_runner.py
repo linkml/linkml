@@ -156,7 +156,7 @@ class ExampleRunner:
         if not found_counter_examples:
             logger.warning(f"No counter examples found in {counter_example_dir}")
 
-    def example_source_inputs(self, class_name: str = None) -> list[str]:
+    def example_source_inputs(self, class_name: str | None = None) -> list[str]:
         """
         Get the list of example source inputs.
 
