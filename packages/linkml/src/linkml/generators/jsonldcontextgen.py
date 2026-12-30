@@ -207,10 +207,14 @@ class ContextGenerator(Generator):
 
         if self.emit_frame and self.frame_body and output:
             root_name = None
-            for cname, c in self.schema.classes.items():
-                if getattr(c, "tree_root", False):
-                    root_name = cname
-                    break
+            roots = [cname for cname, c in self.schema.classes.items() if getattr(c, "tree_root", False)]
+            if roots:
+                root_name = roots[0]
+                if len(roots) > 1:
+                    self.logger.warning(
+                        f"Multiple tree_root classes; using {root_name!r} for the frame and ignoring "
+                        f"{', '.join(map(repr, roots[1:]))}."
+                    )
             if root_name is None and self.schema.classes:
                 root_name = next(iter(self.schema.classes))
 

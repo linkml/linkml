@@ -1,3 +1,4 @@
+import logging
 import os
 from collections import defaultdict
 
@@ -7,6 +8,8 @@ from linkml_runtime.linkml_model.meta import ClassDefinitionName, SlotDefinition
 from linkml_runtime.loaders import CSVLoader, JSONLoader, RDFLibLoader, TSVLoader, YAMLLoader
 from linkml_runtime.loaders.loader_root import Loader
 from linkml_runtime.utils.schemaview import SchemaView
+
+logger = logging.getLogger(__name__)
 
 dumpers_loaders = {
     "yml": (YAMLDumper, YAMLLoader),
@@ -73,9 +76,14 @@ def infer_root_class(sv: SchemaView) -> ClassDefinitionName | None:
     If a class is explicitly designated with tree_root, use this.
     Otherwise use the class that is not referenced as a range in any other class.
     """
-    for c in sv.all_classes().values():
-        if c.tree_root:
-            return c.name
+    roots = [c.name for c in sv.all_classes().values() if c.tree_root]
+    if roots:
+        if len(roots) > 1:
+            logger.warning(
+                f"Multiple tree_root classes; using {roots[0]!r} and ignoring {', '.join(map(repr, roots[1:]))}. "
+                "Specify a target class to choose another."
+            )
+        return roots[0]
     refs = defaultdict(int)
     for cn in sv.all_classes().keys():
         for sn in sv.class_slots(cn):

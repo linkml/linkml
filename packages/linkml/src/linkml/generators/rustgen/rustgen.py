@@ -428,11 +428,11 @@ class RustGenerator(Generator, LifecycleMixin):
 
         local_classes = [cls for cls in class_defs if is_local(cls) and not getattr(cls, "mixin", False)]
 
-        for cls in local_classes:
-            if getattr(cls, "tree_root", False):
-                return cls
-
-        return None
+        roots = [cls for cls in local_classes if getattr(cls, "tree_root", False)]
+        if len(roots) > 1:
+            ignored = ", ".join(repr(c.name) for c in roots[1:])
+            self.logger.warning(f"Multiple tree_root classes; using {roots[0].name!r} and ignoring {ignored}.")
+        return roots[0] if roots else None
 
     def generate_type(self, type_: TypeDefinition) -> TypeResult:
         type_ = self.before_generate_type(type_, self.schemaview)
