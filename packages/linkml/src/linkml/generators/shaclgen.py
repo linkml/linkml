@@ -938,11 +938,15 @@ def add_simple_data_type(func: Callable, r: ElementName) -> None:
     default=None,
     show_default=True,
     help=(
-        "Template string for sh:message on each property shape. "
-        "Placeholders: {name} (slot name), {title} (slot title or name), "
-        "{description} (slot description), {comments} (slot comments joined with '; '), "
-        "{class} (class name), {path} (fully-expanded property IRI). "
-        'Example: "{name} ({class}): {description} [{comments}]"'
+        "Template string for sh:message on each property shape. Placeholders:\n\n"
+        "\b\n"
+        "- {name}: slot name\n"
+        "- {title}: slot title, or the name if there is none\n"
+        "- {description}: slot description\n"
+        "- {comments}: slot comments, separated by a semicolon and a space\n"
+        "- {class}: class name\n"
+        "- {path}: fully expanded property IRI\n\n"
+        'Example: ``"{name} ({class}): {description} [{comments}]"``'
     ),
 )
 @click.option(
