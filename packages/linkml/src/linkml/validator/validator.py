@@ -1,9 +1,11 @@
+import copy
 from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, TextIO
 
 from linkml.validator.loaders import Loader
+from linkml.validator.loaders.delimited_file_loader import _DelimitedFileLoader
 from linkml.validator.loaders.passthrough_loader import PassthroughLoader
 from linkml.validator.plugins import ValidationPlugin
 from linkml.validator.report import Severity, ValidationReport, ValidationResult
@@ -95,6 +97,18 @@ class Validator:
             return []
 
         context = self._context(target_class)
+
+        # Give delimited-file loaders schema-aware coercion for this target class
+        # (e.g. keep string-ranged columns as strings). Work on a copy so the
+        # caller's loader is not changed between calls. Skip index_slot_name
+        # loaders: their columns belong to a nested class, not the target.
+        if (
+            isinstance(loader, _DelimitedFileLoader)
+            and not loader.has_schema_context
+            and loader.index_slot_name is None
+        ):
+            loader = copy.copy(loader)
+            loader.set_schema_context(context.schema_view, context.target_class)
 
         for plugin in self._validation_plugins:
             plugin.pre_process(context)
