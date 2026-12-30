@@ -16,7 +16,7 @@ Fixes #
 
 - [ ] My code follows the [contributor guidelines](https://linkml.io/linkml/maintainers/contributing.html)
 - [ ] I have added tests that prove my fix/feature works
-- [ ] Existing tests pass locally with my changes
+- [ ] Existing tests pass locally with my changes (`make test-all`)
 
 ## AI Assistance
 
