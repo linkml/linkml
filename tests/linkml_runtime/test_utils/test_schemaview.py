@@ -1842,6 +1842,15 @@ def test_get_uri(schema_view_with_imports: SchemaView) -> None:
     assert view.get_uri("relationship type") == "ks:RelationshipType"
 
 
+@pytest.mark.parametrize("namespace", ["http://example.org/voc#", "http://example.org/voc_", "urn:example:"])
+def test_uris_with_a_namespace_as_default_prefix(namespace: str) -> None:
+    """A default prefix that is a namespace is put directly before the name."""
+    view = SchemaView(f"id: http://example.org/s\nname: s\ndefault_prefix: '{namespace}'\nclasses: {{A: {{}}}}")
+
+    assert view.get_uri("A") == f"{namespace}A"
+    assert view.get_uri("A", expand=True, native=True) == f"{namespace}A"
+
+
 def test_uris_without_default_prefix() -> None:
     """Test if uri is correct if no default_prefix is defined for the schema.
 
