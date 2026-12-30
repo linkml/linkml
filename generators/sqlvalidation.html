@@ -420,6 +420,11 @@
         <article role="main" id="furo-main-content">
           <section id="sql-validation">
 <h1>SQL Validation<a class="headerlink" href="#sql-validation" title="Link to this heading">¶</a></h1>
+<section id="example-output">
+<h2>Example Output<a class="headerlink" href="#example-output" title="Link to this heading">¶</a></h2>
+<p>A generated sql query for the <cite>personinfo.yml</cite> schema with <cite>sqlite</cite> syntax.</p>
+<p><a class="reference external" href="https://github.com/linkml/linkml/tree/main/examples/PersonSchema/personinfo/sqlvalidation/personinfo.sql">personinfo.sql</a></p>
+</section>
 <section id="overview">
 <h2>Overview<a class="headerlink" href="#overview" title="Link to this heading">¶</a></h2>
 <p>The SQL Validation generator creates SQL queries that identify data entries violating LinkML schema constraints.
@@ -427,7 +432,7 @@ When executed against a database, the query returns a table listing all constrai
 <ul class="simple">
 <li><p><strong>table_name</strong>: The class/table name where the violation occurred</p></li>
 <li><p><strong>column_name</strong>: The slot/column name that violated the constraint</p></li>
-<li><p><strong>constraint_type</strong>: Type of constraint violated (required, range, pattern, enum, identifier, key, unique_key)</p></li>
+<li><p><strong>constraint_type</strong>: Type of constraint violated (required, range, pattern, enum, identifier, key, unique_key, rule)</p></li>
 <li><p><strong>record_id</strong>: ID of the violating record</p></li>
 <li><p><strong>invalid_value</strong>: The value that violates the constraint</p></li>
 </ul>
@@ -453,14 +458,230 @@ validation query would return:</p>
 </tbody>
 </table>
 </div>
+<section id="general-functionality">
+<h3>General Functionality<a class="headerlink" href="#general-functionality" title="Link to this heading">¶</a></h3>
+<p>For every constraint from the LinkML schema, one query is created. Each of those queries consists of a <code class="docutils literal notranslate"><span class="pre">SELECT</span></code> with one or multiple <code class="docutils literal notranslate"><span class="pre">WHERE</span></code> conditions.
+All queries are concatenated using <code class="docutils literal notranslate"><span class="pre">UNION</span> <span class="pre">ALL</span></code>. Overall, the generated query looks like this:</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">SELECT</span><span class="w"> </span><span class="o">&lt;</span><span class="n">error</span><span class="w"> </span><span class="n">information</span><span class="o">&gt;</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="o">&lt;</span><span class="k">constraint</span><span class="w"> </span><span class="mi">1</span><span class="o">&gt;</span>
+<span class="k">UNION</span><span class="w"> </span><span class="k">ALL</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="o">&lt;</span><span class="n">error</span><span class="w"> </span><span class="n">information</span><span class="o">&gt;</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="o">&lt;</span><span class="k">constraint</span><span class="w"> </span><span class="mi">2</span><span class="o">&gt;</span>
+<span class="k">UNION</span><span class="w"> </span><span class="k">ALL</span>
+<span class="p">...</span>
+</pre></div>
+</div>
+<p>To learn more about constraints in LinkML, check out <a class="reference internal" href="../schemas/constraints.html"><span class="doc">Adding constraints and rules</span></a>.</p>
+<p>For simplicity, each example below shows only the query for the constraint being described. The full
+output for a schema also includes the <code class="docutils literal notranslate"><span class="pre">required</span></code> and uniqueness checks implied by every <code class="docutils literal notranslate"><span class="pre">identifier</span></code> slot.</p>
 </section>
-<section id="example-output">
-<h2>Example Output<a class="headerlink" href="#example-output" title="Link to this heading">¶</a></h2>
-<p>A generated sql query for the <cite>personinfo.yml</cite> schema with <cite>sqlite</cite> syntax.</p>
-<p><a class="reference external" href="https://github.com/linkml/linkml/tree/main/examples/PersonSchema/personinfo/sqlvalidation/personinfo.sql">personinfo.sql</a></p>
+<section id="constraint-required">
+<h3>Constraint: Required<a class="headerlink" href="#constraint-required" title="Link to this heading">¶</a></h3>
+<p>For slots marked as <code class="docutils literal notranslate"><span class="pre">required:</span> <span class="pre">true</span></code>, the generated query looks for <code class="docutils literal notranslate"><span class="pre">NULL</span></code> values. A schema like this</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">classes</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">NamedThing</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">attributes</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">id</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">identifier</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">      </span><span class="nt">name</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">required</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+</pre></div>
+</div>
+<p>will generate the following constraint:</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">SELECT</span>
+<span class="w">    </span><span class="s1">&#39;NamedThing&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">table_name</span><span class="p">,</span>
+<span class="w">    </span><span class="s1">&#39;name&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">column_name</span><span class="p">,</span>
+<span class="w">    </span><span class="s1">&#39;required&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">constraint_type</span><span class="p">,</span>
+<span class="w">    </span><span class="n">id</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">record_id</span><span class="p">,</span>
+<span class="w">    </span><span class="k">NULL</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">invalid_value</span>
+<span class="k">FROM</span><span class="w"> </span><span class="ss">&quot;NamedThing&quot;</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="ss">&quot;NamedThing&quot;</span><span class="p">.</span><span class="n">name</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="k">NULL</span>
+</pre></div>
+</div>
 </section>
-<section id="id1">
-<h2>Overview<a class="headerlink" href="#id1" title="Link to this heading">¶</a></h2>
+<section id="constraint-minimum-maximum-value">
+<h3>Constraint: Minimum/Maximum Value<a class="headerlink" href="#constraint-minimum-maximum-value" title="Link to this heading">¶</a></h3>
+<p>For slots with <code class="docutils literal notranslate"><span class="pre">minimum_value</span></code> or <code class="docutils literal notranslate"><span class="pre">maximum_value</span></code>, the generated query identifies out-of-range numeric values. A schema like this</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">classes</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">Person</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">attributes</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">id</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">identifier</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">      </span><span class="nt">age</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">range</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">integer</span>
+<span class="w">        </span><span class="nt">minimum_value</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span>
+<span class="w">        </span><span class="nt">maximum_value</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">999</span>
+</pre></div>
+</div>
+<p>will generate the following constraint:</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">SELECT</span>
+<span class="w">    </span><span class="s1">&#39;Person&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">table_name</span><span class="p">,</span>
+<span class="w">    </span><span class="s1">&#39;age&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">column_name</span><span class="p">,</span>
+<span class="w">    </span><span class="s1">&#39;range&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">constraint_type</span><span class="p">,</span>
+<span class="w">    </span><span class="n">id</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">record_id</span><span class="p">,</span>
+<span class="w">    </span><span class="n">age</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">invalid_value</span>
+<span class="k">FROM</span><span class="w"> </span><span class="ss">&quot;Person&quot;</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="ss">&quot;Person&quot;</span><span class="p">.</span><span class="n">age</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="k">OR</span><span class="w"> </span><span class="ss">&quot;Person&quot;</span><span class="p">.</span><span class="n">age</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">999</span>
+</pre></div>
+</div>
+</section>
+<section id="constraint-range-enum">
+<h3>Constraint: Range (Enum)<a class="headerlink" href="#constraint-range-enum" title="Link to this heading">¶</a></h3>
+<p>For the <code class="docutils literal notranslate"><span class="pre">range</span></code> keyword pointing to an enum, the generated query flags values outside the set of permissible values. A schema like this</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">enums</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">OrganizationType</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">permissible_values</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">non profit</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">for profit</span><span class="p">:</span>
+<span class="nt">classes</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">Organization</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">attributes</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">id</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">identifier</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">      </span><span class="nt">categories</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">range</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">OrganizationType</span>
+</pre></div>
+</div>
+<p>will generate the following constraint:</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">SELECT</span>
+<span class="w">    </span><span class="s1">&#39;Organization&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">table_name</span><span class="p">,</span>
+<span class="w">    </span><span class="s1">&#39;categories&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">column_name</span><span class="p">,</span>
+<span class="w">    </span><span class="s1">&#39;enum&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">constraint_type</span><span class="p">,</span>
+<span class="w">    </span><span class="n">id</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">record_id</span><span class="p">,</span>
+<span class="w">    </span><span class="n">categories</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">invalid_value</span>
+<span class="k">FROM</span><span class="w"> </span><span class="ss">&quot;Organization&quot;</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="ss">&quot;Organization&quot;</span><span class="p">.</span><span class="n">categories</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="p">(</span><span class="ss">&quot;Organization&quot;</span><span class="p">.</span><span class="n">categories</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="p">(</span><span class="s1">&#39;non profit&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;for profit&#39;</span><span class="p">))</span>
+</pre></div>
+</div>
+</section>
+<section id="constraint-pattern">
+<h3>Constraint: Pattern<a class="headerlink" href="#constraint-pattern" title="Link to this heading">¶</a></h3>
+<p>For slots with a <code class="docutils literal notranslate"><span class="pre">pattern</span></code> (regular expression), the generated query returns values that do not match the pattern. The SQL syntax is dialect-specific: PostgreSQL uses the <code class="docutils literal notranslate"><span class="pre">~</span></code> operator, while SQLite uses a <code class="docutils literal notranslate"><span class="pre">REGEXP</span></code> function (requires an extension). A schema like this</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">classes</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">Person</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">attributes</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">id</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">identifier</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">      </span><span class="nt">primary_email</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">pattern</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;^\\S+@[\\S+\\.]+\\S+&quot;</span>
+</pre></div>
+</div>
+<p>will generate the following constraint (SQLite dialect):</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">SELECT</span>
+<span class="w">    </span><span class="s1">&#39;Person&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">table_name</span><span class="p">,</span>
+<span class="w">    </span><span class="s1">&#39;primary_email&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">column_name</span><span class="p">,</span>
+<span class="w">    </span><span class="s1">&#39;pattern&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">constraint_type</span><span class="p">,</span>
+<span class="w">    </span><span class="n">id</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">record_id</span><span class="p">,</span>
+<span class="w">    </span><span class="n">primary_email</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">invalid_value</span>
+<span class="k">FROM</span><span class="w"> </span><span class="ss">&quot;Person&quot;</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="ss">&quot;Person&quot;</span><span class="p">.</span><span class="n">primary_email</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="ss">&quot;Person&quot;</span><span class="p">.</span><span class="n">primary_email</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="n">REGEXP</span><span class="w"> </span><span class="s1">&#39;^\S+@[\S+\.]+\S+&#39;</span>
+</pre></div>
+</div>
+</section>
+<section id="constraint-identifier-key">
+<h3>Constraint: Identifier / Key<a class="headerlink" href="#constraint-identifier-key" title="Link to this heading">¶</a></h3>
+<p>For slots marked as <code class="docutils literal notranslate"><span class="pre">identifier:</span> <span class="pre">true</span></code> or <code class="docutils literal notranslate"><span class="pre">key:</span> <span class="pre">true</span></code>, the generated query detects duplicate values using a subquery. A schema like this</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">classes</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">Person</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">attributes</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">id</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">identifier</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+</pre></div>
+</div>
+<p>will generate the following constraint:</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">SELECT</span>
+<span class="w">    </span><span class="s1">&#39;Person&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">table_name</span><span class="p">,</span>
+<span class="w">    </span><span class="s1">&#39;id&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">column_name</span><span class="p">,</span>
+<span class="w">    </span><span class="s1">&#39;identifier&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">constraint_type</span><span class="p">,</span>
+<span class="w">    </span><span class="n">id</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">record_id</span><span class="p">,</span>
+<span class="w">    </span><span class="n">id</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">invalid_value</span>
+<span class="k">FROM</span><span class="w"> </span><span class="ss">&quot;Person&quot;</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="ss">&quot;Person&quot;</span><span class="p">.</span><span class="n">id</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="p">(</span>
+<span class="w">    </span><span class="k">SELECT</span><span class="w"> </span><span class="n">id</span>
+<span class="w">    </span><span class="k">FROM</span><span class="w"> </span><span class="ss">&quot;Person&quot;</span>
+<span class="w">    </span><span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">id</span>
+<span class="w">    </span><span class="k">HAVING</span><span class="w"> </span><span class="k">count</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">1</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>All records sharing a duplicate value are returned, not just one of them.</p>
+</section>
+<section id="constraint-unique-keys">
+<h3>Constraint: Unique Keys<a class="headerlink" href="#constraint-unique-keys" title="Link to this heading">¶</a></h3>
+<p>For classes with <code class="docutils literal notranslate"><span class="pre">unique_keys</span></code> (multi-column uniqueness constraints), the generated query detects duplicate combinations of values across the specified columns. The combined value is returned as a pipe-separated string. A schema like this</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">classes</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">Person</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">attributes</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">id</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">identifier</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">      </span><span class="nt">name</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">primary_email</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">unique_keys</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">name_and_email</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">unique_key_slots</span><span class="p">:</span>
+<span class="w">          </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">name</span>
+<span class="w">          </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">primary_email</span>
+</pre></div>
+</div>
+<p>would generate the following constraint:</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">SELECT</span>
+<span class="w">    </span><span class="s1">&#39;Person&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">table_name</span><span class="p">,</span>
+<span class="w">    </span><span class="s1">&#39;name_and_email&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">column_name</span><span class="p">,</span>
+<span class="w">    </span><span class="s1">&#39;unique_key&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">constraint_type</span><span class="p">,</span>
+<span class="w">    </span><span class="n">id</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">record_id</span><span class="p">,</span>
+<span class="w">    </span><span class="p">(</span><span class="k">CAST</span><span class="p">(</span><span class="n">name</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="nb">TEXT</span><span class="p">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="s1">&#39;|&#39;</span><span class="p">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="k">CAST</span><span class="p">(</span><span class="n">primary_email</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="nb">TEXT</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">invalid_value</span>
+<span class="k">FROM</span><span class="w"> </span><span class="ss">&quot;Person&quot;</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="p">(</span><span class="ss">&quot;Person&quot;</span><span class="p">.</span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="ss">&quot;Person&quot;</span><span class="p">.</span><span class="n">primary_email</span><span class="p">)</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="p">(</span>
+<span class="w">    </span><span class="k">SELECT</span><span class="w"> </span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">primary_email</span>
+<span class="w">    </span><span class="k">FROM</span><span class="w"> </span><span class="ss">&quot;Person&quot;</span>
+<span class="w">    </span><span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">primary_email</span>
+<span class="w">    </span><span class="k">HAVING</span><span class="w"> </span><span class="k">count</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">1</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+</section>
+<section id="constraint-rules">
+<h3>Constraint: Rules<a class="headerlink" href="#constraint-rules" title="Link to this heading">¶</a></h3>
+<p>For classes with <code class="docutils literal notranslate"><span class="pre">rules</span></code>, the generated query reports records that satisfy the rule’s <code class="docutils literal notranslate"><span class="pre">preconditions</span></code> but
+violate its <code class="docutils literal notranslate"><span class="pre">postconditions</span></code>. A rule without <code class="docutils literal notranslate"><span class="pre">preconditions</span></code> applies to every row. The postcondition slots are
+reported as a comma-separated <code class="docutils literal notranslate"><span class="pre">column_name</span></code>, and their values are returned as a pipe-separated <code class="docutils literal notranslate"><span class="pre">invalid_value</span></code>.
+A schema like this</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">classes</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">Person</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">attributes</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">id</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">identifier</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">      </span><span class="nt">age</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">range</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">integer</span>
+<span class="w">      </span><span class="nt">status</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">rules</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">preconditions</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">slot_conditions</span><span class="p">:</span>
+<span class="w">            </span><span class="nt">age</span><span class="p">:</span>
+<span class="w">              </span><span class="nt">minimum_value</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">18</span>
+<span class="w">        </span><span class="nt">postconditions</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">slot_conditions</span><span class="p">:</span>
+<span class="w">            </span><span class="nt">status</span><span class="p">:</span>
+<span class="w">              </span><span class="nt">equals_string</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">adult</span>
+</pre></div>
+</div>
+<p>will generate the following constraint:</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">SELECT</span>
+<span class="w">    </span><span class="s1">&#39;Person&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">table_name</span><span class="p">,</span>
+<span class="w">    </span><span class="s1">&#39;status&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">column_name</span><span class="p">,</span>
+<span class="w">    </span><span class="s1">&#39;rule&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">constraint_type</span><span class="p">,</span>
+<span class="w">    </span><span class="n">id</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">record_id</span><span class="p">,</span>
+<span class="w">    </span><span class="n">status</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">invalid_value</span>
+<span class="k">FROM</span><span class="w"> </span><span class="ss">&quot;Person&quot;</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="ss">&quot;Person&quot;</span><span class="p">.</span><span class="n">age</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">18</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="p">(</span><span class="ss">&quot;Person&quot;</span><span class="p">.</span><span class="n">status</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="s1">&#39;adult&#39;</span><span class="w"> </span><span class="k">OR</span><span class="w"> </span><span class="ss">&quot;Person&quot;</span><span class="p">.</span><span class="n">status</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="k">NULL</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>Preconditions are combined with <code class="docutils literal notranslate"><span class="pre">AND</span></code>, and a postcondition is considered violated when any of its slot conditions
+fails. Supported slot conditions are <code class="docutils literal notranslate"><span class="pre">equals_string</span></code>, <code class="docutils literal notranslate"><span class="pre">equals_number</span></code>, <code class="docutils literal notranslate"><span class="pre">equals_string_in</span></code>,
+<code class="docutils literal notranslate"><span class="pre">minimum_value</span></code>, <code class="docutils literal notranslate"><span class="pre">maximum_value</span></code>, <code class="docutils literal notranslate"><span class="pre">pattern</span></code> and <code class="docutils literal notranslate"><span class="pre">required</span></code>. Class-level <code class="docutils literal notranslate"><span class="pre">any_of</span></code>, <code class="docutils literal notranslate"><span class="pre">all_of</span></code>, <code class="docutils literal notranslate"><span class="pre">none_of</span></code>
+and <code class="docutils literal notranslate"><span class="pre">exactly_one_of</span></code> expressions are not supported; the generator logs a warning and skips rules it cannot
+translate.</p>
+</section>
 </section>
 <section id="docs">
 <h2>Docs<a class="headerlink" href="#docs" title="Link to this heading">¶</a></h2>
@@ -776,9 +997,18 @@ violations.</p>
           <div class="toc-tree">
             <ul>
 <li><a class="reference internal" href="#">SQL Validation</a><ul>
-<li><a class="reference internal" href="#overview">Overview</a></li>
 <li><a class="reference internal" href="#example-output">Example Output</a></li>
-<li><a class="reference internal" href="#id1">Overview</a></li>
+<li><a class="reference internal" href="#overview">Overview</a><ul>
+<li><a class="reference internal" href="#general-functionality">General Functionality</a></li>
+<li><a class="reference internal" href="#constraint-required">Constraint: Required</a></li>
+<li><a class="reference internal" href="#constraint-minimum-maximum-value">Constraint: Minimum/Maximum Value</a></li>
+<li><a class="reference internal" href="#constraint-range-enum">Constraint: Range (Enum)</a></li>
+<li><a class="reference internal" href="#constraint-pattern">Constraint: Pattern</a></li>
+<li><a class="reference internal" href="#constraint-identifier-key">Constraint: Identifier / Key</a></li>
+<li><a class="reference internal" href="#constraint-unique-keys">Constraint: Unique Keys</a></li>
+<li><a class="reference internal" href="#constraint-rules">Constraint: Rules</a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#docs">Docs</a><ul>
 <li><a class="reference internal" href="#command-line">Command Line</a><ul>
 <li><a class="reference internal" href="#gen-sqlvalidation">gen-sqlvalidation</a></li>
