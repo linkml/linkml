@@ -202,7 +202,9 @@ def link_iri(sv: SchemaView, value: str) -> str | None:
     passes as an absolute IRI of that scheme, as in JSON-LD; one without a scheme
     (RFC 3986 §3.1) is a relative reference.
     """
-    iri = sv.expand_curie(value)
+    # Resolve CURIE prefixes without enforcing RFC 3986 URI syntax,
+    # since RDF IRIs may contain non-ASCII characters (RFC 3987).
+    iri = sv.expand_curie(value, strict=False)
     return iri if _SCHEME.match(iri) else None
 
 

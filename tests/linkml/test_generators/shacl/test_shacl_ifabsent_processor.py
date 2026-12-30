@@ -246,6 +246,33 @@ def test_process_ifabsent_uriorcurie():
     ) == Literal("wikipedia:Student", datatype=ShaclDataType.URI.uri_ref)
 
 
+@pytest.mark.parametrize(
+    ("default_value", "expected"),
+    [
+        ("ex:https://example.org/x", "https://example.org/https://example.org/x"),
+        ("relative/path", "relative/path"),
+        ("unknown:thing", "unknown:thing"),
+        ("https://example.net/x", "https://example.net/x"),
+    ],
+)
+def test_process_uriorcurie_prefix_expansion(default_value: str, expected: str):
+    """Expand registered prefixes and preserve values without a registered prefix."""
+    schema_view = SchemaView(
+        schema_base
+        + f"""
+    - name: definition
+      range: uriorcurie
+      ifabsent: string({default_value})
+    """
+    )
+    processor = ShaclIfAbsentProcessor(schema_view)
+
+    assert processor.process_slot(
+        schema_view.all_slots()[SlotDefinitionName("definition")],
+        schema_view.all_classes()[ClassDefinitionName("Student")],
+    ) == Literal(expected, datatype=ShaclDataType.URI.uri_ref)
+
+
 def test_process_class_curie():
     schema_view = SchemaView(
         schema_base
