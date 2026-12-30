@@ -44,6 +44,7 @@ from linkml.generators.sqltablegen import cli as gen_sqltables
 from linkml.generators.sqlvalidationgen import cli as gen_sqlvalidation
 from linkml.generators.sssomgen import cli as gen_sssom
 from linkml.generators.summarygen import cli as gen_summary
+from linkml.generators.templategen import cli as gen_template
 from linkml.generators.terminusdbgen import cli as gen_terminusdb
 from linkml.generators.typescriptgen import cli as gen_typescript
 from linkml.generators.yamlgen import cli as gen_yaml
@@ -123,6 +124,7 @@ generate.add_command(gen_rust, name="rust")
 generate.add_command(gen_shex, name="shex")
 generate.add_command(gen_shacl, name="shacl")
 generate.add_command(gen_sparql, name="sparql")
+generate.add_command(gen_template, name="template")
 generate.add_command(gen_typescript, name="typescript")
 generate.add_command(gen_terminusdb, name="terminusdb")
 generate.add_command(gen_yaml, name="yaml")

@@ -43,6 +43,7 @@ try running them with `--help` and see what happens!
 - {ref}`gen-shex <generators/shex:gen-shex>`
 - {ref}`gen-shacl <generators/shacl:gen-shacl>`
 - {ref}`gen-sparql <generators/sparql:gen-sparql>`
+- {ref}`gen-template <generators/template:gen-template>`
 - {ref}`gen-typescript <generators/typescript:gen-typescript>`
 - {ref}`gen-terminusdb <generators/terminusdb:gen-terminusdb>`
 - `gen-yaml`

@@ -198,6 +198,7 @@ gen-ossie = "linkml.generators.ossiegen:cli"
 gen-sssom = "linkml.generators.sssomgen:cli"
 gen-linkml = "linkml.generators.linkmlgen:cli"
 gen-mermaid-class-diagram = "linkml.generators.mermaidclassdiagramgen:cli"
+gen-template = "linkml.generators.templategen:cli"
 linkml-schema-fixer = "linkml.utils.schema_fixer:main"
 
 [tool.uv-dynamic-versioning]
