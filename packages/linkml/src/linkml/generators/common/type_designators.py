@@ -2,13 +2,33 @@ from linkml_runtime.linkml_model.meta import ClassDefinition, SlotDefinition
 from linkml_runtime.utils.schemaview import SchemaView
 from linkml_runtime.utils.uri_validator import validate_uri
 
+TYPE_DESIGNATOR_RANGES = ("string", "uri", "curie", "uriorcurie")
+
+
+def get_type_designator_range_types(sv: SchemaView, type_designator_slot: SlotDefinition) -> set[str]:
+    """
+    Return the type ancestors of a type designator slot's range.
+
+    A type designator holds a class name, URI or CURIE, so its range must be a type.
+    Raises a ValueError naming the slot and the ranges a type designator may take
+    when the range is not a type (for example an enum or a class).
+    """
+    slot_range = type_designator_slot.range
+    if slot_range not in sv.all_types():
+        allowed = ", ".join(TYPE_DESIGNATOR_RANGES)
+        raise ValueError(
+            f'Slot "{type_designator_slot.name}" designates the type, so its range must be a type '
+            f'({allowed}, or a type derived from one of them), not "{slot_range}"'
+        )
+    return set(sv.type_ancestors(slot_range))
+
 
 def get_type_designator_value(sv: SchemaView, type_designator_slot: SlotDefinition, class_def: ClassDefinition) -> str:
     """
     returns the correct value for a type designator field for a given class, depending on its range
     this implements the logic described in https://github.com/linkml/linkml/issues/945:
     """
-    slot_types = set(sv.type_ancestors(type_designator_slot.range))
+    slot_types = get_type_designator_range_types(sv, type_designator_slot)
     if "uri" in slot_types:
         return sv.get_uri(class_def, expand=True, native=False)
     elif "uriorcurie" in slot_types:
@@ -51,7 +71,7 @@ def get_accepted_type_designator_values(
     # unique, but with order preserved (https://stackoverflow.com/a/17016257)
     accepted_uri_values = list(dict.fromkeys(accepted_uri_values))
 
-    slot_types = set(sv.type_ancestors(type_designator_slot.range))
+    slot_types = get_type_designator_range_types(sv, type_designator_slot)
     uri_types = ["uri", "uriorcurie"]
 
     if slot_types.intersection(uri_types):
