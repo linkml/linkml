@@ -1,0 +1,40 @@
+id: https://example.org/str_base_types
+name: str_base_types
+description: >-
+  Schema exercising custom types with ``base: str`` and a non-string datatype,
+  whose values must keep their lexical form when loaded from RDF.
+  See https://github.com/linkml/linkml/issues/4287
+prefixes:
+  ex: https://example.org/
+  linkml: https://w3id.org/linkml/
+  xsd: http://www.w3.org/2001/XMLSchema#
+default_prefix: ex
+default_range: string
+imports:
+  - linkml:types
+types:
+  DateTimeString:
+    base: str
+    uri: xsd:dateTime
+  DateString:
+    base: str
+    uri: xsd:date
+  DerivedDateTimeString:
+    typeof: DateTimeString
+classes:
+  Event:
+    tree_root: true
+    attributes:
+      id:
+        identifier: true
+        range: uriorcurie
+      timestamp:
+        range: DateTimeString
+      day:
+        range: DateString
+      derived_timestamp:
+        range: DerivedDateTimeString
+      builtin_datetime:
+        range: datetime
+      note:
+        range: string
