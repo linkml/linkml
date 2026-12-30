@@ -1020,6 +1020,12 @@ version = {python_string(self.schema.version) if self.schema.version else None}
             # We need to treat them specially: the initialisation should come
             # AFTER the call to super() because we want to override the super behaviour
             if slot.name not in domain_slot_names and slot.designates_type:
+                if slot.name not in self.schema.slots:
+                    # The slot is declared under `attributes`. The induced slot has the plain name,
+                    # but the loaded schema stores it as `<class>__<name>` with the plain name as alias.
+                    slot = next(
+                        s for s in map(self.schema.slots.get, cls.slots) if self.aliased_slot_name(s) == slot.name
+                    )
                 post_inits_designators.append(self.gen_postinit(cls, slot))
 
         post_inits_post_super_line = "\n\t\t".join(post_inits_designators)

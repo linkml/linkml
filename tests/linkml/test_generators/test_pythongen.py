@@ -247,6 +247,49 @@ def test_uri_type_designator_uses_class_uri(class_name: str, expected_type: str)
     assert rebuilt.type == expected_type
 
 
+ATTRIBUTE_TYPE_DESIGNATOR_SCHEMA = """
+id: https://example.org/test
+name: test
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_range: string
+
+classes:
+  Element:
+    attributes:
+      id:
+        identifier: true
+      type:
+        designates_type: true
+  Gene:
+    is_a: Element
+  Container:
+    tree_root: true
+    attributes:
+      elements:
+        range: Element
+        multivalued: true
+        inlined_as_list: true
+"""
+
+
+@pytest.mark.parametrize("class_name", ["Element", "Gene"])
+def test_type_designator_declared_as_attribute(class_name: str) -> None:
+    """A type designator under ``attributes`` sets its own field and no ``unknown_`` field.
+
+    Regression test for https://github.com/linkml/linkml/issues/2787
+    """
+    module = make_python(ATTRIBUTE_TYPE_DESIGNATOR_SCHEMA)
+
+    container = module.Container(elements=[{"id": "ex:1", "type": class_name}])
+    element = container.elements[0]
+
+    assert type(element) is getattr(module, class_name)
+    assert vars(element) == {"id": "ex:1", "type": class_name}
+
+
 def test_uri_type_designator_of_imported_class_uses_its_own_namespace(tmp_path) -> None:
     """A class imported from a schema with another default prefix keeps its own URI.
 
