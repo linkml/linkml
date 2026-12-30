@@ -79,6 +79,26 @@ _PREFIX_FORMATS = frozenset({ox.RdfFormat.TURTLE, ox.RdfFormat.TRIG, ox.RdfForma
 # blank-node canonicalization.
 _LINE_ORIENTED_FORMATS = frozenset({"nt", "ntriples", "n-triples", "nt11", "nquads", "n-quads"})
 
+# Formats that hold several graphs. rdflib can only write them from a Dataset, not from a single Graph.
+_DATASET_FORMATS = frozenset({"nquads", "trig", "trix"})
+
+
+def _serialize_with_rdflib(graph: rdflib.Graph, output_format: str) -> str:
+    """Serialize a graph with rdflib, as the default graph of a Dataset if the format needs one.
+
+    :param graph: The rdflib Graph to serialize.
+    :param output_format: Target serialization format (e.g. ``"turtle"``, ``"trix"``).
+    :return: String serialization of the graph.
+    """
+    if output_format.lower() not in _DATASET_FORMATS:
+        return graph.serialize(format=output_format)
+    dataset = rdflib.Dataset(default_graph_base=graph.base)
+    for prefix, namespace in graph.namespace_manager.namespaces():
+        dataset.bind(prefix, namespace, replace=True)
+    for triple in graph:
+        dataset.default_graph.add(triple)
+    return dataset.serialize(format=output_format)
+
 
 def _deterministic_fallback_serialize(graph: rdflib.Graph, output_format: str) -> str:
     """Serialize a graph that pyoxigraph cannot canonicalize, deterministically.
@@ -113,7 +133,7 @@ def _deterministic_fallback_serialize(graph: rdflib.Graph, output_format: str) -
     for prefix, namespace in graph.namespace_manager.namespaces():
         canonical.namespace_manager.bind(prefix, namespace, replace=True)
     canonical.base = graph.base
-    serialized = canonical.serialize(format=output_format)
+    serialized = _serialize_with_rdflib(canonical, output_format)
     if output_format.lower() in _LINE_ORIENTED_FORMATS:
         lines = [line for line in serialized.splitlines() if line.strip()]
         return "\n".join(sorted(lines)) + "\n"
@@ -325,7 +345,7 @@ def canonicalize_rdf_graph(
             RDFCanonicalizationWarning,
             stacklevel=2,
         )
-        return graph.serialize(format=output_format)
+        return _serialize_with_rdflib(graph, output_format)
 
     # 1. Transfer rdflib graph to pyoxigraph via N-Triples.
     nt_data = graph.serialize(format="nt")
