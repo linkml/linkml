@@ -396,6 +396,9 @@ def test_diagram_legend_is_optional_and_comes_first(input_path):
     output = MarkdownDataDictGen(schema, erd_legend=True).serialize()
 
     assert output.index("## Diagram Legend") < output.index("## Class Diagram")
+    # The owner end is a fixed shape, and the ERD draws no association class.
+    assert "The shape at the owner end is fixed: it is always two bars and says nothing about the schema." in output
+    assert "many-to-many" not in output
     for meaning in ("Exactly one", "Zero or one", "One or more", "Zero or more"):
         assert meaning in output
     # A blank line after the table keeps the diagram out of the table.
