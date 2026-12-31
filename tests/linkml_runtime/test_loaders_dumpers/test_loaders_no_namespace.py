@@ -75,7 +75,12 @@ def test_schema_load_no_namespace(graph: rdflib.Graph, subject, predicate, objec
 
 def test_schema_load_no_ns_compare(view: SchemaView, inst: Dataset, graph: rdflib.Graph) -> None:
     """Load a dataset object from the RDF graph and ensure it is the same as the yaml dataset."""
-    inst2: Dataset = rdflib_loader.load(graph, target_class=Dataset, schemaview=view)
+    inst2: Dataset = rdflib_loader.load(
+        graph,
+        target_class=Dataset,
+        schemaview=view,
+        prefix_map={"@base": "http://example.org/default/"},
+    )
 
     assert inst.persons == inst2.persons
     assert inst.organizations == inst2.organizations

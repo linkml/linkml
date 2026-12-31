@@ -11,6 +11,7 @@ from rdflib.term import BNode, Literal, Node
 
 from linkml_runtime.dumpers.dumper_root import Dumper
 from linkml_runtime.linkml_model import ElementName, PermissibleValue, SlotDefinition
+from linkml_runtime.utils.namespaces import Namespaces, scoped_prefix_map
 from linkml_runtime.utils.rdf_canonicalize import canonicalize_rdf_graph
 from linkml_runtime.utils.rdf_terms import checked_iri, value_term
 from linkml_runtime.utils.schemaview import SchemaView
@@ -53,26 +54,17 @@ class RDFLibDumper(Dumper):
             prefix_map = {record.prefix: record.uri_prefix for record in prefix_map.records}
         logger.debug(f"PREFIXMAP={prefix_map}")
         namespaces = schemaview.namespaces()
-        if prefix_map:
-            for k, v in prefix_map.items():
-                if k == "@base":
-                    namespaces._base = v
-                else:
-                    namespaces[k] = v
-                    g.namespace_manager.bind(k, URIRef(v))
+        with scoped_prefix_map(namespaces, prefix_map):
+            if prefix_map:
+                for k, v in prefix_map.items():
+                    if k.lower() not in (Namespaces._base_key, "_base"):
+                        g.namespace_manager.bind(k, URIRef(v))
+            for prefix in namespaces:
+                g.bind(prefix, URIRef(namespaces[prefix]))
+            if namespaces._base:
+                g.base = namespaces._base
 
-        for prefix in namespaces:
-            g.bind(prefix, URIRef(namespaces[prefix]))
-        # user can pass in base in prefixmap using '_base'. This gets set
-        # in namespaces as a plain dict assignment - explicitly call the setter
-        # to set the underlying "@base"
-        if "_base" in namespaces:
-            namespaces._base = namespaces["_base"]
-
-        if namespaces._base:
-            g.base = namespaces._base
-
-        self.inject_triples(element, schemaview, g)
+            self.inject_triples(element, schemaview, g)
         return g
 
     def inject_triples(

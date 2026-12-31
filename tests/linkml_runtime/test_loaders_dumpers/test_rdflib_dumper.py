@@ -409,7 +409,8 @@ def test_phenopackets(prefix_map):
             metaData=MetaData(resources=[Resource(id="id with spaces")]),
             phenotypicFeatures=[pf],
         )
-        ttl = rdflib_dumper.dumps(pkt, view, prefix_map=prefix_map)
+        pkt_prefix_map = test_prefix_map if test_prefix_map is not None else prefix_map
+        ttl = rdflib_dumper.dumps(pkt, view, prefix_map=pkt_prefix_map)
         g = Graph()
         g.parse(data=ttl, format="ttl")
         assert Literal(test_label) in list(g.objects(URIRef(expected_uri))), (
