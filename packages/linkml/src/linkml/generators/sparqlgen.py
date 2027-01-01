@@ -207,6 +207,7 @@ class SparqlGenerator(Generator):
     valid_formats = ["sparql"]
     visit_all_class_slots = False
     uses_schemaloader = False
+    requires_metamodel = False
 
     # ObjectVars
     named_graphs: list[str] | None = None
