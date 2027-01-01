@@ -561,7 +561,12 @@ class JsonSchemaGenerator(Generator, LifecycleMixin):
 
         subschema_type = "object"
         if self.is_class_unconstrained(cls):
-            subschema_type = ["null", "boolean", "object", "number", "string"]
+            # linkml:Any is any instance, including a list. A list in a slot
+            # that is not multivalued is one value, so the class itself (and a
+            # non-multivalued slot of that range) must accept "array". A
+            # multivalued slot is still wrapped in its own array by
+            # get_subschema_for_slot. See https://github.com/linkml/linkml/issues/4494
+            subschema_type = ["null", "boolean", "object", "number", "string", "array"]
 
         class_subschema = JsonSchema(
             {
