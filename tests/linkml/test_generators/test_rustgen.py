@@ -352,12 +352,13 @@ def test_rustgen_merge_strategy_per_key_for_optional_maps(temp_dir):
         contents,
     ), "optional map field should use per-key option_map_overwrite"
 
-    # Required map keeps the existing whole-map per-key overwrite strategy.
+    # Required map keeps the whole-map per-key overwrite strategy (on an order-preserving map).
+    assert "fn map_overwrite" in contents
     assert re.search(
-        r"#\[merge\(strategy = merge::hashmap::overwrite\)\]\s*"
+        r"#\[merge\(strategy = map_overwrite\)\]\s*"
         r"(?:#\[[^\]]*\]\s*)*pub required_mapping:",
         contents,
-    ), "required map field should keep merge::hashmap::overwrite"
+    ), "required map field should use per-key map_overwrite"
 
     # Optional scalar still overwrites unless None.
     assert re.search(
@@ -470,9 +471,9 @@ def test_rustgen_skip_serializing_if(temp_dir):
         contents,
     ), "list field should be skipped when empty"
 
-    # Mapping -> HashMap::is_empty
+    # Mapping -> IndexMap::is_empty
     assert re.search(
-        r'skip_serializing_if\s*=\s*"HashMap::is_empty"[^)]*\)\)\]\s*'
+        r'skip_serializing_if\s*=\s*"IndexMap::is_empty"[^)]*\)\)\]\s*'
         r"(?:#\[[^\]]*\]\s*)*pub mapping_values:",
         contents,
     ), "mapping field should be skipped when empty"
@@ -823,8 +824,8 @@ def test_rustgen_aliased_key_preserves_explicit_value_in_inlined_dict(temp_dir):
     generated_rs = (out_dir / "src" / "lib.rs").read_text(encoding="utf-8")
 
     # Template-level assertions: the guard exists and references both names.
-    assert 'contains_key(&Value::String("ann_tag".into()))' in generated_rs
-    assert 'contains_key(&Value::String("tag".into()))' in generated_rs
+    assert 'contains_key("ann_tag")' in generated_rs
+    assert 'contains_key("tag")' in generated_rs
 
     # And the struct really does declare the serde alias we are guarding against.
     assert 'serde(alias = "tag")' in generated_rs
@@ -1411,7 +1412,7 @@ def test_rustgen_type_designator_dispatches_on_designator(temp_dir):
     # Instead, hand-written impls that delegate to / from the variant structs.
     assert "impl Serialize for EventOrSubtype" in contents
     assert "impl<'de> Deserialize<'de> for EventOrSubtype" in contents
-    assert 'Value::String("category".to_string())' in contents
+    assert '.get("category")' in contents
 
     # Dispatch is keyed on the designator value of each subtype.
     assert '"EmploymentEvent" => EmploymentEvent::deserialize' in contents
@@ -1563,3 +1564,149 @@ def test_rustgen_type_designator_tagged_roundtrip(temp_dir):
             "cargo test failed, likely due to a missing Rust toolchain:\n"
             f"stdout:\n{result.stdout}\n\nstderr:\n{result.stderr}\n"
         )
+
+
+def _rust_str_array(items: list[str]) -> str:
+    """Render ``items`` as a Rust array literal of string literals."""
+    return "[" + ", ".join(f'"{i}"' for i in items) + "]"
+
+
+def test_rustgen_inlined_dict_preserves_declaration_order(temp_dir):
+    """Inlined-dict maps keep their declaration order at every nesting level.
+
+    Generated crates used ``HashMap`` for inlined-dict slots and buffered input
+    through a sorted map, so the order of e.g. a class's ``attributes`` was lost on
+    load and on re-serialization. Keys here are deliberately non-alphabetical at
+    both the outer and the inner level, and the test compares the collected key
+    ``Vec`` (map equality would ignore order).
+    """
+    schema_yaml = textwrap.dedent(
+        """
+        id: https://example.org/rustgen/order
+        name: rustgen_order
+        prefixes:
+          ex: https://example.org/rustgen/
+          linkml: https://w3id.org/linkml/
+        default_prefix: ex
+        default_range: string
+        imports:
+          - linkml:types
+
+        classes:
+          Child:
+            attributes:
+              name:
+                identifier: true
+              note:
+          Thing:
+            attributes:
+              name:
+                identifier: true
+              label:
+              children:
+                range: Child
+                inlined: true
+                multivalued: true
+          Root:
+            tree_root: true
+            attributes:
+              things:
+                range: Thing
+                inlined: true
+                multivalued: true
+        """
+    )
+    schema_path = Path(temp_dir) / "rustgen_order.yaml"
+    schema_path.write_text(schema_yaml, encoding="utf-8")
+
+    out_dir = Path(temp_dir) / "order_crate"
+    RustGenerator(
+        str(schema_path), mode="crate", pyo3=False, serde=True, output=str(out_dir), handwritten_lib=False
+    ).serialize(force=True)
+
+    cargo_toml = (out_dir / "Cargo.toml").read_text(encoding="utf-8")
+    crate_match = re.search(r"^name\s*=\s*\"([A-Za-z0-9_-]+)\"", cargo_toml, re.MULTILINE)
+    assert crate_match
+    crate_ident = crate_match.group(1).replace("-", "_")
+
+    keys = ["z", "a", "m", "q", "b", "x"]
+    inner_keys = ["x", "q", "b", "z", "a", "m"]
+    yaml_text = "things:\n"
+    for k in keys:
+        yaml_text += f"  {k}:\n    children:\n"
+        for ik in inner_keys:
+            yaml_text += f"      {ik}:\n        note: n-{k}-{ik}\n"
+    rust_yaml = yaml_text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+    tests_dir = out_dir / "tests"
+    tests_dir.mkdir(exist_ok=True)
+    (tests_dir / "order.rs").write_text(
+        textwrap.dedent(
+            f"""
+            #![cfg(feature = "serde")]
+            use {crate_ident}::Root;
+
+            const YAML: &str = "{rust_yaml}";
+            const KEYS: [&str; 6] = {_rust_str_array(keys)};
+            const INNER_KEYS: [&str; 6] = {_rust_str_array(inner_keys)};
+
+            fn expected(keys: &[&str]) -> Vec<String> {{
+                keys.iter().map(|s| s.to_string()).collect()
+            }}
+
+            fn check(root: &Root) {{
+                let things = root.things.as_ref().expect("things");
+                let got: Vec<String> = things.keys().cloned().collect();
+                assert_eq!(got, expected(&KEYS));
+                for (_, thing) in things.iter() {{
+                    let children = thing.children.as_ref().expect("children");
+                    let got: Vec<String> = children.keys().cloned().collect();
+                    assert_eq!(got, expected(&INNER_KEYS));
+                }}
+            }}
+
+            fn mapping_keys(v: &yaml_serde::Value) -> Vec<String> {{
+                v.as_mapping()
+                    .expect("mapping")
+                    .keys()
+                    .map(|k| k.as_str().expect("string key").to_string())
+                    .collect()
+            }}
+
+            #[test]
+            fn load_keeps_declaration_order_at_both_levels() {{
+                let root: Root = yaml_serde::from_str(YAML).expect("decode");
+                check(&root);
+            }}
+
+            #[test]
+            fn serialize_keeps_insertion_order_at_both_levels() {{
+                let root: Root = yaml_serde::from_str(YAML).expect("decode");
+                let out = yaml_serde::to_string(&root).expect("encode");
+                let value: yaml_serde::Value = yaml_serde::from_str(&out).expect("reparse");
+                let things = &value["things"];
+                assert_eq!(mapping_keys(things), expected(&KEYS));
+                for k in KEYS {{
+                    assert_eq!(mapping_keys(&things[k]["children"]), expected(&INNER_KEYS));
+                }}
+                // and a reload of the serialized text still agrees
+                let again: Root = yaml_serde::from_str(&out).expect("decode again");
+                check(&again);
+            }}
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    env = os.environ.copy()
+    env.setdefault("RUST_BACKTRACE", "1")
+    result = subprocess.run(
+        ["cargo", "test", "--features", "serde", "--test", "order"],
+        cwd=out_dir,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    # Fail (never skip): an order regression must not hide behind a missing toolchain.
+    if result.returncode != 0:
+        pytest.fail(f"cargo test failed for the order crate.\nstdout:\n{result.stdout}\n\nstderr:\n{result.stderr}\n")

@@ -46,8 +46,8 @@ impl<'de> Deserialize<'de> for {{ enum_name }} {
         // is passed on to the variant struct, which keeps it as its own field.
         let value = Value::deserialize(deserializer)?;
         let tag = match &value {
-            Value::Map(map) => map
-                .get(&Value::String("{{ type_designator_field }}".to_string()))
+            Value::Mapping(map) => map
+                .get("{{ type_designator_field }}")
                 .and_then(|v| match v {
                     Value::String(s) => Some(s.clone()),
                     _ => None,
@@ -58,10 +58,9 @@ impl<'de> Deserialize<'de> for {{ enum_name }} {
 
         match tag.as_str() {
 {%- for t in struct_names %}
-            {% for d in type_designators[t] %}"{{ d }}"{% if not loop.last %} | {% endif %}{% endfor %} => {{ t }}::deserialize(
-                serde_value::ValueDeserializer::<D::Error>::new(value),
-            )
-            .map({{ enum_name }}::{{ t }}),
+            {% for d in type_designators[t] %}"{{ d }}"{% if not loop.last %} | {% endif %}{% endfor %} => {{ t }}::deserialize(value)
+            .map({{ enum_name }}::{{ t }})
+            .map_err(D::Error::custom),
 {%- endfor %}
             other => Err(D::Error::unknown_variant(other, EXPECTED)),
         }
@@ -132,7 +131,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Box<{{ enum_name }}> {
 #[cfg(feature = "serde")]
 impl serde_utils::InlinedPair for {{enum_name}} {
     type Key       = {{ key_property_type }};
-    type Value     = serde_value::Value;
+    type Value     = yaml_serde::Value;
     type Error     = String;
 
     fn from_pair_mapping(k: Self::Key, v: Self::Value) -> Result<Self, Self::Error> {

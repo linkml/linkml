@@ -111,7 +111,8 @@ MERGE_IMPORTS = Imports(
 
 DEFAULT_IMPORTS = Imports(
     imports=[
-        Import(module="std::collections", objects=[ObjectImport(name="HashMap")]),
+        # Inlined-dict maps are `IndexMap`s so that declaration order survives.
+        Import(module="indexmap", version="2", features=["serde"], objects=[ObjectImport(name="IndexMap")]),
         # Import(module="std::fmt", objects=[ObjectImport(name="Display")]),
     ]
 )
@@ -125,12 +126,14 @@ SERDE_IMPORTS = Imports(
             objects=[
                 ObjectImport(name="Serialize"),
                 ObjectImport(name="Deserialize"),
-                ObjectImport(name="de::IntoDeserializer"),
             ],
             feature_flag="serde",
         ),
-        Import(module="serde-value", version="0.7.0", objects=[ObjectImport(name="Value")]),
-        Import(module="yaml_serde", version="0.10", feature_flag="serde", alias="_"),
+        # `serde-value` still backs the `Anything` wildcard type.
+        Import(module="serde-value", version="0.7.0", objects=[]),
+        # `yaml_serde::Value` (whose mappings are insertion-ordered) is the buffer used
+        # wherever generated code has to hold input before dispatching on its shape.
+        Import(module="yaml_serde", version="0.10", feature_flag="serde", objects=[ObjectImport(name="Value")]),
         Import(module="serde_path_to_error", version="0.1.17", objects=[], feature_flag="serde"),
     ]
 )
@@ -142,7 +145,7 @@ PYTHON_IMPORTS = Imports(
             version="0.29.3",
             objects=[ObjectImport(name="prelude::*"), ObjectImport(name="FromPyObject")],
             feature_flag="pyo3",
-            features=["chrono"],
+            features=["chrono", "indexmap"],
         ),
         # Import(module="serde_pyobject", version="0.6.1", objects=[], feature_flag="pyo3", features=[]),
     ]

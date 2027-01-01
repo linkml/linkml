@@ -14,20 +14,20 @@ impl serde_utils::InlinedPair for {{ name }} {
 
     fn from_pair_mapping(k: Self::Key, v: Value) -> Result<Self,Self::Error> {
         let mut map = match v {
-            Value::Map(m) => m,
+            Value::Mapping(m) => m,
             _ => return Err("ClassDefinition must be a mapping".into()),
         };
-        let key_value = serde_value::to_value(k.clone())
+        let key_value = yaml_serde::to_value(k.clone())
             .map_err(|e| format!("unable to serialize key: {}", e))?;
         // Only inject the inferred key if the inner map does not already carry it
         // under its canonical name or any accepted alias. Injecting unconditionally
         // would produce a duplicate field once serde resolves aliases.
-        let already_keyed = map.contains_key(&Value::String("{{ key_property_name }}".into()))
-            {%- for a in key_property_aliases %} || map.contains_key(&Value::String("{{ a }}".into())){%- endfor %};
+        let already_keyed = map.contains_key("{{ key_property_name }}")
+            {%- for a in key_property_aliases %} || map.contains_key("{{ a }}"){%- endfor %};
         if !already_keyed {
             map.insert(Value::String("{{ key_property_name }}".into()), key_value);
         }
-        let de          = Value::Map(map).into_deserializer();
+        let de          = Value::Mapping(map);
         match serde_path_to_error::deserialize(de) {
             Ok(ok)  => Ok(ok),
             Err(e)  => Err(format!("at `{}`: {}", e.path(), e.inner())),
@@ -37,12 +37,12 @@ impl serde_utils::InlinedPair for {{ name }} {
 
 {% if can_convert_from_primitive %}
     fn from_pair_simple(k: Self::Key, v: Value) -> Result<Self,Self::Error> {
-        let mut map:  BTreeMap<Value, Value> = BTreeMap::new();
-        let key_value = serde_value::to_value(k.clone())
+        let mut map = yaml_serde::Mapping::new();
+        let key_value = yaml_serde::to_value(k.clone())
             .map_err(|e| format!("unable to serialize key: {}", e))?;
         map.insert(Value::String("{{ key_property_name }}".into()), key_value);
         map.insert(Value::String("{{ value_property_name }}".into()), v);
-        let de          = Value::Map(map).into_deserializer();
+        let de          = Value::Mapping(map);
         match serde_path_to_error::deserialize(de) {
             Ok(ok)  => Ok(ok),
             Err(e)  => Err(format!("at `{}`: {}", e.path(), e.inner())),
@@ -50,11 +50,11 @@ impl serde_utils::InlinedPair for {{ name }} {
 
 {% elif can_convert_from_empty %}
     fn from_pair_simple(k: Self::Key, _v: Value) -> Result<Self,Self::Error> {
-        let mut map:  BTreeMap<Value, Value> = BTreeMap::new();
-        let key_value = serde_value::to_value(k.clone())
+        let mut map = yaml_serde::Mapping::new();
+        let key_value = yaml_serde::to_value(k.clone())
             .map_err(|e| format!("unable to serialize key: {}", e))?;
         map.insert(Value::String("{{ key_property_name }}".into()), key_value);
-        let de          = Value::Map(map).into_deserializer();
+        let de          = Value::Mapping(map);
         match serde_path_to_error::deserialize(de) {
             Ok(ok)  => Ok(ok),
             Err(e)  => Err(format!("at `{}`: {}", e.path(), e.inner())),
@@ -78,14 +78,15 @@ impl serde_utils::InlinedPair for {{ name }} {
 {% endif %}
 
     fn compact_value(&self) -> Option<Value> {
-        let value = match serde_value::to_value(self) {
+        let value = match yaml_serde::to_value(self) {
             Ok(v) => v,
             Err(_) => return None,
         };
         match value {
-            Value::Map(mut map) => {
-                map.remove(&Value::String("{{ key_property_name }}".into()));
-                Some(Value::Map(map))
+            Value::Mapping(mut map) => {
+                // `shift_remove` keeps the remaining fields in declaration order.
+                map.shift_remove("{{ key_property_name }}");
+                Some(Value::Mapping(map))
             }
             _ => None,
         }

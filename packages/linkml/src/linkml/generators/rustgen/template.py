@@ -56,7 +56,7 @@ class RustRange(BaseModel):
         Applies structural adjustments in this order:
         - Promote class types with subtypes to `OrSubtype` (unless references).
         - Box inlined class values when needed to break recursive ownership.
-        - Wrap in `Vec<>` or `HashMap<String, _>` for list/map slots.
+        - Wrap in `Vec<>` or `IndexMap<String, _>` for list/map slots.
         - Wrap in `Option<>` when the slot is optional.
         """
         tp = self.type_
@@ -68,7 +68,7 @@ class RustRange(BaseModel):
         if self.containerType == ContainerType.LIST:
             tp = f"Vec<{tp}>"
         elif self.containerType == ContainerType.MAPPING:
-            tp = f"HashMap<String, {tp}>"
+            tp = f"IndexMap<String, {tp}>"
         if self.optional:
             tp = f"Option<{tp}>"
         return tp
@@ -121,7 +121,7 @@ class RustRange(BaseModel):
             with subtypes, use `OrSubtype`.
           - Optional scalars collapse to `Option<&str>` for strings and borrow for others.
         - For setters (setter=True):
-          - Lists/Maps accept `&Vec<_>`/`&HashMap<_, _>`.
+          - Lists/Maps accept `&Vec<_>`/`&IndexMap<_, _>`.
           - Class scalars accept a generic `E` with `Into<T>` bound (computed separately).
         """
         tp = self.type_
@@ -143,7 +143,7 @@ class RustRange(BaseModel):
             if not setter:
                 tp = f"impl poly_containers::MapRef<'a, String,{tp}>"
             else:
-                tp = f"&HashMap<String, {tp}>"
+                tp = f"&IndexMap<String, {tp}>"
         else:
             if not self.is_copy():
                 convert_ref = True
@@ -168,7 +168,7 @@ class RustRange(BaseModel):
         """By-value getter type for trait methods.
 
         Used when the trait returns a canonical union or otherwise needs owned
-        values. Containers become `Vec<_>`/`HashMap<_, _>`. For class scalars,
+        values. Containers become `Vec<_>`/`IndexMap<_, _>`. For class scalars,
         add `crate::` unless the range admits subtypes (then use `OrSubtype`).
         """
         # Union type: already canonical
@@ -184,7 +184,7 @@ class RustRange(BaseModel):
         if self.containerType == ContainerType.LIST:
             tp = f"Vec<{tp}>"
         elif self.containerType == ContainerType.MAPPING:
-            tp = f"HashMap<String, {tp}>"
+            tp = f"IndexMap<String, {tp}>"
         if self.optional:
             tp = f"Option<{tp}>"
         return tp
@@ -342,7 +342,7 @@ class RustProperty(RustTemplateModel):
             # Optional maps need a helper that handles the outer Option.
             if self.type_.optional:
                 return "strategy = option_map_overwrite"
-            return "strategy = merge::hashmap::overwrite"
+            return "strategy = map_overwrite"
         elif self.type_.optional:
             return "strategy = overwrite_except_none"
         elif self.type_.containerType == ContainerType.LIST:
@@ -375,7 +375,7 @@ class RustProperty(RustTemplateModel):
         if self.type_.containerType == ContainerType.LIST:
             return "Vec::is_empty"
         if self.type_.containerType == ContainerType.MAPPING:
-            return "HashMap::is_empty"
+            return "IndexMap::is_empty"
         return None
 
 
@@ -841,6 +841,15 @@ class RustFile(RustTemplateModel):
     def needs_overwrite_except_none(self) -> bool:
         """Whether any struct uses the custom merge helper."""
         return any(s.generate_merge for s in self.structs)
+
+    @computed_field
+    def needs_map_overwrite(self) -> bool:
+        """Whether any merged required map field needs the per-key helper."""
+        return any(
+            p.generate_merge and not p.type_.optional and p.type_.containerType == ContainerType.MAPPING
+            for s in self.structs
+            for p in s.properties
+        )
 
     @computed_field
     def needs_option_map_overwrite(self) -> bool:
