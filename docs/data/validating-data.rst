@@ -66,7 +66,7 @@ Each row can be validated with:
 
     report = validate_file("people.csv", "personinfo.yaml", "Person")
 
-Under the hood, both of these functions use a strategy of generating a JSON Schema artifact from the LinkML schema and validating instances using a JSON Schema validator.
+Under the hood, both of these functions use a strategy of generating a JSON Schema artifact from the LinkML schema and validating instances using a JSON Schema validator. They also check that slot values equal the result of the slot's ``equals_expression``, if it has one.
 
 While many LinkML constructs can be expressed in JSON Schema (which makes it a good default validation strategy), there are some features of LinkML not supported by JSON Schema. For more fine-grained control over the validation strategy use the :class:`linkml.validator.Validator` class. Using this class it is possible to mix JSON Schema validation with other strategies or forego it altogether.
 
