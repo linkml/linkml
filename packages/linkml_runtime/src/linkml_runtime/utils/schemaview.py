@@ -1800,6 +1800,10 @@ class SchemaView:
         Structured patterns are resolved using settings from the schema that defined the
         supplied definition. The definition and underlying schemas are not modified.
 
+        An induced slot already holds its pattern, resolved layer by layer because a ``slot_usage``
+        can be in another schema. Read its ``pattern`` rather than passing it to this method, which
+        would use the settings of the schema that defines the slot.
+
         :param definition: slot or type definition whose pattern should be resolved
         :param schema_id: id of the schema whose settings to use, defaults to the
             definition's ``from_schema`` (or this view's schema if that is unset)
