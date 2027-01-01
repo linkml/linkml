@@ -62,7 +62,7 @@ SELECT
 }  {{ limit }}
 {% endif %}
 
-{% if slot.range in schema_view.all_classes() %}
+{% if slot.range in schema_view.all_classes() and schema_view.get_class(slot.range).class_uri != "linkml:Any" %}
 # @CHECK object_range_{{ cn | sparql_name }}_{{ slot.name | sparql_name }}
 SELECT
   ?check

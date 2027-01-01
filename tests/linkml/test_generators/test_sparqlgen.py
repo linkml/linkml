@@ -573,3 +573,38 @@ def test_sparqlgen_checks_the_names_of_imported_classes(tmp_path):
     with pytest.raises(ValueError, match="cannot be used in the name of a SPARQL query"):
         SparqlGenerator(str(main), mergeimports=True)
     assert set(SparqlGenerator(str(main), mergeimports=False).queries) == _MAIN_SCHEMA_QUERIES
+
+
+def test_sparqlgen_any_range_accepts_every_value():
+    """A slot with the range ``linkml:Any`` accepts every value, so it gets no object range check."""
+    schema = dedent(
+        """\
+        id: https://example.org/boxes
+        name: boxes
+        prefixes:
+          linkml: https://w3id.org/linkml/
+          ex: https://example.org/
+        default_prefix: ex
+        classes:
+          Any:
+            class_uri: linkml:Any
+          Shelf: {}
+          Box:
+            attributes:
+              contents:
+                range: Any
+              stored_on:
+                range: Shelf
+        """
+    )
+    queries = SparqlGenerator(schema).queries
+
+    def violations(turtle):
+        dataset = Dataset()
+        dataset.graph(URIRef("https://example.org/graph")).parse(
+            data="@prefix ex: <https://example.org/> .\n" + turtle, format="turtle"
+        )
+        return {name for name, query in queries.items() if list(dataset.query(query))}
+
+    assert not violations("ex:box a ex:Box ; ex:contents 5, ex:lamp ; ex:stored_on ex:top . ex:top a ex:Shelf .")
+    assert violations("ex:box a ex:Box ; ex:contents 5 ; ex:stored_on 5 .") == {"CHECK_object_range_Box_stored_on"}
