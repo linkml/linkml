@@ -1,16 +1,17 @@
 import sys
 from importlib.util import find_spec
 from keyword import iskeyword
-from typing import Any, ClassVar, Literal, get_args
-
-try:
-    from typing import Self
-except ImportError:
-    from typing_extensions import Self
+from typing import Any, ClassVar, Literal, Self, get_args
 
 from jinja2 import Environment, PackageLoader
 from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 
+from linkml.generators.common.python_literals import (
+    python_comment,
+    python_raw_pattern,
+    python_string,
+    python_triple_quoted,
+)
 from linkml.generators.common.template import (
     ConditionalImport as ConditionalImport_,
 )
@@ -42,6 +43,15 @@ See :attr:`.Import.group` and :attr:`.Imports.sort`
 
 Order of this literal is used in sort and therefore not arbitrary.
 """
+
+
+def _python_environment(environment: Environment) -> Environment:
+    """Add the filters that the templates use to write schema text into Python source."""
+    environment.filters["pystr"] = python_string
+    environment.filters["pyregex"] = python_raw_pattern
+    environment.filters["pydoc"] = python_triple_quoted
+    environment.filters["pycomment"] = python_comment
+    return environment
 
 
 class PydanticTemplateModel(TemplateModel):
@@ -77,8 +87,10 @@ class PydanticTemplateModel(TemplateModel):
     """
 
     template: ClassVar[str]
-    _environment: ClassVar[Environment] = Environment(
-        loader=PackageLoader("linkml.generators.pydanticgen", "templates"), trim_blocks=True, lstrip_blocks=True
+    _environment: ClassVar[Environment] = _python_environment(
+        Environment(
+            loader=PackageLoader("linkml.generators.pydanticgen", "templates"), trim_blocks=True, lstrip_blocks=True
+        )
     )
 
     meta_exclude: ClassVar[list[str]] = None

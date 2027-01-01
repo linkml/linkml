@@ -24,7 +24,7 @@ try running them with `--help` and see what happens!
 - {ref}`gen-prefix-map <generators/prefixmap:gen-prefix-map>`
 - [gen-csv](../generators/csv.rst)
 - `gen-graphviz`
-- `gen-golang`
+- {ref}`gen-golang <generators/golang:gen-golang>`
 - `gen-golr-views`
 - {ref}`gen-graphql <generators/graphql:gen-graphql>`
 - {ref}`gen-java <generators/java:gen-java>`

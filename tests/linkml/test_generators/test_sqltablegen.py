@@ -1,3 +1,4 @@
+import logging
 import re
 import sqlite3
 
@@ -98,7 +99,7 @@ def test_dialect() -> None:
     slots = ["full name", "description", "age"]
     b.add_class(DUMMY_CLASS, slots, description="My dummy class")
     b.add_defaults()
-    for dialect in ["postgresql", "sqlite", "mysql"]:
+    for dialect in ["postgresql", "sqlite", "mysql", "mssql"]:
         gen = SQLTableGenerator(b.schema, dialect=dialect)
         ddl = gen.generate_ddl()
 
@@ -114,6 +115,10 @@ def test_dialect() -> None:
             # newer versions of linkml-runtime enforce required for identifier slots
             assert "id INTEGER NOT NULL AUTO_INCREMENT" in ddl or "id INTEGER AUTO_INCREMENT" in ddl
             assert "COMMENT" in ddl
+        if dialect == "mssql":
+            # comments go through sp_addextendedproperty, which needs a schema name (#2800)
+            assert "N'My dummy class', 'schema', dbo, 'table'" in ddl
+            assert "'column', age" in ddl
 
 
 def test_generate_ddl(schema: str) -> None:
@@ -429,6 +434,7 @@ def test_cli_index(schema: str) -> None:
         ("date", Date),
         ("datetime", DateTime),
         ("uriorcurie", Text),
+        ("curie", Text),
         ("uri", Text),
         ("ncname", Text),
         ("objectidentifier", Text),
@@ -443,6 +449,25 @@ def test_get_sql_range(schema: str, slot_range: str, ddl_type: type) -> None:
     gen = SQLTableGenerator(schema)
     slot = SlotDefinition(name="range_test", range=slot_range)
     assert isinstance(gen.get_sql_range(slot), ddl_type)
+
+
+@pytest.mark.parametrize("slot_range", ["curie", "objectidentifier", "nodeidentifier"])
+def test_cli_identifier_ranges_log_no_errors(write_schema, caplog, slot_range: str) -> None:
+    """gen-sqltables maps curie, objectidentifier and nodeidentifier to TEXT without logging an error."""
+    b = SchemaBuilder()
+    b.add_slot("id", identifier=True, range="curie")
+    b.add_slot("ref", range=slot_range)
+    b.add_class("Thing", ["id", "ref"])
+    b.add_defaults()
+    schema_path = write_schema(b)
+
+    with caplog.at_level(logging.ERROR, logger="linkml.generators.sqltablegen"):
+        result = CliRunner().invoke(cli, [schema_path])
+
+    assert result.exit_code == 0, result.output
+    assert "id TEXT NOT NULL" in result.output
+    assert "ref TEXT" in result.output
+    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR] == []
 
 
 def test_varchar_sql_range(capsys) -> None:

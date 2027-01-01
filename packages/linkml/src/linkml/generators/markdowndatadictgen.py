@@ -42,6 +42,21 @@ from linkml_runtime.utils.yamlutils import extended_str
 
 logger = logging.getLogger(__name__)
 
+# Legend rows: cardinality, Mermaid marker at the range end, meaning, slot, shape in words.
+# The markers are the ones that ERDiagramGenerator writes. A markdown cell shows * as emphasis, so the
+# cardinality text escapes it.
+_ERD_LEGEND_ROWS = [
+    ("1..1", "||", "Exactly one", "Required", "two bars"),
+    ("0..1", "|o", "Zero or one", "Optional", "circle and bar"),
+    ("1..\\*", "}|", "One or more", "Required, multivalued", "crow's foot and bar"),
+    ("0..\\*", "}o", "Zero or more", "Optional, multivalued", "crow's foot and circle"),
+]
+_CLASS_LEGEND_SOURCE = """classDiagram
+    direction LR
+    Parent <|-- Child : is_a
+    Child ..> Mixin : mixin
+"""
+
 
 class MarkdownTable:
     """Simple markdown table generator."""
@@ -179,9 +194,23 @@ class DiagramRenderer:
         self._diagram_counter = 0
 
     def format_svg(self, svg_content: str) -> str:
-        """Pretty-format SVG content with proper indentation."""
+        """Pretty-format SVG content with proper indentation.
+
+        The content of ``<foreignObject>`` elements is HTML whose whitespace can matter
+        (Mermaid sets ``white-space: break-spaces`` on wrapped labels), so it is written unchanged.
+        """
         try:
             dom = minidom.parseString(svg_content)
+
+            # Swap each foreignObject's children for a placeholder, so toprettyxml cannot indent them.
+            verbatim: dict[str, str] = {}
+            for i, foreign_object in enumerate(dom.getElementsByTagNameNS("*", "foreignObject")):
+                token = f"@@FOREIGN_OBJECT_{i}@@"
+                verbatim[token] = "".join(child.toxml() for child in foreign_object.childNodes)
+                while foreign_object.firstChild:
+                    foreign_object.removeChild(foreign_object.firstChild)
+                foreign_object.appendChild(dom.createTextNode(token))
+
             pretty_xml = dom.toprettyxml(indent="  ", encoding=None)
 
             # Remove the XML declaration line if present
@@ -199,7 +228,10 @@ class DiagramRenderer:
                 cleaned_lines.append(line)
                 prev_blank = is_blank
 
-            return "\n".join(cleaned_lines).strip() + "\n"
+            formatted = "\n".join(cleaned_lines).strip() + "\n"
+            for token, content in verbatim.items():
+                formatted = formatted.replace(token, content)
+            return formatted
 
         except Exception as e:
             logging.debug(f"Failed to pretty-format SVG: {e}")
@@ -352,6 +384,7 @@ class MarkdownDataDictGen(Generator):
     kroki_server: str | None = None
     diagram_dir: str | None = None
     pretty_format_svg: bool = False
+    erd_legend: bool = False
     _diagram_counter: int = 0
 
     schema_classes = set[ClassDefinition]
@@ -410,6 +443,9 @@ class MarkdownDataDictGen(Generator):
         """Generate class and ERD diagrams."""
         items: list[str | None] = []
 
+        if self.erd_legend:
+            items.extend(self._generate_diagram_legend())
+
         # Class Diagram
         items.append(self.header(2, "Class Diagram"))
         items.append(self._diagram_renderer.render(str(self.full_class_diagram()), diagram_name="class_diagram"))
@@ -419,10 +455,40 @@ class MarkdownDataDictGen(Generator):
             items.extend(self._generate_component_erd_diagrams())
         else:
             # Original single ERD diagram
-            erd_gen = ERDiagramGenerator(self.schema_location, exclude_abstract_classes=True, exclude_attributes=False)
+            erd_gen = self._get_full_erd_generator()
             items.append(self.header(2, "ERD Diagram"))
             items.append(self._diagram_renderer.render(erd_gen.serialize(), diagram_name="erd_diagram"))
 
+        return items
+
+    def _generate_diagram_legend(self) -> list[str | None]:
+        """Explain the connector shapes of the ERD and the class diagram."""
+        items: list[str | None] = [self.header(2, "Diagram Legend")]
+        items.append(
+            self.para(
+                "An ERD line runs from the class that owns a slot to the class that is the range of the slot. "
+                "The label is the slot name. The owner end is always exactly one. "
+                "The shape at the range end shows the cardinality of the slot."
+            )
+        )
+        rows = []
+        for cardinality, marker, meaning, slot, shape_words in _ERD_LEGEND_ROWS:
+            source = f'erDiagram\n    direction LR\n    Owner ||--{marker} Range : "slot"\n'
+            name = "erd_legend_" + meaning.lower().replace(" ", "_")
+            picture = self._diagram_renderer.render(source, diagram_name=name)
+            # A table cell holds an image reference. Without one, the cell describes the shape in words.
+            shape = re.sub(r"^!\[[^\]]*\]", f"![{shape_words}]", picture) if picture.startswith("![") else shape_words
+            rows.append({"Cardinality": cardinality, "Shape at the range end": shape, "Meaning": meaning, "Slot": slot})
+        # The blank line keeps the diagram that follows out of the table.
+        items.append(MarkdownTable(rows).get_markdown() + "\n")
+        items.append(
+            self.para(
+                "A many-to-many link appears as two one-to-many lines that meet at an association class. "
+                "In the class diagram, a solid line with a hollow triangle joins a parent class to a class "
+                "that inherits from it (`is_a`). A dashed arrow joins a class to a mixin that it uses."
+            )
+        )
+        items.append(self._diagram_renderer.render(_CLASS_LEGEND_SOURCE, diagram_name="class_diagram_legend"))
         return items
 
     def _generate_component_erd_diagrams(self) -> list[str | None]:
@@ -447,9 +513,7 @@ class MarkdownDataDictGen(Generator):
                     )
                     items.append(self.header(3, component_name))
 
-                erd_gen = ERDiagramGenerator(
-                    self.schema_location, exclude_abstract_classes=True, exclude_attributes=False
-                )
+                erd_gen = self._get_full_erd_generator()
                 component_diagram = erd_gen.serialize_classes(list(component), follow_references=False, max_hops=0)
 
                 # Use "erd_diagram" for single component (main ERD), otherwise use component-specific names
@@ -1029,7 +1093,7 @@ class MarkdownDataDictGen(Generator):
         children = relationships["children"]
 
         if erd_classes:
-            erd_gen = ERDiagramGenerator(self.schema_location, exclude_attributes=True, structural=False)
+            erd_gen = self._get_per_class_erd_generator()
             erd_classes.append(cls.name)
             diagram = erd_gen.serialize_classes(erd_classes, follow_references=False, max_hops=0)
             diagram_name = f"class_{cls.name.lower()}_erd"
@@ -1128,6 +1192,33 @@ class MarkdownDataDictGen(Generator):
             del attr["_slot_name"]
 
         return MarkdownTable(attributes).get_markdown()
+
+    def _get_full_erd_generator(self) -> ERDiagramGenerator:
+        """Return a cached ``ERDiagramGenerator`` configured for the top-level
+        schema-wide ERD (and per-component ERDs).
+
+        ``ERDiagramGenerator.__post_init__`` re-parses the schema YAML and
+        builds a fresh ``SchemaView`` on every instantiation, so creating a
+        new instance per call scales as O(classes * schema_size). Caching a
+        single instance per configuration is safe because
+        ``serialize`` / ``serialize_classes`` build a brand-new ``ERDiagram``
+        on each invocation and do not mutate instance state.
+        """
+        if not hasattr(self, "_full_erd_generator"):
+            self._full_erd_generator = ERDiagramGenerator(
+                self.schema_location, exclude_abstract_classes=True, exclude_attributes=False
+            )
+        return self._full_erd_generator
+
+    def _get_per_class_erd_generator(self) -> ERDiagramGenerator:
+        """Return a cached ``ERDiagramGenerator`` configured for per-class
+        diagrams (no attributes, non-structural). See ``_get_full_erd_generator``
+        for the caching rationale."""
+        if not hasattr(self, "_per_class_erd_generator"):
+            self._per_class_erd_generator = ERDiagramGenerator(
+                self.schema_location, exclude_attributes=True, structural=False
+            )
+        return self._per_class_erd_generator
 
     def _collect_all_class_slots(self, cls: ClassDefinition) -> list[SlotDefinition]:
         """Collect all slots for a class using SchemaView, handling inheritance and slot_usage."""
@@ -1587,6 +1678,12 @@ def pad_heading(text: str) -> str:
     default=False,
     help="Pretty-format SVG files with proper HTML-style indentation (2 spaces). "
     "Makes SVGs more readable but increases file size.",
+)
+@click.option(
+    "--erd-legend",
+    is_flag=True,
+    default=False,
+    help="Add a legend that explains the connector shapes of the class diagram and the ERD diagrams",
 )
 @click.version_option(__version__, "-V", "--version")
 def cli(yamlfile, **kwargs):

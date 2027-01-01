@@ -1,11 +1,13 @@
 import logging
 import os
+import re
 from collections import defaultdict
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 
 import click
-from jinja2 import Template
+from jinja2 import Environment
 
 from linkml._version import __version__
 from linkml.utils.generator import Generator, shared_arguments
@@ -17,23 +19,23 @@ logger = logging.getLogger(__name__)
 
 template = """
 {% for pfxn, pfx in schema.prefixes.items() -%}
-PREFIX {{pfxn}}: <{{pfx.prefix_reference}}>
+PREFIX {{ pfxn | sparql_prefix }}: <{{ pfx.prefix_reference | sparql_iri }}>
 {% endfor %}
 
 {% for cn, c in schema.classes.items() if not c.mixin and not c.abstract %}
 
 ## --
-## Checks for {{ cn }}
+## Checks for {{ cn | sparql_name }}
 ## --
 
-# @CHECK permitted_{{cn}}
+# @CHECK permitted_{{ cn | sparql_name }}
 SELECT ?g ?s ?p WHERE {
  GRAPH ?g {
-  ?s rdf:type {{ schema_view.get_uri(cn) }} ;
+  ?s rdf:type {{ schema_view.get_uri(cn) | sparql_term }} ;
      ?p ?o .
   FILTER ( ?p NOT IN (
    {% for sn in schema_view.class_slots(cn) -%}
-   {{ schema_view.get_uri(schema_view.get_slot(sn, attributes=True)) }},
+   {{ schema_view.get_uri(schema_view.get_slot(sn, attributes=True)) | sparql_term }},
    {% endfor -%}
    rdf:type ))
  }
@@ -44,24 +46,24 @@ SELECT ?g ?s ?p WHERE {
 {% for slot in schema_view.class_induced_slots(cn) -%}
 
 {% if slot.required %}
-# @CHECK required_{{cn}}_{{slot.name}}
+# @CHECK required_{{ cn | sparql_name }}_{{ slot.name | sparql_name }}
 SELECT
   ?check
   ?graph
   ?subject
   ?predicate WHERE {
  GRAPH ?graph {
-  ?subject rdf:type {{ schema_view.get_uri(cn) }} .
-  FILTER NOT EXISTS { ?subject  {{ schema_view.get_uri(slot) }} ?o  }
+  ?subject rdf:type {{ schema_view.get_uri(cn) | sparql_term }} .
+  FILTER NOT EXISTS { ?subject  {{ schema_view.get_uri(slot) | sparql_term }} ?o  }
  }
  VALUES ?check { linkml:required }
- VALUES ?predicate { {{schema_view.get_uri(slot)}} }
+ VALUES ?predicate { {{ schema_view.get_uri(slot) | sparql_term }} }
  {{ extra }}
 }  {{ limit }}
 {% endif %}
 
 {% if slot.range in schema_view.all_classes() %}
-# @CHECK object_range_{{cn}}_{{slot.name}}
+# @CHECK object_range_{{ cn | sparql_name }}_{{ slot.name | sparql_name }}
 SELECT
   ?check
   ?graph
@@ -70,19 +72,19 @@ SELECT
   ?object
 WHERE {
  GRAPH ?graph {
-  ?subject rdf:type {{ schema_view.get_uri(cn) }} ;
+  ?subject rdf:type {{ schema_view.get_uri(cn) | sparql_term }} ;
      ?predicate ?object .
   FILTER NOT EXISTS {
     ?object rdf:type ?otype .
     FILTER ( ?otype IN (
       {% for a in schema_view.class_descendants(slot.range) -%}
-      {{ schema_view.get_uri(a) }}
+      {{ schema_view.get_uri(a) | sparql_term }}
       {{ ", " if not loop.last else "" }}
       {% endfor -%} ))
   }
  }
  VALUES ?check { linkml:range }
- VALUES ?predicate { {{ schema_view.get_uri(slot) }}  }
+ VALUES ?predicate { {{ schema_view.get_uri(slot) | sparql_term }}  }
  {{ extra }}
 }  {{ limit }}
 {% endif %}
@@ -90,9 +92,86 @@ WHERE {
 {%- endfor %}
 
 
-## -- End of checks for {{ cn }}
+## -- End of checks for {{ cn | sparql_name }}
 {% endfor %}
 """
+
+# Use these with fullmatch: in Python, "$" also matches before a trailing newline
+_PREFIX_NAME = re.compile(r"([A-Za-z][\w.-]*[\w-])?|[A-Za-z]")
+_PREFIXED_NAME = re.compile(r"([A-Za-z]([\w.-]*[\w-])?)?:([\w:%-]([\w.:%-]*[\w:%-])?)?")
+_IRI = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:[^\x00-\x20<>\"{}|^`\\]*")
+_NAME_FORBIDDEN = re.compile(r"[\x00-\x1f/\\]")
+
+
+def sparql_prefix(prefix: str) -> str:
+    """Return a prefix name for a ``PREFIX`` line, after checking it is a valid SPARQL prefix.
+
+    >>> sparql_prefix("ex")
+    'ex'
+    >>> sparql_prefix("ex\\n")
+    Traceback (most recent call last):
+    ...
+    ValueError: 'ex\\n' is not a valid SPARQL prefix name
+    """
+    prefix = str(prefix)
+    if not _PREFIX_NAME.fullmatch(prefix):
+        raise ValueError(f"{prefix!r} is not a valid SPARQL prefix name")
+    return prefix
+
+
+def sparql_iri(iri: str) -> str:
+    """Return an IRI for use between ``<`` and ``>``, after checking it is a valid IRI reference.
+
+    >>> sparql_iri("http://example.org/")
+    'http://example.org/'
+    >>> sparql_iri("http://example.org/\\n")
+    Traceback (most recent call last):
+    ...
+    ValueError: 'http://example.org/\\n' is not a valid IRI for a SPARQL query
+    """
+    iri = str(iri)
+    if not _IRI.fullmatch(iri):
+        raise ValueError(f"{iri!r} is not a valid IRI for a SPARQL query")
+    return iri
+
+
+def sparql_term(uri_or_curie: str) -> str:
+    """Return a CURIE or IRI as a SPARQL term.
+
+    A CURIE is written as a prefixed name, a full IRI between angle brackets:
+
+    >>> sparql_term("ex:Person")
+    'ex:Person'
+    >>> sparql_term("http://example.org/Person")
+    '<http://example.org/Person>'
+    """
+    value = str(uri_or_curie)
+    if _PREFIXED_NAME.fullmatch(value):
+        return value
+    return f"<{sparql_iri(value)}>"
+
+
+def sparql_name(name: str) -> str:
+    """Return a schema element name for a query name or comment, after checking it fits on one line
+    and can be part of a file name.
+
+    >>> sparql_name("Person")
+    'Person'
+    """
+    name = str(name)
+    if _NAME_FORBIDDEN.search(name):
+        raise ValueError(f"{name!r} cannot be used in the name of a SPARQL query")
+    return name
+
+
+def _environment() -> Environment:
+    environment = Environment()
+    environment.filters["sparql_prefix"] = sparql_prefix
+    environment.filters["sparql_iri"] = sparql_iri
+    environment.filters["sparql_term"] = sparql_term
+    environment.filters["sparql_name"] = sparql_name
+    return environment
+
 
 x = """
 {% for sn in schema_view.class_slots(c.name) %}
@@ -141,13 +220,17 @@ class SparqlGenerator(Generator):
     sparql: str | None = None
 
     def __post_init__(self):
-        self.schemaview = SchemaView(self.schema)
-        materialize_schema(self.schemaview)
         super().__post_init__()
+        # Materialization rewrites the schema (attributes -> slots, extra prefixes), so work on a
+        # copy: mutating the shared SchemaView corrupts the input for any generator that runs after
+        # us under gen-project (#3770). Copying the whole view preserves import-resolution context.
+        self.schemaview = deepcopy(self.schemaview)
+        materialize_schema(self.schemaview)
+        self.schema = self.schemaview.schema
         self.queries = self.generate_sparql(named_graphs=self.named_graphs, limit=self.limit)
 
     def generate_sparql(self, named_graphs=None, limit: int = None):
-        template_obj = Template(template)
+        template_obj = _environment().from_string(template)
         extra = ""
         if named_graphs is not None:
             extra += f"FILTER( ?graph in ( {','.join(named_graphs)} ))"

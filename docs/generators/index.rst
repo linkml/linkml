@@ -25,6 +25,8 @@ standards for structuring data such as JSON-Schema, Protocol Buffers
    json-schema
    protobuf
    graphql
+   openapi
+   ossie
 
 
 Linked Data Standards
@@ -78,6 +80,7 @@ languages such as Python, Javascript, or Java.
    python
    pydantic
    java
+   golang
    typescript
    rust
 

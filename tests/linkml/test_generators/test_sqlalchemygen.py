@@ -100,6 +100,14 @@ def test_sqla_basic_declatative(schema):
         assert expected in tables
 
 
+@pytest.mark.parametrize("template", list(TemplateEnum))
+def test_template_enum(schema, template):
+    """TemplateEnum is a Python enum, and the string value of a member selects the same template as the member."""
+    assert TemplateEnum(template.value) is template
+    by_value = SQLAlchemyGenerator(schema).generate_sqla(template=template.value)
+    assert by_value == SQLAlchemyGenerator(schema).generate_sqla(template=template)
+
+
 def test_mixin():
     b = SchemaBuilder()
     b.add_slot(SlotDefinition("ref_to_c1", range="my_class1", multivalued=True))
@@ -112,6 +120,137 @@ def test_mixin():
     i1 = mod.MyClass1(my_mixin_slot="v1", my_abstract_slot="v2")
     i2 = mod.MyClass2(ref_to_c1=[i1])
     assert i2.ref_to_c1[0] == i1
+
+
+@pytest.mark.parametrize("template", [TemplateEnum.DECLARATIVE, TemplateEnum.DECLARATIVE_2X])
+def test_one_to_many_fk_references_mapped_class(template):
+    """A One-To-Many (inlined composition) relationship must reference the mapped class.
+
+    The relationship() ``foreign_keys`` clause is a string evaluated by SQLAlchemy in the
+    class registry. Using the raw (snake_case) class name resolves to the Table object,
+    whose columns are not directly accessible, raising
+    ``AttributeError: 'Table' object has no attribute '<fk>'`` when mappers are configured.
+    It must use the mapped class name instead.
+
+    Uses snake_case class names and an explicit ``inlined`` slot so the composition
+    (One-To-Many) branch is exercised regardless of identifier-based inlining inference.
+
+    Regression test for https://github.com/linkml/linkml/issues/3929.
+    """
+    from sqlalchemy.orm import clear_mappers, configure_mappers
+
+    # Mappers live in a process-global registry; isolate this test from any model compiled
+    # by earlier tests so configure_mappers() only sees the model built here.
+    clear_mappers()
+
+    b = SchemaBuilder()
+    b.add_class("child_class", slots=[SlotDefinition("value")])
+    b.add_slot(SlotDefinition("children", range="child_class", multivalued=True, inlined=True))
+    b.add_class("parent_class", slots=["children"])
+
+    mod = SQLAlchemyGenerator(b.schema).compile_sqla(template=template)
+    # Forces SQLAlchemy to resolve the relationship() foreign_keys strings; this is where
+    # the raw-table-name reference previously failed.
+    configure_mappers()
+
+    parent = mod.ParentClass()
+    child = mod.ChildClass(value="v")
+    parent.children.append(child)
+    assert parent.children[0] is child
+
+
+# Slots named after Python keywords: a plain column, a many-to-many, a multivalued scalar and a one-to-many
+_KEYWORD_SCHEMA = """id: https://example.org/keywords
+name: keywords
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+default_range: string
+
+classes:
+  Source:
+    attributes:
+      id:
+        identifier: true
+  Term:
+    attributes:
+      id:
+        identifier: true
+      from:
+        range: date
+      class:
+        multivalued: true
+      import:
+        range: Source
+        multivalued: true
+  Holder:
+    attributes:
+      id:
+        identifier: true
+      with:
+        range: Term
+        multivalued: true
+        inlined_as_list: true
+"""
+
+
+@pytest.mark.parametrize("template", [TemplateEnum.DECLARATIVE, TemplateEnum.DECLARATIVE_2X])
+def test_keyword_named_slots(template):
+    """A slot named after a Python keyword, such as from, has the attribute from_. Its column keeps the name from."""
+    from datetime import date
+
+    from sqlalchemy import inspect
+    from sqlalchemy.orm import clear_mappers
+
+    clear_mappers()
+    mod = SQLAlchemyGenerator(_KEYWORD_SCHEMA).compile_sqla(template=template)
+    engine = create_engine("sqlite://")
+    mod.Base.metadata.create_all(engine)
+    assert "from" in [c["name"] for c in inspect(engine).get_columns("Term")]
+    assert "class" in [c["name"] for c in inspect(engine).get_columns("Term_class")]
+
+    session = sessionmaker(bind=engine)()
+    term = mod.Term(id="t1", from_=date(2026, 1, 1), import_=[mod.Source(id="s1")])
+    term.class_ = ["a", "b"]
+    session.add(mod.Holder(id="h1", with_=[term]))
+    session.commit()
+
+    term = session.get(mod.Term, "t1")
+    assert term.from_ == date(2026, 1, 1)
+    assert sorted(term.class_) == ["a", "b"]
+    assert [s.id for s in term.import_] == ["s1"]
+    assert [t.id for t in session.get(mod.Holder, "h1").with_] == ["t1"]
+    session.close()
+
+
+def test_keyword_named_slots_imperative():
+    """In the imperative style, the attribute from_ of the Python class is stored in the column from."""
+    from sqlalchemy import text
+
+    engine = create_engine("sqlite://")
+    with engine.connect() as connection:
+        cur = connection.connection.cursor()
+        cur.executescript(SQLTableGenerator(_KEYWORD_SCHEMA).generate_ddl())
+    mod = SQLAlchemyGenerator(_KEYWORD_SCHEMA).compile_sqla(
+        template=TemplateEnum.IMPERATIVE, compile_python_dataclasses=True
+    )
+    session = sessionmaker(bind=engine)()
+    session.add(mod.Term(id="t1", from_="2026-01-01"))
+    session.commit()
+    session.close()
+
+    with engine.connect() as connection:
+        assert connection.execute(text('SELECT "from" FROM "Term"')).scalar_one() == "2026-01-01"
+    engine.dispose()
+
+
+def test_keyword_slot_collision():
+    """A class with the slots from and from_ fails to generate, because both would have the attribute from_."""
+    b = SchemaBuilder()
+    b.add_class("Window", slots=["from", "from_"])
+    with pytest.raises(ValueError, match="slots 'from' and 'from_' would both be the Python field 'from_'"):
+        SQLAlchemyGenerator(b.schema).generate_sqla()
 
 
 def test_sqla_compile_imperative(schema):

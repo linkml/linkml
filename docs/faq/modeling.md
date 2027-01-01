@@ -96,6 +96,33 @@ More on enums:
 
 <iframe src="https://docs.google.com/presentation/d/e/2PACX-1vQyQsRIBjSxhaDie5ASDAOTfJO9JqFjYmdoBHgCVVKMHzKo0AyL04lGNqWdgbCnyV8a-syk1U81tRXg/embed?start=false&loop=false&delayms=3000" frameborder="0" width="960" height="569" allowfullscreen="true" mozallowfullscreen="true" webkitallowfullscreen="true"></iframe>
 
+## Does LinkML support conditional required fields?
+
+Yes. Use class-level [rules](../schemas/advanced.md#rules) with preconditions and postconditions.
+
+To make a slot required only when another slot has a particular value, set `required: true` on that slot under `postconditions.slot_conditions` (you can add other constraints there as well):
+
+```yaml
+classes:
+  Person:
+    attributes:
+      is_pregnant:
+      due_date:
+    rules:
+      - preconditions:
+          slot_conditions:
+            is_pregnant:
+              equals_string: "yes"
+        postconditions:
+          slot_conditions:
+            due_date:
+              required: true
+```
+
+If instead one slot should constrain the *permissible values* of another, use `range`, `equals_string`, or `any_of` in the postcondition. See [How do I constrain the value of a slot based on an entry in a different slot?](#how-do-i-constrain-the-value-of-a-slot-based-on-an-entry-in-a-different-slot) below.
+
+Rules are part of LinkML's [advanced features](../schemas/advanced.md), which are experimental: behavior is not guaranteed to stay consistent. For more examples, see [rules-example.yaml](https://github.com/linkml/linkml-model/blob/main/examples/rules-example.yaml) in the [linkml-model examples](https://github.com/linkml/linkml-model/tree/main/examples).
+
 ## How do I constrain the value of a slot based on an entry in a different slot?
 
 You may want to make the entries in one slot contingent on a different slot. If, for example, you are developing a schema for a toy store that sells wooden horses and frogs. The horses are available in red and green, but the frogs are available in blue and pink.
@@ -483,17 +510,22 @@ classes:
         title: my slot
 ```
 
-Note that one current limitation of the LinkML generator framework is
-that it does not protect you from using keywords that are reserved in
-certain formalisms.
+Note that not every generator protects you from names that are reserved
+in its target language.
 
-For example, if you define a slot `in`, then this conflicts with the
-Python keyword, and the generated python code will raise errors. For now the recommendation is to avoid these as they arise.
+The Pydantic, SQLAlchemy and Pandera generators do. A slot named after a
+Python keyword, such as `in` or `from`, gets a trailing underscore in the
+generated code, so `from` becomes the attribute `from_`. Data still uses
+the slot name: the field keeps it as its alias, and the column keeps it as
+its name. A class cannot have both such a slot and a slot named like its
+attribute, such as `from` and `from_`, and the generator reports an error
+for it. The pages for these generators show the generated code.
 
-In future, the LinkML framework will
+The Python generator also adds the trailing underscore, but its classes
+do not yet map between the two names when they load or dump data.
 
- * warn if a reserved term is used
- * provide a mechanism for transparent mapping between a schema element and a "safe" version of the element
+Other generators may not handle reserved names yet, so avoid them when you
+use those generators.
 
 ## When two data classes are linked by a slot in one class definition, how is the reciprocal association expressed in LinkML?
 
