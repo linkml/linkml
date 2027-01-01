@@ -80,6 +80,13 @@ Disallow empty titles on schema elements.
 
 Disallow `slot_usage` definitions where the name of the slot does not refer to an existing slot of the class.
 
+### no_schema_type_base ⭐
+
+Detect type definitions whose `base` names another schema type rather than a Python runtime
+type. Use `typeof` for inheritance from another LinkML type. Genuine Python runtime bases
+(such as `float`) are permitted even when a schema type uses the same name. This rule reports
+the problem without changing the schema automatically.
+
 ### no_xsd_int_type ⭐
 
 Disallow use of `uri: xsd:int` in type definitions. In nearly all cases, `xsd:integer` should be used instead.

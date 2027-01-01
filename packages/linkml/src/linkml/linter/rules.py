@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable
@@ -31,6 +32,7 @@ from linkml_runtime.linkml_model import (
     TypeDefinition,
     TypeDefinitionName,
 )
+from linkml_runtime.utils import metamodelcore
 from linkml_runtime.utils.schemaview import SchemaView
 
 
@@ -85,6 +87,31 @@ class NoEmptyTitleRule(LinterRule):
             if e.title is None:
                 problem = LinterProblem(message=f"{self.format_element(e)} has no title")
                 yield problem
+
+
+class NoSchemaTypeBaseRule(LinterRule):
+    """Detect schema type references mistakenly used as Python runtime bases."""
+
+    id = "no_schema_type_base"
+
+    def check(self, schema_view: SchemaView, fix: bool = False) -> Iterable[LinterProblem]:
+        """Report ambiguous inheritance without rewriting explicitly declared bases."""
+        all_types = schema_view.all_types()
+        for type_definition in schema_view.all_types(imports=False).values():
+            base = type_definition.base
+            if base not in all_types:
+                continue
+            # The schema's type names can also be genuine Python runtime types (e.g. float).
+            if (
+                "." in base
+                or isinstance(getattr(builtins, base, None), type)
+                or isinstance(getattr(metamodelcore, base, None), type)
+            ):
+                continue
+            yield LinterProblem(
+                f"{self.format_element(type_definition)} uses schema type '{base}' as its base; "
+                "use typeof to inherit another LinkML type"
+            )
 
 
 class NoXsdIntTypeRule(LinterRule):

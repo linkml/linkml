@@ -83,6 +83,7 @@ class Rules(YAMLRoot):
     no_empty_title: Optional[Union[dict, "NoEmptyTitleConfig"]] = None
     no_invalid_slot_group: Optional[Union[dict, "RuleConfig"]] = None
     no_invalid_slot_usage: Optional[Union[dict, "RuleConfig"]] = None
+    no_schema_type_base: Optional[Union[dict, "RuleConfig"]] = None
     no_undeclared_slots: Optional[Union[dict, "RuleConfig"]] = None
     no_undeclared_subsets: Optional[Union[dict, "RuleConfig"]] = None
     no_undeclared_ranges: Optional[Union[dict, "RuleConfig"]] = None
@@ -107,6 +108,9 @@ class Rules(YAMLRoot):
 
         if self.no_invalid_slot_usage is not None and not isinstance(self.no_invalid_slot_usage, RuleConfig):
             self.no_invalid_slot_usage = RuleConfig(**as_dict(self.no_invalid_slot_usage))
+
+        if self.no_schema_type_base is not None and not isinstance(self.no_schema_type_base, RuleConfig):
+            self.no_schema_type_base = RuleConfig(**as_dict(self.no_schema_type_base))
 
         if self.no_undeclared_slots is not None and not isinstance(self.no_undeclared_slots, RuleConfig):
             self.no_undeclared_slots = RuleConfig(**as_dict(self.no_undeclared_slots))
@@ -461,6 +465,15 @@ slots.rules__no_invalid_slot_usage = Slot(
     name="rules__no_invalid_slot_usage",
     curie=LINTCFG.curie("no_invalid_slot_usage"),
     model_uri=LINTCFG.rules__no_invalid_slot_usage,
+    domain=None,
+    range=Optional[Union[dict, RuleConfig]],
+)
+
+slots.rules__no_schema_type_base = Slot(
+    uri=LINTCFG.no_schema_type_base,
+    name="rules__no_schema_type_base",
+    curie=LINTCFG.curie("no_schema_type_base"),
+    model_uri=LINTCFG.rules__no_schema_type_base,
     domain=None,
     range=Optional[Union[dict, RuleConfig]],
 )

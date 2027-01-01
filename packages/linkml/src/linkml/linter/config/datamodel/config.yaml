@@ -58,6 +58,11 @@ classes:
         description: >-
           Disallow slot_usage definitions where the name of the slot does not refer
           to an existing slot. Not auto-fixable.
+      no_schema_type_base:
+        range: RuleConfig
+        description: >-
+          Detect schema-defined types used as Python runtime bases and suggest typeof
+          for inheritance. Not auto-fixable.
       no_undeclared_slots:
         range: RuleConfig
         description: >-
