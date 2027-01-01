@@ -1693,6 +1693,33 @@ def test_rustgen_inlined_dict_preserves_declaration_order(temp_dir):
                 let again: Root = yaml_serde::from_str(&out).expect("decode again");
                 check(&again);
             }}
+
+            // PyYAML semantics: a repeated key keeps its first position, last value wins.
+            #[test]
+            fn duplicate_outer_key_last_value_wins_first_position() {{
+                let yaml = "things:\\n  b:\\n    label: first\\n  a:\\n    label: mid\\n  b:\\n    label: last\\n";
+                let root: Root = yaml_serde::from_str(yaml).expect("duplicate keys must load");
+                let things = root.things.as_ref().expect("things");
+                let got: Vec<String> = things.keys().cloned().collect();
+                assert_eq!(got, expected(&["b", "a"]));
+                assert_eq!(things["b"].label.as_deref(), Some("last"));
+                assert_eq!(things["a"].label.as_deref(), Some("mid"));
+            }}
+
+            #[test]
+            fn duplicate_nested_key_last_value_wins_first_position() {{
+                let yaml = concat!(
+                    "things:\\n  t:\\n    children:\\n",
+                    "      y:\\n        note: one\\n",
+                    "      x:\\n        note: two\\n",
+                    "      y:\\n        note: three\\n",
+                );
+                let root: Root = yaml_serde::from_str(yaml).expect("nested duplicate keys must load");
+                let children = root.things.as_ref().unwrap()["t"].children.as_ref().unwrap();
+                let got: Vec<String> = children.keys().cloned().collect();
+                assert_eq!(got, expected(&["y", "x"]));
+                assert_eq!(children["y"].note.as_deref(), Some("three"));
+            }}
             """
         ),
         encoding="utf-8",
