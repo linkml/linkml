@@ -10,7 +10,7 @@ from jinja2 import Environment
 
 from linkml._version import __version__
 from linkml.utils.generator import Generator, shared_arguments
-from linkml_runtime.linkml_model.meta import Prefix, SlotDefinition
+from linkml_runtime.linkml_model.meta import Prefix
 from linkml_runtime.utils.formatutils import underscore
 from linkml_runtime.utils.schemaview import SchemaView
 
@@ -34,7 +34,7 @@ SELECT ?g ?s ?p WHERE {
      ?p ?o .
   FILTER ( ?p NOT IN (
    {% for slot in schema_view.class_induced_slots(cn) -%}
-   {{ slot_uri(schema_view, cn, slot) | sparql_term }},
+   {{ schema_view.get_uri(slot) | sparql_term }},
    {% endfor -%}
    rdf:type ))
  }
@@ -43,7 +43,7 @@ SELECT ?g ?s ?p WHERE {
 
 
 {% for slot in schema_view.class_induced_slots(cn) -%}
-{% set predicate = slot_uri(schema_view, cn, slot) | sparql_term -%}
+{% set predicate = schema_view.get_uri(slot) | sparql_term -%}
 
 {% if slot.required %}
 # @CHECK required_{{ cn | sparql_name }}_{{ slot.name | sparql_name }}
@@ -196,23 +196,6 @@ def query_prefixes(schemaview: SchemaView) -> dict[str, Prefix]:
     return prefixes
 
 
-def slot_uri(schemaview: SchemaView, class_name: str, slot: SlotDefinition) -> str:
-    """Return the URI of an induced slot of a class.
-
-    A slot with no declared URI takes the default prefix of the schema that defines it. A
-    ``slot_usage`` in another schema replaces the ``from_schema`` of the induced slot (#4210), so this
-    function finds the definition again. As in ``SchemaView.induced_slot``, an attribute of the class
-    or of an ancestor comes before a schema-level slot of the same name.
-    """
-    if slot.slot_uri:
-        return slot.slot_uri
-    for ancestor in schemaview.class_ancestors(class_name):
-        attributes = schemaview.get_class(ancestor).attributes
-        if slot.name in attributes:
-            return schemaview.get_uri(attributes[slot.name])
-    return schemaview.get_uri(schemaview.get_slot(slot.name, attributes=False))
-
-
 @dataclass
 class SparqlGenerator(Generator):
     """
@@ -232,7 +215,7 @@ class SparqlGenerator(Generator):
 
     def __post_init__(self):
         super().__post_init__()
-        # The queries are read from the caller's own view, so nothing here may change the schema (#3770).
+        # The view reads the caller's own schema object, so nothing here may change the schema (#3770).
         # SchemaView.induced_slot still adds to domain_of, as it does for every generator that uses a view.
         self.queries = self.generate_sparql(named_graphs=self.named_graphs, limit=self.limit)
 
@@ -249,7 +232,6 @@ class SparqlGenerator(Generator):
         sparql = template_obj.render(
             schema_view=self.schemaview,
             prefixes=query_prefixes(self.schemaview),
-            slot_uri=slot_uri,
             limit=limit,
             extra=extra,
             imports=bool(self.mergeimports),
