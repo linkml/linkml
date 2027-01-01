@@ -20,6 +20,7 @@ from linkml.generators.common.type_designators import (
     get_type_designator_value,
     get_uriorcurie_type_designator_values,
 )
+from linkml.generators.jsonschema_ifabsent_processor import JsonSchemaIfAbsentProcessor
 from linkml.utils.deprecation import MATERIALIZE_PATTERNS_GENERATOR_OPTION, deprecation_warning
 from linkml.utils.generator import Generator, shared_arguments
 from linkml.utils.helpers import get_range_associated_slots
@@ -1055,6 +1056,10 @@ class JsonSchemaGenerator(Generator, LifecycleMixin):
         else:
             prop_name = self.aliased_slot_name(slot)
         prop = self.get_subschema_for_slot(slot, include_null=self.include_null, cls=cls)
+        if slot.ifabsent is not None and not slot.multivalued:
+            default_value = JsonSchemaIfAbsentProcessor(self.schemaview).process_slot(slot, cls)
+            prop.add_keyword("default", default_value)
+
         if slot.designates_type:
             if "uriorcurie" in self.schemaview.type_ancestors(slot.range):
                 prop["enum"] = get_uriorcurie_type_designator_values(self.schemaview, cls)

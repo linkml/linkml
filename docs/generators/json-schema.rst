@@ -172,6 +172,33 @@ LinkML supports analogous elements:
 
 Use of these elements will be translated into the appropriate JSON-Schema construct.
 
+Default values
+^^^^^^^^^^^^^^
+
+The `ifabsent <https://w3id.org/linkml/ifabsent>`_ value of a single-valued slot is
+written as the JSON-Schema ``default`` of its property. Numbers and booleans become JSON
+numbers and booleans; strings, dates, URIs, CURIEs and enum values become JSON strings.
+
+.. code-block:: yaml
+
+  age_in_years:
+    range: integer
+    ifabsent: int(0)
+
+.. code-block:: json
+
+            "age_in_years": {
+               "default": 0,
+               "type": ["integer", "null"]
+            }
+
+JSON-Schema validators do not fill in defaults; ``default`` is an annotation for
+tools and readers. Tools configured to populate defaults (for example, Ajv with
+``useDefaults`` enabled or form generators) may now insert values from ``ifabsent`` into
+data that previously had no generated default. Multivalued slots, ``bnode`` and
+``default_ns`` get no default. Class ranges and invalid enum values, like other values
+that do not fit the range of the slot, are left out with a warning.
+
 Inlining
 ^^^^^^^^
 
