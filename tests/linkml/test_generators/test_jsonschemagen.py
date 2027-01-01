@@ -316,12 +316,76 @@ def test_class_uri_any(kitchen_sink_path, subtests):
         {"data": {"metadata": 0}},
         {"data": {"metadata": None}},
         {"data": {"metadata": True}},
-        {
-            "data": {"metadata": ["array", "not", "allowed"]},
-            "error_message": "is not valid under any of the given schemas",
-        },
+        # A list is one value of an unconstrained range, even when the slot
+        # is not multivalued. See https://github.com/linkml/linkml/issues/4494
+        {"data": {"metadata": ["array", "is", "allowed"]}},
+        {"data": {"metadata": [1, 2]}},
     ]
     assert_schema_validates(subtests, kitchen_sink_path, expected_json_schema_subset, data_cases)
+
+
+def test_class_uri_any_accepts_a_list() -> None:
+    """A slot ranged to a class with class_uri linkml:Any accepts a list.
+
+    The generated JSON Schema used to omit ``"array"`` from the type list, so
+    both instance data (``metadata: [1, 2]``) and a schema annotation whose
+    value is a list were rejected. See https://github.com/linkml/linkml/issues/4494
+    """
+    schema = """
+id: https://example.org/r
+name: r
+prefixes:
+  linkml: https://w3id.org/linkml/
+  r: https://example.org/r/
+default_prefix: r
+default_range: string
+imports:
+  - linkml:types
+classes:
+  AnyValue:
+    class_uri: linkml:Any
+  Doc:
+    attributes:
+      metadata:
+        range: AnyValue
+"""
+    generated_schema = json.loads(JsonSchemaGenerator(schema).serialize())
+    # The slot is inlined (AnyValue has no identifier), so its schema is a
+    # $ref to the class definition, which is where "array" has to appear.
+    metadata = generated_schema["$defs"]["Doc"]["properties"]["metadata"]
+    assert metadata["anyOf"][0]["$ref"] == "#/$defs/AnyValue"
+    assert "array" in generated_schema["$defs"]["AnyValue"]["type"]
+
+    for value in ([1, 2], ["a", "b"], "hello", 42, True, None, {"goes": "here"}):
+        jsonschema.validate({"metadata": value}, generated_schema)
+
+
+def test_multivalued_class_uri_any_is_an_array_of_anything() -> None:
+    """multivalued still wraps the range; inlined does not turn Any into an object ref."""
+    schema = """
+id: https://example.org/r
+name: r
+prefixes:
+  linkml: https://w3id.org/linkml/
+default_range: string
+imports:
+  - linkml:types
+classes:
+  AnyValue:
+    class_uri: linkml:Any
+  Doc:
+    attributes:
+      metadata:
+        range: AnyValue
+        multivalued: true
+        inlined: true
+"""
+    generated_schema = json.loads(JsonSchemaGenerator(schema).serialize())
+    metadata = generated_schema["$defs"]["Doc"]["properties"]["metadata"]
+    assert metadata["type"] == "array"
+    assert metadata["items"]["$ref"] == "#/$defs/AnyValue"
+    assert "array" in generated_schema["$defs"]["AnyValue"]["type"]
+    jsonschema.validate({"metadata": [[1, 2], "hello", {"k": "v"}]}, generated_schema)
 
 
 def test_compliance_cases(kitchen_sink_path, input_path, subtests):
