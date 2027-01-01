@@ -1471,10 +1471,14 @@ class OwlSchemaGenerator(Generator):
                 if self.metaclasses:
                     g.add((pv_node, RDF.type, enum_uri))
                 has_parent = False
-                if pv.is_a:
+                # rdfs:subClassOf relates classes, so it cannot express the hierarchy of individuals
+                is_individual = pv_owl_type == OWL.NamedIndividual
+                if is_individual and (pv.is_a or pv.mixins):
+                    logger.warning(f"is_a and mixins on individual {pv.text} in {e.name} are ignored")
+                if pv.is_a and not is_individual:
                     self.graph.add((pv_node, RDFS.subClassOf, self._permissible_value_uri(pv.is_a, enum_uri, e)))
                     has_parent = True
-                for mixin in sorted(pv.mixins):
+                for mixin in sorted(pv.mixins) if not is_individual else []:
                     parent = self._permissible_value_uri(mixin, enum_uri, e)
                     if self.mixins_as_expressions:
                         parent = self._some_values_from(self._metaslot_uri("mixins"), parent)

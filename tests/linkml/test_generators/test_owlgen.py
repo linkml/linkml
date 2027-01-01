@@ -1269,6 +1269,38 @@ def test_permissible_value_mixin_attaches_to_permissible_value(mixins_as_express
         assert (red, RDFS.subClassOf, warm) in g
 
 
+@pytest.mark.parametrize("mixins_as_expressions", [True, False])
+def test_individual_permissible_value_gets_no_superclass(mixins_as_expressions: bool, caplog) -> None:
+    """``is_a`` and ``mixins`` on an individual are skipped with a warning, as individuals have no superclasses.
+
+    See https://github.com/linkml/linkml/issues/4413
+    """
+    sb = SchemaBuilder()
+    sb.add_enum(
+        "ColorEnum",
+        permissible_values=[
+            PermissibleValue(text="warm"),
+            PermissibleValue(text="red", is_a="warm"),
+            PermissibleValue(text="orange", mixins=["warm"]),
+            PermissibleValue(text="blue", is_a="warm", implements=["owl:Class"]),
+        ],
+    )
+    sb.add_defaults()
+    g = _owl_graph(
+        sb,
+        default_permissible_value_type="owl:NamedIndividual",
+        mixins_as_expressions=mixins_as_expressions,
+    )
+    nodes = {str(label): node for node, label in g.subject_objects(RDFS.label)}
+
+    for name in ("red", "orange"):
+        assert (nodes[name], RDF.type, OWL.NamedIndividual) in g
+        assert list(g.objects(nodes[name], RDFS.subClassOf)) == []
+        assert f"is_a and mixins on individual {name} in ColorEnum are ignored" in caplog.text
+    # a value that is a class keeps its parent
+    assert (nodes["blue"], RDFS.subClassOf, nodes["warm"]) in g
+
+
 def _ontology_iris(g: Graph) -> set[URIRef]:
     """Return the IRIs declared as owl:Ontology in the graph."""
     return set(g.subjects(RDF.type, OWL.Ontology))
