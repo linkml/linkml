@@ -602,11 +602,32 @@ class OwlSchemaGenerator(Generator):
                 if k_uri == k:
                     k_uri = None
             if k_uri:
-                if isinstance(v.value, str):
+                if URIRef(k_uri) in self._IRI_VALUED_AXIOM_PROPERTIES and isinstance(v.value, str):
+                    obj = self._annotation_iri(v.value, f"{k} of {uri}")
+                elif isinstance(v.value, str):
                     obj = self._literal(v.value, e)
                 else:
                     obj = Literal(v.value)
                 self.graph.add((uri, URIRef(k_uri), obj))
+
+    # Axiom properties of the reserved vocabulary whose object is a class or datatype IRI
+    # (OWL 2 Mapping to RDF, Table 16), never a literal.
+    _IRI_VALUED_AXIOM_PROPERTIES: ClassVar[frozenset[URIRef]] = frozenset({RDFS.domain, RDFS.range})
+
+    def _annotation_iri(self, value: str, origin: str) -> URIRef | Literal:
+        """Return the IRI of an annotation value given to an axiom property such as ``rdfs:domain``.
+
+        The value is a class name of the schema, a CURIE or an IRI. A value that is none
+        of these is written as a literal, as before, with a warning.
+        """
+        sv = self.schemaview
+        if value in sv.all_classes():
+            return self._class_uri(value)
+        iri = link_iri(sv, value)
+        if iri is None:
+            logger.warning(f"{origin}: {value!r} is neither a class, an IRI nor a CURIE; written as a literal")
+            return Literal(value)
+        return URIRef(iri)
 
     def _metaslot_term(
         self, range_name: str, value: Any, language: str | None, origin: str
