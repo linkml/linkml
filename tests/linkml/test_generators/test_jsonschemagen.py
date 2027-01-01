@@ -382,7 +382,7 @@ classes:
 """
     generated_schema = json.loads(JsonSchemaGenerator(schema).serialize())
     metadata = generated_schema["$defs"]["Doc"]["properties"]["metadata"]
-    assert metadata["type"] == "array"
+    assert metadata["type"] == ["array", "null"]
     assert metadata["items"]["$ref"] == "#/$defs/AnyValue"
     assert "array" in generated_schema["$defs"]["AnyValue"]["type"]
     jsonschema.validate({"metadata": [[1, 2], "hello", {"k": "v"}]}, generated_schema)

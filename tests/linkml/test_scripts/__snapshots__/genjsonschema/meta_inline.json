@@ -113,7 +113,8 @@
                 "boolean",
                 "object",
                 "number",
-                "string"
+                "string",
+                "array"
             ]
         },
         "AnyOfClasses": {
