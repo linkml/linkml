@@ -1,6 +1,7 @@
 import logging
 import os
 import string
+from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import ClassVar
@@ -9,7 +10,7 @@ import click
 from jsonasobj2 import JsonObj, as_dict
 from rdflib import BNode, Graph, Literal, URIRef
 from rdflib.collection import Collection
-from rdflib.namespace import RDF, RDFS, SH, XSD
+from rdflib.namespace import OWL, RDF, RDFS, SH, XSD
 
 from linkml._version import __version__
 from linkml.generators.common.annotations import declared_annotation
@@ -25,6 +26,14 @@ from linkml_runtime.utils.rdf_terms import TermKind, type_term, value_term
 from linkml_runtime.utils.yamlutils import TypedNode, extended_float, extended_int, extended_str
 
 logger = logging.getLogger(__name__)
+
+
+def _blank_node(g: Graph, *properties: tuple[URIRef, URIRef | BNode | Literal]) -> BNode:
+    """Add a blank node with the given predicates and values to a graph, and return it."""
+    node = BNode()
+    for predicate, value in properties:
+        g.add((node, predicate, value))
+    return node
 
 
 MESSAGE_TEMPLATE_FIELDS = ("name", "title", "description", "comments", "class", "path")
@@ -213,6 +222,9 @@ class ShaclGenerator(Generator):
 
         for pfx in self.schema.prefixes.values():
             g.bind(str(pfx.prefix_prefix), pfx.prefix_reference)
+
+        # SchemaView caches its namespaces on first use, so load the imports, whose prefixes are among them, first.
+        sv.imports_closure()
 
         for c in sv.all_classes(imports=not self.exclude_imports).values():
 
@@ -448,9 +460,89 @@ class ShaclGenerator(Generator):
             if self.emit_rules:
                 self._add_rules(g, class_uri_with_suffix, c)
 
+        self._add_abstract_class_shapes(g)
         return g
 
     LINKML_ANY_URI = "https://w3id.org/linkml/Any"
+
+    # Classes that every resource is an instance of, whether or not its type is in the schema.
+    _UNIVERSAL_CLASS_URIS: ClassVar[frozenset[URIRef]] = frozenset({URIRef(LINKML_ANY_URI), OWL.Thing, RDFS.Resource})
+
+    # -------------------------------------------------------------------
+    # Abstract classes
+    # -------------------------------------------------------------------
+
+    def _add_abstract_class_shapes(self, g: Graph) -> None:
+        """Require the instances of an abstract class to have the type of one of its proper subclasses.
+
+        An abstract class "cannot be directly instantiated" (metamodel; LinkML specification, part 5, "Class
+        Checks"), while an instance of any subclass is valid, also of one that another schema defines. A type is
+        a proper subclass if the schema declares it as one, or if the data graph does with ``rdfs:subClassOf``,
+        which SHACL reads for its class hierarchy (SHACL §3.2).
+
+        The constraint is a shape of its own that targets the class. As a part of the class shape, ``sh:node``
+        would apply it to nodes that are not known to be instances of the class.
+
+        A class IRI that a concrete class shares does not tell which of the two a node instantiates, and every
+        node is an instance of a universal class, so these are left out.
+        """
+        sv = self.schemaview
+        classes: dict[URIRef, list[ClassDefinition]] = defaultdict(list)
+        for cls in sv.all_classes().values():
+            classes[URIRef(sv.get_uri(cls, expand=True))].append(cls)
+        exported = sv.all_classes(imports=not self.exclude_imports).values()
+
+        for class_uri in sorted({URIRef(sv.get_uri(cls, expand=True)) for cls in exported if cls.abstract}):
+            if class_uri == URIRef(self.LINKML_ANY_URI):
+                continue
+            concrete = [cls.name for cls in classes[class_uri] if not cls.abstract and not cls.mixin]
+            if concrete or class_uri in self._UNIVERSAL_CLASS_URIS:
+                reason = f"the class {concrete[0]!r} has the same IRI" if concrete else "every node has that type"
+                logger.warning("Instances of the abstract class <%s> are not rejected, because %s.", class_uri, reason)
+                continue
+
+            message = f"<{class_uri}> is abstract: an instance needs the type of a subclass"
+            _blank_node(
+                g,
+                (RDF.type, SH.PropertyShape),
+                (SH.targetClass, class_uri),
+                (SH.path, RDF.type),
+                (SH.qualifiedValueShape, self._proper_subclass_shape(g, class_uri, classes)),
+                (SH.qualifiedMinCount, Literal(1)),
+                (SH.message, Literal(message)),
+            )
+
+    def _proper_subclass_shape(
+        self, g: Graph, class_uri: URIRef, classes: dict[URIRef, list[ClassDefinition]]
+    ) -> BNode:
+        """Add a shape to which the proper subclasses of a class conform, and return it.
+
+        :param g: the shapes graph
+        :param class_uri: the IRI of the class
+        :param classes: the classes of the import closure by IRI, which several of them can share
+        """
+        sv = self.schemaview
+        known: set[URIRef] = set()
+        pending = [class_uri]
+        while pending:
+            # a class that another one applies to has that one as a mixin
+            children = {
+                child for cls in classes[pending.pop()] for child in (*sv.class_children(cls.name), *cls.apply_to)
+            }
+            found = {URIRef(sv.get_uri(child, expand=True)) for child in children & set(sv.all_classes())} - known
+            pending.extend(found)
+            known |= found
+        known.discard(class_uri)
+
+        # under OWL 2 RL inference, every class is also a subclass of itself
+        is_itself = _blank_node(g, (SH.hasValue, class_uri))
+        superclasses = _blank_node(g, (SH.oneOrMorePath, RDFS.subClassOf))
+        is_below = _blank_node(g, (SH.path, superclasses), (SH.hasValue, class_uri))
+        declared_in_data = _blank_node(g, (SH["not"], is_itself), (SH.property, is_below))
+        if not known:
+            return declared_in_data
+        declared_in_schema = _blank_node(g, (SH["in"], Collection(g, BNode(), sorted(known)).uri))
+        return _blank_node(g, (SH["or"], Collection(g, BNode(), [declared_in_schema, declared_in_data]).uri))
 
     # -------------------------------------------------------------------
     # Rules → sh:sparql

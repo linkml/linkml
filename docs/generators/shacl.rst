@@ -84,6 +84,27 @@ Example Output:
         shacl:targetClass <https://w3id.org/linkml/tests/kitchen_sink/Person> .
 
 
+Abstract Classes
+^^^^^^^^^^^^^^^^
+
+An abstract class cannot be directly instantiated (`LinkML specification, "Class Checks"
+<https://linkml.io/linkml-model/latest/docs/specification/05validation/#class-checks>`_). For each
+one, a separate shape that targets the class requires that at least one ``rdf:type`` of an instance
+is a proper subclass of it: one that the schema declares with ``is_a``, ``mixins`` or ``apply_to``,
+or one that the data graph declares with ``rdfs:subClassOf``. The second case covers subclasses from
+schemas that extend this one, so their ontology has to be part of the data graph
+(`SHACL §3.2 <https://www.w3.org/TR/shacl/#data-graph>`_).
+
+The same section of the specification rejects direct instances of a mixin. ``gen-shacl`` accepts
+them, as the other generators do.
+
+There is no such shape if a concrete class has the same ``class_uri``, or if the abstract class is mapped to a
+class of which everything is an instance (``linkml:Any``, ``owl:Thing`` or ``rdfs:Resource``).
+
+For an abstract class with one subclass, ``gen-owl`` states that every instance belongs to that subclass. With
+inference, a direct instance then has the type of the subclass and conforms. To reject it, generate the
+ontology with ``--skip-abstract-class-as-unionof-subclasses``.
+
 Command Line
 ^^^^^^^^^^^^
 

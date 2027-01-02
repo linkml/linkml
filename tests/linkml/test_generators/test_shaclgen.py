@@ -2972,3 +2972,279 @@ def test_any_of_with_pattern_pyshacl_end_to_end(input_path):
     for value in ('"x1"', '"za"'):
         ok, _ = conforms(f"{prefixes}\nex:t2 a ex:SlotPatternWithAnyOf ; ex:tag {value} .")
         assert not ok, f"tag {value} violates the slot pattern or matches no branch and must be rejected"
+
+
+# ---------------------------------------------------------------------------
+# Abstract classes
+# ---------------------------------------------------------------------------
+
+ABSTRACT_NS = rdflib.Namespace("http://example.org/abs/")
+DOWNSTREAM_NS = rdflib.Namespace("http://example.org/downstream/")
+
+
+def _abstract_schema(classes: dict[str, dict[str, Any]]) -> SchemaBuilder:
+    """Build a schema with the given classes in the ``ex`` namespace."""
+    sb = SchemaBuilder(id="http://example.org/abs", name="abs")
+    sb.add_prefix("ex", str(ABSTRACT_NS))
+    sb.add_prefix("prov", "http://www.w3.org/ns/prov#")
+    sb.add_prefix("rdfs", str(RDFS))
+    sb.add_prefix("owl", str(rdflib.OWL))
+    sb.schema.default_prefix = "ex"
+    for name, definition in classes.items():
+        sb.add_class(name, **definition)
+    sb.add_defaults()
+    return sb
+
+
+def _abstract_ontology(schema, **kwargs) -> rdflib.Graph:
+    """Generate the ontology that supplies ``rdfs:subClassOf`` to the data graph."""
+    from linkml.generators.owlgen import OwlSchemaGenerator
+
+    return OwlSchemaGenerator(schema, mergeimports=False, metaclasses=False, type_objects=False, **kwargs).as_graph()
+
+
+def _conforms(types: list[URIRef], shapes: rdflib.Graph, ontology: rdflib.Graph | None = None, inference="none"):
+    """Validate one node that has the given types."""
+    import pyshacl
+
+    data = rdflib.Graph()
+    for class_uri in types:
+        data.add((URIRef("http://example.org/node"), RDF.type, class_uri))
+    conforms, _, report = pyshacl.validate(data, shacl_graph=shapes, ont_graph=ontology, inference=inference)
+    return conforms, report
+
+
+ENTITIES = {
+    "Entity": {"abstract": True},
+    "Agent": {"is_a": "Entity", "abstract": True},
+    "Person": {"is_a": "Agent"},
+    "Organization": {"is_a": "Agent"},
+    "Event": {"is_a": "Entity"},
+    "Procedure": {"is_a": "Event"},
+    "Surgery": {"is_a": "Procedure", "abstract": True},
+    "Biopsy": {"is_a": "Surgery"},
+    "Transplant": {"is_a": "Surgery"},
+    "SingleParent": {"abstract": True},
+    "OnlyChild": {"is_a": "SingleParent"},
+    "Orphan": {"abstract": True},
+    "Unrelated": {},
+}
+
+
+@pytest.mark.parametrize("ontology,inference", [(False, "none"), (True, "none"), (True, "rdfs"), (True, "owlrl")])
+@pytest.mark.parametrize(
+    "types,expected",
+    [
+        (["Entity"], False),
+        (["Agent"], False),
+        (["Surgery"], False),
+        (["Orphan"], False),
+        (["Entity", "Unrelated"], False),
+        (["Entity", "Agent"], False),
+        (["Person"], True),
+        (["Event"], True),
+        (["Procedure"], True),
+        (["Biopsy"], True),
+        (["OnlyChild"], True),
+        (["Entity", "Person"], True),
+        (["Entity", "Procedure"], True),
+        (["Entity", "Agent", "Person"], True),
+    ],
+)
+def test_abstract_class_is_not_directly_instantiated(types, expected, ontology, inference):
+    """A node needs a type below each abstract class it belongs to, with or without the ontology."""
+    schema = _abstract_schema(ENTITIES).schema
+    # OWL 2 RL inference adds owl:sameAs to every node, which closed shapes reject
+    shapes = _parse_shacl(schema, closed=inference != "owlrl")
+    conforms, report = _conforms(
+        [ABSTRACT_NS[name] for name in types], shapes, _abstract_ontology(schema) if ontology else None, inference
+    )
+    assert conforms is expected, report
+
+
+@pytest.mark.parametrize(
+    "inference,skip_covering_axiom,expected",
+    [("none", False, False), ("rdfs", True, False), ("rdfs", False, True)],
+)
+def test_abstract_class_with_one_subclass_and_covering_axiom(inference, skip_covering_axiom, expected):
+    """The covering axiom of a single subclass entails that every instance has the type of that subclass."""
+    schema = _abstract_schema(ENTITIES).schema
+    ontology = _abstract_ontology(schema, skip_abstract_class_as_unionof_subclasses=skip_covering_axiom)
+    conforms, report = _conforms([ABSTRACT_NS.SingleParent], _parse_shacl(schema), ontology, inference)
+    assert conforms is expected, report
+
+
+@pytest.mark.parametrize("inference", ["none", "rdfs", "owlrl"])
+@pytest.mark.parametrize("known", [0, 1, 2])
+def test_abstract_class_accepts_subclass_of_another_schema(known, inference):
+    """A subclass that the shapes graph does not know is valid, and the abstract class itself is still not."""
+    classes = {"Asset": {"abstract": True}} | {f"Known{i}": {"is_a": "Asset"} for i in range(known)}
+    shapes = _parse_shacl(_abstract_schema(classes).schema)
+    downstream = rdflib.Graph()
+    downstream.add((DOWNSTREAM_NS.Video, RDFS.subClassOf, ABSTRACT_NS.Asset))
+    downstream.add((DOWNSTREAM_NS.Cartoon, RDFS.subClassOf, DOWNSTREAM_NS.Video))
+
+    for class_uri in (DOWNSTREAM_NS.Video, DOWNSTREAM_NS.Cartoon):
+        conforms, report = _conforms([class_uri], shapes, downstream, inference)
+        assert conforms, report
+    conforms, report = _conforms([ABSTRACT_NS.Asset], shapes, downstream, inference)
+    assert not conforms, report
+
+
+def test_abstract_class_constraint_is_well_formed_and_reported():
+    """The shapes are valid SHACL, and the result names the abstract class and has rdf:type as its path."""
+    import pyshacl
+
+    shapes = _parse_shacl(_abstract_schema(ENTITIES).schema)
+    data = rdflib.Graph()
+    data.add((URIRef("http://example.org/node"), RDF.type, ABSTRACT_NS.Orphan))
+    _, results, _ = pyshacl.validate(data, shacl_graph=shapes, meta_shacl=True)
+    assert list(results.objects(None, SH.resultPath)) == [RDF.type]
+    assert [str(message) for message in results.objects(None, SH.resultMessage)] == [
+        f"<{ABSTRACT_NS.Orphan}> is abstract: an instance needs the type of a subclass"
+    ]
+
+
+def test_only_abstract_classes_are_constrained():
+    """The constraint targets the abstract classes, and leaves the shapes of all classes as they are."""
+    classes = ENTITIES | {"HasTrait": {"mixin": True}, "WithTrait": {"mixins": ["HasTrait"]}}
+    shapes = _parse_shacl(_abstract_schema(classes).schema)
+    targets = Counter(
+        shapes.value(shape, SH.targetClass) for shape in shapes.subjects(RDF.type, SH.PropertyShape, unique=True)
+    )
+    assert targets == Counter(ABSTRACT_NS[name] for name, definition in classes.items() if definition.get("abstract"))
+    assert not [shape for shape in shapes.subjects(SH.property) if isinstance(shape, URIRef)]
+
+
+@pytest.mark.parametrize("use_class_uri_names,suffix", [(True, None), (False, None), (False, "Shape")])
+@pytest.mark.parametrize("pet,expected", [("Animal", False), ("Dog", True), ("Poodle", True)])
+def test_abstract_class_as_slot_range(use_class_uri_names, suffix, pet, expected):
+    """The value of a slot whose range is abstract is checked under each way of naming shapes."""
+    import pyshacl
+
+    schema = _abstract_schema(
+        {
+            "Animal": {"abstract": True, "class_uri": "prov:Animal"},
+            "Dog": {"is_a": "Animal", "class_uri": "prov:Dog"},
+            "Poodle": {"is_a": "Dog", "class_uri": "prov:Poodle"},
+            "Shelter": {"slots": {"pet": {"range": "Animal"}}},
+        }
+    ).schema
+    shapes = _parse_shacl(schema, use_class_uri_names=use_class_uri_names, suffix=suffix)
+    data = rdflib.Graph()
+    data.add((ABSTRACT_NS.shelter, RDF.type, ABSTRACT_NS.Shelter))
+    data.add((ABSTRACT_NS.shelter, ABSTRACT_NS.pet, ABSTRACT_NS.animal))
+    data.add((ABSTRACT_NS.animal, RDF.type, URIRef(f"http://www.w3.org/ns/prov#{pet}")))
+    ontology = _abstract_ontology(schema, use_native_uris=False, skip_abstract_class_as_unionof_subclasses=True)
+    conforms, _, report = pyshacl.validate(data, shacl_graph=shapes, ont_graph=ontology)
+    assert conforms is expected, report
+
+
+def test_abstract_class_shape_accepts_a_value_of_unknown_type():
+    """Without the ontology, nothing says that the value is an instance of the abstract range."""
+    import pyshacl
+
+    schema = _abstract_schema(
+        {"Animal": {"abstract": True}, "Shelter": {"slots": {"pet": {"range": "Animal"}}}},
+    ).schema
+    data = rdflib.Graph()
+    data.add((ABSTRACT_NS.shelter, RDF.type, ABSTRACT_NS.Shelter))
+    data.add((ABSTRACT_NS.shelter, ABSTRACT_NS.pet, ABSTRACT_NS.animal))
+    data.add((ABSTRACT_NS.animal, RDF.type, DOWNSTREAM_NS.Dog))
+    # with native names, the range refers to the shape of the class with sh:node
+    conforms, _, report = pyshacl.validate(data, shacl_graph=_parse_shacl(schema, use_class_uri_names=False))
+    assert conforms, report
+
+
+def test_abstract_mixin_accepts_the_classes_that_use_it():
+    """A class that uses an abstract mixin, directly, through another mixin or by ``apply_to``, is a subclass of it."""
+    schema = _abstract_schema(
+        {
+            "Expression": {"abstract": True, "mixin": True},
+            "SlotExpression": {"is_a": "Expression", "mixin": True},
+            "SlotDefinition": {"mixins": ["SlotExpression"]},
+            "EnumExpression": {"is_a": "Expression"},
+            "Extension": {"abstract": True, "mixin": True, "apply_to": ["Extended", "Unknown"]},
+            "Extended": {},
+            "ExtendedChild": {"is_a": "Extended"},
+        }
+    ).schema
+    shapes = _parse_shacl(schema)
+    for types, expected in (
+        (["Expression"], False),
+        (["Expression", "SlotDefinition"], True),
+        (["Extension"], False),
+        (["Extension", "Extended"], True),
+        (["Extension", "ExtendedChild"], True),
+    ):
+        conforms, report = _conforms([ABSTRACT_NS[name] for name in types], shapes)
+        assert conforms is expected, report
+
+
+@pytest.mark.parametrize("use_class_uri_names", [True, False])
+def test_abstract_classes_with_the_same_class_uri_share_their_subclasses(use_class_uri_names):
+    """A type cannot tell which of the classes with its IRI is meant, so the subclasses of all are accepted."""
+    schema = _abstract_schema(
+        {
+            "One": {"abstract": True, "class_uri": "ex:Shared"},
+            "Two": {"abstract": True, "class_uri": "ex:Shared"},
+            "Trait": {"mixin": True, "class_uri": "ex:Shared"},
+            "C1": {"is_a": "One"},
+            "C2": {"is_a": "Two"},
+            "C3": {"mixins": ["Trait"]},
+        }
+    ).schema
+    shapes = _parse_shacl(schema, use_class_uri_names=use_class_uri_names)
+    for types, expected in ((["Shared"], False), *((["Shared", name], True) for name in ("C1", "C2", "C3"))):
+        conforms, report = _conforms([ABSTRACT_NS[name] for name in types], shapes)
+        assert conforms is expected, f"{types}\n{report}"
+
+
+@pytest.mark.parametrize("use_class_uri_names", [True, False])
+def test_abstract_class_with_the_class_uri_of_a_concrete_class_is_not_constrained(use_class_uri_names, caplog):
+    """A node with a class IRI that a concrete class shares can be an instance of the concrete class."""
+    schema = _abstract_schema(
+        {
+            "AbstractEntity": {"abstract": True, "class_uri": "prov:Entity"},
+            "Entity": {"is_a": "AbstractEntity", "class_uri": "prov:Entity"},
+        }
+    ).schema
+    # the two classes of a merged shape disagree on sh:closed
+    shapes = _parse_shacl(schema, use_class_uri_names=use_class_uri_names, closed=False)
+    conforms, report = _conforms([URIRef("http://www.w3.org/ns/prov#Entity")], shapes)
+    assert conforms, report
+    assert "the class 'Entity' has the same IRI" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "class_uri,inference", [("rdfs:Resource", "rdfs"), ("owl:Thing", "owlrl"), ("linkml:Any", "rdfs")]
+)
+def test_universal_abstract_class_is_not_constrained(class_uri, inference, caplog):
+    """Inference makes every node an instance of a universal class, also those of unrelated classes."""
+    schema = _abstract_schema(
+        {"Entity": {"abstract": True, "class_uri": class_uri}, "Person": {"is_a": "Entity"}, "Unrelated": {}}
+    ).schema
+    conforms, report = _conforms(
+        [ABSTRACT_NS.Unrelated], _parse_shacl(schema, closed=False), _abstract_ontology(schema), inference
+    )
+    assert conforms, report
+    assert ("every node has that type" in caplog.text) is (class_uri != "linkml:Any")
+
+
+@pytest.mark.parametrize("exclude_imports", [True, False])
+def test_abstract_class_subclasses_come_from_the_imports_too(exclude_imports, tmp_path):
+    """The known subclasses are those of the import closure, with the IRIs of the schema that defines them."""
+    header = "prefixes: {base: http://example.org/base/, ex: http://example.org/abs/}\n"
+    (tmp_path / "base.yaml").write_text(
+        f"id: http://example.org/base\nname: base\n{header}default_prefix: base\n"
+        "classes:\n  Thing: {abstract: true, class_uri: ex:Shared}\n  Imported: {is_a: Thing}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "main.yaml").write_text(
+        "id: http://example.org/abs\nname: main\nprefixes: {ex: http://example.org/abs/}\ndefault_prefix: ex\n"
+        "imports: [base]\nclasses:\n  Local: {abstract: true, class_uri: ex:Shared}\n  Child: {is_a: Local}\n",
+        encoding="utf-8",
+    )
+    shapes = ShaclGenerator(str(tmp_path / "main.yaml"), exclude_imports=exclude_imports).as_graph()
+    known = {uri for members in shapes.objects(None, SH["in"]) for uri in Collection(shapes, members)}
+    assert known == {ABSTRACT_NS.Child, URIRef("http://example.org/base/Imported")}
