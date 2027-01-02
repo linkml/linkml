@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from linkml.validator.loaders import default_loader_for_file
-from linkml.validator.plugins import JsonschemaValidationPlugin
+from linkml.validator.plugins import EqualsExpressionValidationPlugin, JsonschemaValidationPlugin
 from linkml.validator.report import ValidationReport
 from linkml.validator.validator import Validator
 from linkml_runtime.linkml_model import SchemaDefinition
@@ -82,7 +82,7 @@ def _resolve_default_plugins(
         if cfg.plugins:
             return _resolve_plugins(cfg.plugins)
 
-    return [JsonschemaValidationPlugin(closed=closed)]
+    return [JsonschemaValidationPlugin(closed=closed), EqualsExpressionValidationPlugin()]
 
 
 def validate(

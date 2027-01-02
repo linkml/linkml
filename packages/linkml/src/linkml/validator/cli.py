@@ -23,7 +23,10 @@ class Config(BaseModel):
     schema_path: str | Path | None = Field(alias="schema", default=None)
     target_class: str | None = None
     data_sources: Iterable[str | dict[str, dict[str, str]]] = []
-    plugins: dict[str, dict[str, Any] | None] | None = {"JsonschemaValidationPlugin": {"closed": True}}
+    plugins: dict[str, dict[str, Any] | None] | None = {
+        "JsonschemaValidationPlugin": {"closed": True},
+        "EqualsExpressionValidationPlugin": None,
+    }
 
 
 def _resolve_class(full_class_name: str, default_package: str, **kwargs):
