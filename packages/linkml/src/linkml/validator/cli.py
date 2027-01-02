@@ -22,7 +22,7 @@ from linkml_runtime.loaders import yaml_loader
 class Config(BaseModel):
     schema_path: str | Path | None = Field(alias="schema", default=None)
     target_class: str | None = None
-    data_sources: Iterable[str | dict[str, dict[str, str]]] = []
+    data_sources: list[str | dict[str, dict[str, str]]] = []
     plugins: dict[str, dict[str, Any] | None] | None = {"JsonschemaValidationPlugin": {"closed": True}}
 
 
@@ -94,6 +94,8 @@ def _normalize_and_validate(
     plugins: list[ValidationPlugin],
     exit_on_first_failure: bool,
     include_context: bool,
+    *,
+    check_extension: bool = True,
 ) -> Counter:
     """Run ReferenceValidator to normalize data, then validate the result
     using the standard Validator path.
@@ -106,12 +108,15 @@ def _normalize_and_validate(
     from linkml_runtime.processing.referencevalidator import ReferenceValidator, Report
     from linkml_runtime.utils.yamlutils import SafeLoader
 
-    suffix = Path(data_path).suffix.lower()
-    if suffix not in _FIX_SUPPORTED_EXTENSIONS:
-        raise click.ClickException(
-            f"--fix only supports YAML and JSON files, got '{suffix}'. "
-            f"Use 'linkml validate -s schema.yaml {data_path}' without --fix for other formats."
-        )
+    if check_extension:
+        suffix = Path(data_path).suffix.lower()
+        if suffix not in _FIX_SUPPORTED_EXTENSIONS:
+            raise click.ClickException(
+                f"--fix only supports YAML and JSON files, got '{suffix}'. "
+                f"Use 'linkml validate -s schema.yaml {data_path}' without --fix for other formats."
+            )
+    if not Path(data_path).is_file():
+        raise click.ClickException(f"Data file '{data_path}' does not exist.")
 
     sv = SchemaView(schema)
     normalizer = ReferenceValidator(sv)
@@ -279,7 +284,7 @@ def cli(
             cfg.plugins["JsonschemaValidationPlugin"] = {}
         cfg.plugins["JsonschemaValidationPlugin"]["allow_null_for_optional_enums"] = True
 
-    if not data_sources and not list(cfg.data_sources):
+    if not data_sources and not cfg.data_sources:
         raise click.ClickException(
             "No data files specified.\n\n"
             "  Validate a schema:  linkml validate schema.yaml\n"
@@ -306,15 +311,36 @@ def cli(
     severity_counter = Counter()
 
     if fix:
-        if len(data_sources) > 1:
+        fix_sources = list(data_sources) if data_sources else cfg.data_sources
+        if len(fix_sources) > 1:
             raise click.ClickException("--fix supports a single data file at a time.")
+        fix_entry = fix_sources[0]
+        check_ext = True
+        if isinstance(fix_entry, dict):
+            if len(fix_entry) != 1:
+                raise click.ClickException(f"Invalid config. Dictionary entries should only have one key: {fix_entry}")
+            loader_name, loader_kwargs = next(iter(fix_entry.items()))
+            short_name = loader_name.rsplit(".", maxsplit=1)[-1]
+            if (
+                short_name not in ("YamlLoader", "JsonLoader")
+                or not isinstance(loader_kwargs, dict)
+                or not isinstance(loader_kwargs.get("source"), str)
+            ):
+                raise click.ClickException(f"--fix only supports YAML and JSON file data sources, got '{loader_name}'.")
+            fix_path = loader_kwargs["source"]
+            check_ext = False
+        elif isinstance(fix_entry, str):
+            fix_path = fix_entry
+        else:
+            raise click.ClickException("Invalid config. Data sources must be specified as a string or as dictionary.")
         severity_counter += _normalize_and_validate(
-            data_sources[0],
+            fix_path,
             schema_def,
             cfg.target_class,
             plugins,
             exit_on_first_failure,
             include_context,
+            check_extension=check_ext,
         )
     else:
         loaders = _resolve_loaders(cfg.data_sources, schema_path=cfg.schema_path, target_class=cfg.target_class)
