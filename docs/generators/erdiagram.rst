@@ -77,12 +77,16 @@ This generates:
         string image
     }
 
-    MedicalEvent ||--|o Place : "in_location"
+    MedicalEvent }o--|o Place : "in_location"
     MedicalEvent ||--|o DiagnosisConcept : "diagnosis"
     MedicalEvent ||--|o ProcedureConcept : "procedure"
 
 By default, only inlined references are followed. State ``--follow-references`` to also
 follow non-inlined references.
+
+The owner side of a relationship shows whether the slot is inlined. An inlined slot nests the
+object in its owner, so the owner side reads "exactly one" (``||``). A reference by identifier can
+be shared by many owners, so the owner side reads "zero or more" (``}o``).
 
 For large ER diagrams, to get a big-picture overview, you may want to exclude attributes:
 
@@ -121,11 +125,11 @@ Generates:
     Person ||--}o EmploymentEvent : "has_employment_history"
     Person ||--}o FamilialRelationship : "has_familial_relationships"
     Person ||--}o MedicalEvent : "has_medical_history"
-    MedicalEvent ||--|o Place : "in_location"
+    MedicalEvent }o--|o Place : "in_location"
     MedicalEvent ||--|o DiagnosisConcept : "diagnosis"
     MedicalEvent ||--|o ProcedureConcept : "procedure"
-    FamilialRelationship ||--|| Person : "related_to"
-    EmploymentEvent ||--|o Organization : "employed_at"
+    FamilialRelationship }o--|| Person : "related_to"
+    EmploymentEvent }o--|o Organization : "employed_at"
 
 
 
@@ -153,7 +157,7 @@ Generates:
     ProcedureConcept {
     }
 
-    MedicalEvent ||--|o Place : "in location"
+    MedicalEvent }o--|o Place : "in location"
     MedicalEvent ||--|o DiagnosisConcept : "diagnosis"
     MedicalEvent ||--|o ProcedureConcept : "procedure"
     MedicalEvent ||--|o AnyObject : "metadata"

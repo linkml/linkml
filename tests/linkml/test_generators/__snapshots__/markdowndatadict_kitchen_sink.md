@@ -136,37 +136,37 @@ ProcedureConcept {
     string name  
 }
 
-Activity ||--|o Activity : "was informed by"
-Activity ||--|o Agent : "was associated with"
-Agent ||--|o Activity : "was informed by"
-Agent ||--|o Agent : "acted on behalf of"
+Activity }o--|o Activity : "was informed by"
+Activity }o--|o Agent : "was associated with"
+Agent }o--|o Activity : "was informed by"
+Agent }o--|o Agent : "acted on behalf of"
 BirthEvent ||--|o AnyObject : "metadata"
-BirthEvent ||--|o Place : "in location"
-Company ||--|o Person : "ceo"
-Concept ||--|o CodeSystem : "in code system"
+BirthEvent }o--|o Place : "in location"
+Company }o--|o Person : "ceo"
+Concept }o--|o CodeSystem : "in code system"
 Dataset ||--|o AnyObject : "metadata"
 Dataset ||--}o Activity : "activities"
 Dataset ||--}o CodeSystem : "code systems"
 Dataset ||--}o Company : "companies"
 Dataset ||--}o Person : "persons"
-DiagnosisConcept ||--|o CodeSystem : "in code system"
+DiagnosisConcept }o--|o CodeSystem : "in code system"
 EmploymentEvent ||--|o AnyObject : "metadata"
-EmploymentEvent ||--|o Company : "employed at"
+EmploymentEvent }o--|o Company : "employed at"
 Event ||--|o AnyObject : "metadata"
-FamilialRelationship ||--|| Person : "related to"
+FamilialRelationship }o--|| Person : "related to"
 MarriageEvent ||--|o AnyObject : "metadata"
-MarriageEvent ||--|o Person : "married to"
-MarriageEvent ||--|o Place : "in location"
+MarriageEvent }o--|o Person : "married to"
+MarriageEvent }o--|o Place : "in location"
 MedicalEvent ||--|o AnyObject : "metadata"
 MedicalEvent ||--|o DiagnosisConcept : "diagnosis"
-MedicalEvent ||--|o Place : "in location"
 MedicalEvent ||--|o ProcedureConcept : "procedure"
+MedicalEvent }o--|o Place : "in location"
 Person ||--|o BirthEvent : "has birth event"
 Person ||--}o Address : "addresses"
 Person ||--}o EmploymentEvent : "has employment history"
 Person ||--}o FamilialRelationship : "has familial relationships"
 Person ||--}o MedicalEvent : "has medical history"
-ProcedureConcept ||--|o CodeSystem : "in code system"
+ProcedureConcept }o--|o CodeSystem : "in code system"
 
 ```
 
@@ -266,9 +266,9 @@ Person {
 
 }
 
-Activity ||--|o Activity : "was informed by"
-Activity ||--|o Agent : "was associated with"
-Company ||--|o Person : "ceo"
+Activity }o--|o Activity : "was informed by"
+Activity }o--|o Agent : "was associated with"
+Company }o--|o Person : "ceo"
 Dataset ||--|o AnyObject : "metadata"
 Dataset ||--}o Activity : "activities"
 Dataset ||--}o CodeSystem : "code systems"
@@ -330,23 +330,23 @@ Person {
 }
 
 BirthEvent ||--|o AnyObject : "metadata"
-BirthEvent ||--|o Place : "in location"
-Company ||--|o Person : "ceo"
+BirthEvent }o--|o Place : "in location"
+Company }o--|o Person : "ceo"
 Dataset ||--|o AnyObject : "metadata"
 Dataset ||--}o Activity : "activities"
 Dataset ||--}o CodeSystem : "code systems"
 Dataset ||--}o Company : "companies"
 Dataset ||--}o Person : "persons"
 EmploymentEvent ||--|o AnyObject : "metadata"
-EmploymentEvent ||--|o Company : "employed at"
-FamilialRelationship ||--|| Person : "related to"
+EmploymentEvent }o--|o Company : "employed at"
+FamilialRelationship }o--|| Person : "related to"
 MarriageEvent ||--|o AnyObject : "metadata"
-MarriageEvent ||--|o Person : "married to"
-MarriageEvent ||--|o Place : "in location"
+MarriageEvent }o--|o Person : "married to"
+MarriageEvent }o--|o Place : "in location"
 MedicalEvent ||--|o AnyObject : "metadata"
 MedicalEvent ||--|o DiagnosisConcept : "diagnosis"
-MedicalEvent ||--|o Place : "in location"
 MedicalEvent ||--|o ProcedureConcept : "procedure"
+MedicalEvent }o--|o Place : "in location"
 Person ||--|o BirthEvent : "has birth event"
 Person ||--}o Address : "addresses"
 Person ||--}o EmploymentEvent : "has employment history"
@@ -448,7 +448,7 @@ Person {
 
 }
 
-FamilialRelationship ||--|| Person : "related to"
+FamilialRelationship }o--|| Person : "related to"
 Person ||--|o BirthEvent : "has birth event"
 Person ||--}o Address : "addresses"
 Person ||--}o EmploymentEvent : "has employment history"
@@ -497,9 +497,9 @@ Person {
 
 }
 
-Company ||--|o Person : "ceo"
+Company }o--|o Person : "ceo"
 EmploymentEvent ||--|o AnyObject : "metadata"
-EmploymentEvent ||--|o Company : "employed at"
+EmploymentEvent }o--|o Company : "employed at"
 Person ||--|o BirthEvent : "has birth event"
 Person ||--}o Address : "addresses"
 Person ||--}o EmploymentEvent : "has employment history"
@@ -678,7 +678,7 @@ Place {
 }
 
 BirthEvent ||--|o AnyObject : "metadata"
-BirthEvent ||--|o Place : "in location"
+BirthEvent }o--|o Place : "in location"
 Person ||--|o BirthEvent : "has birth event"
 Person ||--}o Address : "addresses"
 Person ||--}o EmploymentEvent : "has employment history"
@@ -724,7 +724,7 @@ Dataset {
 
 }
 
-Concept ||--|o CodeSystem : "in code system"
+Concept }o--|o CodeSystem : "in code system"
 Dataset ||--|o AnyObject : "metadata"
 Dataset ||--}o Activity : "activities"
 Dataset ||--}o CodeSystem : "code systems"
@@ -768,14 +768,14 @@ Person {
 
 }
 
-Company ||--|o Person : "ceo"
+Company }o--|o Person : "ceo"
 Dataset ||--|o AnyObject : "metadata"
 Dataset ||--}o Activity : "activities"
 Dataset ||--}o CodeSystem : "code systems"
 Dataset ||--}o Company : "companies"
 Dataset ||--}o Person : "persons"
 EmploymentEvent ||--|o AnyObject : "metadata"
-EmploymentEvent ||--|o Company : "employed at"
+EmploymentEvent }o--|o Company : "employed at"
 Person ||--|o BirthEvent : "has birth event"
 Person ||--}o Address : "addresses"
 Person ||--}o EmploymentEvent : "has employment history"
@@ -818,7 +818,7 @@ Concept {
 
 }
 
-Concept ||--|o CodeSystem : "in code system"
+Concept }o--|o CodeSystem : "in code system"
 
 ```
 
@@ -858,11 +858,11 @@ MedicalEvent {
 
 }
 
-DiagnosisConcept ||--|o CodeSystem : "in code system"
+DiagnosisConcept }o--|o CodeSystem : "in code system"
 MedicalEvent ||--|o AnyObject : "metadata"
 MedicalEvent ||--|o DiagnosisConcept : "diagnosis"
-MedicalEvent ||--|o Place : "in location"
 MedicalEvent ||--|o ProcedureConcept : "procedure"
+MedicalEvent }o--|o Place : "in location"
 
 ```
 
@@ -983,8 +983,8 @@ Place {
 }
 
 MarriageEvent ||--|o AnyObject : "metadata"
-MarriageEvent ||--|o Person : "married to"
-MarriageEvent ||--|o Place : "in location"
+MarriageEvent }o--|o Person : "married to"
+MarriageEvent }o--|o Place : "in location"
 Person ||--|o BirthEvent : "has birth event"
 Person ||--}o Address : "addresses"
 Person ||--}o EmploymentEvent : "has employment history"
@@ -1043,17 +1043,17 @@ ProcedureConcept {
 
 }
 
-DiagnosisConcept ||--|o CodeSystem : "in code system"
+DiagnosisConcept }o--|o CodeSystem : "in code system"
 MedicalEvent ||--|o AnyObject : "metadata"
 MedicalEvent ||--|o DiagnosisConcept : "diagnosis"
-MedicalEvent ||--|o Place : "in location"
 MedicalEvent ||--|o ProcedureConcept : "procedure"
+MedicalEvent }o--|o Place : "in location"
 Person ||--|o BirthEvent : "has birth event"
 Person ||--}o Address : "addresses"
 Person ||--}o EmploymentEvent : "has employment history"
 Person ||--}o FamilialRelationship : "has familial relationships"
 Person ||--}o MedicalEvent : "has medical history"
-ProcedureConcept ||--|o CodeSystem : "in code system"
+ProcedureConcept }o--|o CodeSystem : "in code system"
 
 ```
 
@@ -1100,12 +1100,12 @@ WithLocation {
 }
 
 BirthEvent ||--|o AnyObject : "metadata"
-BirthEvent ||--|o Place : "in location"
+BirthEvent }o--|o Place : "in location"
 MedicalEvent ||--|o AnyObject : "metadata"
 MedicalEvent ||--|o DiagnosisConcept : "diagnosis"
-MedicalEvent ||--|o Place : "in location"
 MedicalEvent ||--|o ProcedureConcept : "procedure"
-WithLocation ||--|o Place : "in location"
+MedicalEvent }o--|o Place : "in location"
+WithLocation }o--|o Place : "in location"
 
 ```
 
@@ -1148,9 +1148,9 @@ ProcedureConcept {
 
 MedicalEvent ||--|o AnyObject : "metadata"
 MedicalEvent ||--|o DiagnosisConcept : "diagnosis"
-MedicalEvent ||--|o Place : "in location"
 MedicalEvent ||--|o ProcedureConcept : "procedure"
-ProcedureConcept ||--|o CodeSystem : "in code system"
+MedicalEvent }o--|o Place : "in location"
+ProcedureConcept }o--|o CodeSystem : "in code system"
 
 ```
 
@@ -1249,10 +1249,10 @@ Dataset {
 
 }
 
-Activity ||--|o Activity : "was informed by"
-Activity ||--|o Agent : "was associated with"
-Agent ||--|o Activity : "was informed by"
-Agent ||--|o Agent : "acted on behalf of"
+Activity }o--|o Activity : "was informed by"
+Activity }o--|o Agent : "was associated with"
+Agent }o--|o Activity : "was informed by"
+Agent }o--|o Agent : "acted on behalf of"
 Dataset ||--|o AnyObject : "metadata"
 Dataset ||--}o Activity : "activities"
 Dataset ||--}o CodeSystem : "code systems"
@@ -1295,10 +1295,10 @@ Agent {
 
 }
 
-Activity ||--|o Activity : "was informed by"
-Activity ||--|o Agent : "was associated with"
-Agent ||--|o Activity : "was informed by"
-Agent ||--|o Agent : "acted on behalf of"
+Activity }o--|o Activity : "was informed by"
+Activity }o--|o Agent : "was associated with"
+Agent }o--|o Activity : "was informed by"
+Agent }o--|o Agent : "acted on behalf of"
 
 ```
 
@@ -1452,7 +1452,7 @@ WithLocation {
 
 }
 
-WithLocation ||--|o Place : "in location"
+WithLocation }o--|o Place : "in location"
 
 ```
 
