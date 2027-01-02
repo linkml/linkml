@@ -338,12 +338,14 @@ PREFIX oboInOwl: <http://www.geneontology.org/formats/oboInOwl#>
 }
 
 <ClassLevelRule>  (
-    {
-       (  $<ClassLevelRule_tes> rdf:type . * ;
-          rdf:type [ <ClassLevelRule> ] ?
-       )
-    } OR @<ClassRule>
+    @<ClassRule> AND { }
 )
+
+<ClassLevelRule_struct> {
+    (  $<ClassLevelRule_tes> rdf:type . * ;
+       rdf:type [ <ClassLevelRule> ] ?
+    )
+}
 
 <ClassRule> CLOSED {
     (  $<ClassRule_tes> (  &<ClassLevelRule_tes> ;
@@ -676,7 +678,8 @@ PREFIX oboInOwl: <http://www.geneontology.org/formats/oboInOwl#>
 }
 
 <Expression>  (
-    @<EnumExpression> OR @<SlotExpression> OR @<TypeExpression>
+    @<AnonymousExpression> OR @<EnumExpression> OR @<ExtraSlotsExpression> OR @<PathExpression> OR @<SlotExpression> OR
+    @<StructuredAlias> OR @<TypeExpression>
 )
 
 <Expression_struct> {

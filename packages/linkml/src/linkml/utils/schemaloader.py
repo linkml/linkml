@@ -92,6 +92,7 @@ class SchemaLoader:
         self.synopsis: SchemaSynopsis | None = None
         self.schema_location: str | None = None
         self.schema_defaults: dict[str, str] = {}  # Map from schema URI to default namespace
+        self.declared_class_uris: dict[str, str] = {}  # Declared class_uri before useuris=False override
         self.merge_modules = mergeimports
         self.metadata = metadata
         if emit_metadata is not None:
@@ -291,6 +292,8 @@ class SchemaLoader:
             # class_uri is the final URI identifying the class and must not be None.
             # Generators may add it to exact_mappings when it differs from
             # definition_uri; that derived mapping does not belong in the loader.
+            if cls.class_uri is not None:
+                self.declared_class_uris[cls.name] = cls.class_uri
             if cls.class_uri is None or not self.useuris:
                 from_schema = cls.from_schema
                 if from_schema is None:

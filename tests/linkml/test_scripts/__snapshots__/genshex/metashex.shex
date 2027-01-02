@@ -245,7 +245,9 @@ core:Agent CLOSED {
     )
 }
 
-<Friend> {
+<Friend> NOT ( { } )
+
+<Friend_struct> {
     (  $<Friend_tes> core:name @linkml:String ? ;
        rdf:type [ <Friend> ] ?
     )

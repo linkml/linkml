@@ -1031,8 +1031,15 @@
          }
       },
       {
-         "type": "Shape",
+         "type": "ShapeNot",
          "id": "https://w3id.org/linkml/tests/kitchen_sink/Friend",
+         "shapeExpr": {
+            "type": "Shape"
+         }
+      },
+      {
+         "type": "Shape",
+         "id": "https://w3id.org/linkml/tests/kitchen_sink/Friend_struct",
          "closed": false,
          "expression": {
             "type": "EachOf",
