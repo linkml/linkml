@@ -38,11 +38,44 @@ True
 from dataclasses import dataclass, field
 from typing import Any
 
-from rdflib import BNode, Literal, URIRef
+from rdflib import DC, DCTERMS, OWL, BNode, Literal, URIRef
 
 from linkml_runtime.linkml_model.meta import Element, PermissibleValue, SlotDefinition
 from linkml_runtime.utils.rdf_terms import value_term
 from linkml_runtime.utils.schemaview import SchemaView
+
+ONTOLOGY_IRI_PROPERTIES = frozenset(
+    {OWL.backwardCompatibleWith, OWL.imports, OWL.incompatibleWith, OWL.priorVersion, OWL.versionIRI}
+)
+"""The ontology properties, whose value is an ontology (OWL 2 RDF-Based Semantics, Table 5.3)."""
+
+_NON_LINGUISTIC_PROPERTIES = ONTOLOGY_IRI_PROPERTIES | {
+    # of the metaslots version, license, conforms_to and in_language, whose range in the metamodel is string
+    URIRef("http://purl.org/pav/version"),
+    DCTERMS.license,
+    DCTERMS.conformsTo,
+    URIRef("http://schema.org/inLanguage"),
+    # the version, identifier and language of OWL and DCMI, for annotations
+    OWL.versionInfo,
+    DCTERMS.identifier,
+    DCTERMS.language,
+    DC.identifier,
+    DC.language,
+}
+
+
+def text_language(predicate: URIRef, language: str | None) -> str | None:
+    """Return the language of a string value of *predicate*: *language*, or ``None`` if the value is not text.
+
+    A language tag identifies the language of text (RFC 5646). To a version, an identifier, a language code or an
+    IRI, a language does not apply.
+
+    >>> text_language(DCTERMS.title, "en")
+    'en'
+    >>> text_language(OWL.versionInfo, "en") is None
+    True
+    """
+    return None if predicate in _NON_LINGUISTIC_PROPERTIES else language
 
 
 @dataclass(frozen=True)
@@ -112,9 +145,10 @@ def declared_annotation(
         return None
     declared: set[DeclaredAnnotation] = set()
     for slot in declaring_slots(sv, element, tag):
-        term = annotation_term(sv, slot, value, language)
+        predicate = URIRef(sv.get_uri(slot, expand=True))
+        term = annotation_term(sv, slot, value, text_language(predicate, language))
         if term is not None:
-            declared.add(DeclaredAnnotation(URIRef(sv.get_uri(slot, expand=True)), term, slot))
+            declared.add(DeclaredAnnotation(predicate, term, slot))
     if len(declared) > 1:
         metaclasses = ", ".join(element.instantiates)
         raise ValueError(f"The metaclasses {metaclasses} declare annotation {tag!r} with different terms")
