@@ -3,13 +3,18 @@ import os
 import subprocess
 import sys
 import textwrap
+from contextlib import contextmanager
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
+from urllib.error import HTTPError
 
 import pytest
 import rdflib
 from rdflib import Graph, URIRef
 
-from linkml import METAMODEL_CONTEXT_URI
+from linkml import LOCAL_METAMODEL_LDCONTEXT_FILE, METAMODEL_CONTEXT_URI
 from linkml.generators.rdfgen import RDFGenerator
 
 pytestmark = pytest.mark.xdist_group("rdfgen")
@@ -302,3 +307,117 @@ def test_strip_relative_context_refs_preserves_absolute_uris_and_dicts():
     ]
     # Untouched siblings round-trip.
     assert filtered["@id"] == "https://example.org/x"
+
+
+_RDFGEN_REMOTE_LEAF = """\
+id: https://example.org/leaf
+name: leaf
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/
+default_prefix: ex
+default_range: string
+imports:
+  - linkml:types
+classes:
+  Measurement:
+    attributes:
+      value:
+"""
+
+
+@contextmanager
+def _serve_schema(tmp_path, monkeypatch, status=200):
+    """Serve a schema and optional context from a loopback HTTP server."""
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    served = tmp_path / "served"
+    served.mkdir()
+    (served / "leaf.yaml").write_text(_RDFGEN_REMOTE_LEAF)
+    requests = []
+
+    class ContextHandler(SimpleHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/leaf.context.jsonld":
+                requests.append(self.headers.get("Accept", ""))
+                if status != 200:
+                    self.send_error(status)
+                    return
+                if "application/ld+json" not in requests[-1]:
+                    self.send_error(404)
+                    return
+            super().do_GET()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(ContextHandler, directory=str(served)))
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/leaf"
+        main = tmp_path / "main.yaml"
+        main.write_text(f"""\
+id: https://example.org/main
+name: main
+description: A custom description
+prefixes:
+  linkml: https://w3id.org/linkml/
+  ex: https://example.org/
+default_prefix: ex
+imports:
+  - linkml:types
+  - {url}
+classes:
+  MyMeasurement:
+    is_a: Measurement
+""")
+        yield main, served, url, requests
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+
+
+@pytest.mark.network
+@pytest.mark.parametrize(
+    "context",
+    [
+        pytest.param(None, id="generated-context"),
+        pytest.param([LOCAL_METAMODEL_LDCONTEXT_FILE], id="cli-default-context"),
+    ],
+)
+def test_rdfgen_remote_import_without_published_context(tmp_path, monkeypatch, context):
+    """A missing generated context does not prevent RDF generation (issue 4291)."""
+    with _serve_schema(tmp_path, monkeypatch) as (main, _, _, _):
+        turtle = RDFGenerator(str(main)).serialize(context=context)
+
+    g = Graph()
+    g.parse(data=turtle, format="turtle")
+    subjects = {str(s) for s in g.subjects()}
+    assert {"https://example.org/MyMeasurement", "https://example.org/Measurement"} <= subjects
+
+
+@pytest.mark.network
+@pytest.mark.parametrize("explicit", [False, True], ids=["generated", "explicit"])
+def test_rdfgen_remote_published_context(tmp_path, monkeypatch, explicit):
+    """Published contexts, including explicitly supplied duplicates, affect the RDF."""
+    with _serve_schema(tmp_path, monkeypatch) as (main, served, url, requests):
+        (served / "leaf.context.jsonld").write_text(
+            '{"@context": {"description": "https://example.org/custom-description"}}'
+        )
+        context = [LOCAL_METAMODEL_LDCONTEXT_FILE, f"{url}.context.jsonld"] if explicit else None
+        original_context = context.copy() if context else None
+        turtle = RDFGenerator(str(main)).serialize(context=context)
+        assert context == original_context
+        assert len(requests) == (1 if explicit else 2)
+        assert all("application/ld+json" in accept for accept in requests)
+
+    g = Graph().parse(data=turtle, format="turtle")
+    assert (None, URIRef("https://example.org/custom-description"), rdflib.Literal("A custom description")) in g
+
+
+@pytest.mark.network
+def test_rdfgen_remote_context_server_error(tmp_path, monkeypatch):
+    """A generated context returning an error other than 404 fails RDF generation."""
+    with _serve_schema(tmp_path, monkeypatch, status=503) as (main, _, _, _):
+        with pytest.raises(HTTPError) as exc:
+            RDFGenerator(str(main)).serialize()
+        assert exc.value.code == 503
+        exc.value.close()
