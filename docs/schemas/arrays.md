@@ -538,14 +538,15 @@ render_comparison(sch, 'ComplexAnyShapeArray')
 
 ### Support
 
-At release, only pydanticgen supports arrays, but arrays will be implemented gradually for the rest of the generators.
+Arrays were initially supported in pydanticgen and are being implemented across the remaining generators:
 
-| generator                 | representation | anyshape | bounded | parameterized | complex |
-|---------------------------|----------------|----------|---------|---------------|---------|
-| [pydantic](pydanticgen)   | List of Lists  | Y        | Y       | Y             | Y       |
-| [pydantic](pydanticgen)   | Numpydantic    | Y        | Y       | Y             | Y       |
-| [jsonschema](jsonschemagen) | Arrays of Arrays | Y    | Y       | Y             | Y       |
-| ... (the rest of em)      |                |          |         |               |         |
+| generator                   | representation   | anyshape | bounded | parameterized | complex |
+|-----------------------------|------------------|----------|---------|---------------|---------|
+| [pydantic](pydanticgen)     | List of Lists    | Y        | Y       | Y             | Y       |
+| [pydantic](pydanticgen)     | Numpydantic      | Y        | Y       | Y             | Y       |
+| [python](../generators/python) | List of Lists | Y        | Y       | Y             | Y       |
+| [jsonschema](jsonschemagen) | Arrays of Arrays | Y        | Y       | Y             | Y       |
+| ... (the rest of em)        |                  |          |         |               |         |
 
 (array-representations)=
 ### Representations
@@ -554,7 +555,7 @@ Since arrays are unlike other data types in that they usually require some speci
 and many formats don't have a single canonical array type, generators may accommodate multiple array
 representations.
 
-The basic representation supported by the pydantic generator is the "List of lists" style array representation. This can be used without any additional dependencies beyond pydantic.
+The basic representation supported by the Python dataclasses and Pydantic generators is the "List of lists" style array representation, which requires no additional array library dependencies.
 
 Pydanticgen now *also* supports most common array libraries from a single annotation using {mod}`numpydantic` -
 a single array specification generates a single pydantic model, but the numpydantic {class}`numpydantic.NDArray`

@@ -143,6 +143,13 @@ class RDFLibDumper(Dumper):
             # those would raise. This mirrors the original per-value loop, which only
             # touched the schema once it had a value to emit.
             if not vs:
+                if v_or_list is not None and k in slot_name_map:
+                    slot = schemaview.induced_slot(slot_name_map[k].name, cn)
+                    if slot.array is not None and not slot.multivalued:
+                        raise NotImplementedError(
+                            f"RDF serialization of array slots is not yet supported "
+                            f"(slot '{slot.name}' on class '{cn}')"
+                        )
                 continue
             if k in slot_name_map:
                 slot_name = slot_name_map[k].name
@@ -152,6 +159,10 @@ class RDFLibDumper(Dumper):
             slot = schemaview.induced_slot(slot_name, cn)
             if slot.identifier:
                 continue
+            if slot.array is not None:
+                raise NotImplementedError(
+                    f"RDF serialization of array slots is not yet supported (slot '{slot.name}' on class '{cn}')"
+                )
             slot_uri = URIRef(schemaview.get_uri(slot, expand=True))
             if slot.multivalued and slot.list_elements_ordered:
                 # emit an ordered rdf:List (rdf:first/rdf:rest) so element order is part
