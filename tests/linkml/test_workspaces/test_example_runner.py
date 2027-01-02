@@ -136,6 +136,90 @@ def test_example_runner_non_defaults(example_runner):
     assert "Container-002" in md
 
 
+UNION_RANGE_SCHEMA = """
+id: https://example.org/union-ranges
+name: union_ranges
+prefixes:
+  linkml: https://w3id.org/linkml/
+imports:
+  - linkml:types
+classes:
+  TopClass:
+    attributes:
+      attr1:
+        {union}:
+          - range: Class1
+          - range: Class2
+  Class1:
+    attributes:
+      attr2:
+        range: string
+  Class2:
+    attributes:
+      attr2:
+        range: string
+      attr3:
+        range: string
+        required: true
+"""
+
+
+@pytest.mark.parametrize("union", ["exactly_one_of", "any_of"])
+def test_example_runner_union_class_ranges(tmp_path, union):
+    """Values of slots whose range is a union of classes load as the matching class.
+
+    https://github.com/linkml/linkml/issues/2415
+    """
+    schema_path = tmp_path / "schema.yaml"
+    schema_path.write_text(UNION_RANGE_SCHEMA.format(union=union))
+    examples_dir = tmp_path / "examples"
+    examples_dir.mkdir()
+    (examples_dir / "TopClass-001.yaml").write_text("attr1:\n  attr2: somestring\n")
+    output_dir = tmp_path / "output"
+    runner = ExampleRunner(
+        schemaview=SchemaView(str(schema_path)),
+        input_directory=examples_dir,
+        counter_example_input_directory=tmp_path / "counter_examples",
+        output_directory=output_dir,
+    )
+
+    obj = runner._load_from_dict({"attr1": {"attr2": "somestring"}}, target_class="TopClass")
+    assert type(obj.attr1).__name__ == "Class1"
+    assert obj.attr1.attr2 == "somestring"
+
+    runner.process_examples()
+    assert runner.summary.outputs == ["TopClass-001.yaml", "TopClass-001.json", "TopClass-001.ttl"]
+    assert "<https://example.org/union-ranges/Class1>" in (output_dir / "TopClass-001.ttl").read_text()
+
+
+@pytest.mark.parametrize("union", ["exactly_one_of", "any_of"])
+def test_example_runner_multivalued_union_class_ranges(tmp_path, union):
+    """Multivalued unions are not expanded by PythonGenerator.
+
+    Keep the existing load-time failure instead of stringifying dictionaries
+    and failing later when writing RDF.
+    """
+    schema_path = tmp_path / "schema.yaml"
+    schema_path.write_text(
+        UNION_RANGE_SCHEMA.format(union=union).replace("      attr1:\n", "      attr1:\n        multivalued: true\n")
+    )
+    examples_dir = tmp_path / "examples"
+    examples_dir.mkdir()
+    (examples_dir / "TopClass-001.yaml").write_text("attr1:\n  - attr2: somestring\n")
+    output_dir = tmp_path / "output"
+    runner = ExampleRunner(
+        schemaview=SchemaView(str(schema_path)),
+        input_directory=examples_dir,
+        counter_example_input_directory=tmp_path / "counter_examples",
+        output_directory=output_dir,
+    )
+
+    with pytest.raises(ValueError, match="Cannot determine single target class"):
+        runner.process_examples()
+    assert runner.summary.outputs == []
+    assert list(output_dir.iterdir()) == []
+
+
 def test_multi_format_yaml_only_counter_examples_no_warning(example_runner, caplog, tmp_path):
     """Do not warn about missing counter-examples when at least one input format matches."""
     example_runner.input_formats = ["json", "yaml"]
