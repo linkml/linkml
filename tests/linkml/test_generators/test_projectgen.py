@@ -441,3 +441,171 @@ def test_generate_coerces_a_bare_string_for_excludes_and_includes(tmp_path, sche
 
     assert (tmp_path / "out" / "graphql" / "schema.graphql").is_file()
     assert not (tmp_path / "out" / "schema.py").exists()
+
+
+BASE_IMPORTED_SCHEMA = """
+id: https://example.org/base
+name: base
+imports:
+  - linkml:types
+prefixes:
+  linkml: https://w3id.org/linkml/
+default_range: string
+classes:
+  OntologyClass:
+    attributes:
+      id:
+        rank: 1
+      label:
+        rank: 2
+"""
+
+INDIVIDUAL_IMPORTING_SCHEMA = """
+id: https://example.org/individual
+name: individual
+imports:
+  - linkml:types
+  - base
+prefixes:
+  linkml: https://w3id.org/linkml/
+default_range: string
+classes:
+  Individual:
+    attributes:
+      id:
+        identifier: true
+        rank: 1
+      population_descriptors:
+        range: OntologyClass
+        multivalued: true
+        inlined_as_list: true
+        rank: 7
+"""
+
+
+@pytest.fixture
+def imported_schema_pair(tmp_path):
+    """Write a base + importing schema pair to tmp_path and return the importing schema path."""
+    (tmp_path / "base.yaml").write_text(BASE_IMPORTED_SCHEMA, encoding="UTF-8")
+    individual = tmp_path / "individual.yaml"
+    individual.write_text(INDIVIDUAL_IMPORTING_SCHEMA, encoding="UTF-8")
+    return individual
+
+
+def test_projectgen_no_mergeimports_passed_to_proto_constructor(imported_schema_pair, tmp_path):
+    """Regression test for #4307: mergeimports=False must reach generator constructors
+    (such as ProtoGenerator) so imported classes stay in their own file."""
+    out_dir = tmp_path / "out"
+    config = ProjectConfiguration(directory=str(out_dir), mergeimports=False, includes=["proto"])
+
+    ProjectGenerator().generate(str(imported_schema_pair), config)
+
+    base_proto = (out_dir / "protobuf" / "base.proto").read_text(encoding="UTF-8")
+    individual_proto = (out_dir / "protobuf" / "individual.proto").read_text(encoding="UTF-8")
+
+    assert "message OntologyClass {" in base_proto
+    assert 'import "base.proto";' in individual_proto
+    assert "message Individual {" in individual_proto
+    assert "repeated .base.OntologyClass population_descriptors = 7;" in individual_proto
+    assert "message OntologyClass" not in individual_proto
+
+
+def test_cli_no_mergeimports_proto(imported_schema_pair, tmp_path):
+    """gen-project --no-mergeimports --include proto keeps imported classes out of individual.proto."""
+    out_dir = tmp_path / "out"
+
+    result = CliRunner().invoke(
+        projectgen_cli,
+        ["--no-mergeimports", "--include", "proto", "-d", str(out_dir), str(imported_schema_pair)],
+    )
+
+    assert result.exit_code == 0, result.output
+    base_proto = (out_dir / "protobuf" / "base.proto").read_text(encoding="UTF-8")
+    individual_proto = (out_dir / "protobuf" / "individual.proto").read_text(encoding="UTF-8")
+
+    assert "message OntologyClass {" in base_proto
+    assert 'import "base.proto";' in individual_proto
+    assert "message Individual {" in individual_proto
+    assert "repeated .base.OntologyClass population_descriptors = 7;" in individual_proto
+    assert "message OntologyClass" not in individual_proto
+
+
+def test_projectgen_mergeimports_true_inlines_imported_proto_classes(imported_schema_pair, tmp_path):
+    """With mergeimports=True, imported classes are merged into individual.proto and base.proto is not written."""
+    out_dir = tmp_path / "out"
+    config = ProjectConfiguration(directory=str(out_dir), mergeimports=True, includes=["proto"])
+
+    ProjectGenerator().generate(str(imported_schema_pair), config)
+
+    individual_proto = (out_dir / "protobuf" / "individual.proto").read_text(encoding="UTF-8")
+    assert not (out_dir / "protobuf" / "base.proto").exists()
+    assert 'import "base.proto";' not in individual_proto
+    assert "message Individual {" in individual_proto
+    assert "message OntologyClass {" in individual_proto
+
+
+def test_projectgen_per_generator_mergeimports_overrides_project_config(imported_schema_pair, tmp_path):
+    """Explicit generator_args['proto']['mergeimports'] takes precedence over top-level config.mergeimports."""
+    out_dir = tmp_path / "out"
+    config = ProjectConfiguration(
+        directory=str(out_dir),
+        mergeimports=False,
+        includes=["proto"],
+        generator_args={"proto": {"mergeimports": True}},
+    )
+
+    ProjectGenerator().generate(str(imported_schema_pair), config)
+
+    individual_proto = (out_dir / "protobuf" / "individual.proto").read_text(encoding="UTF-8")
+    assert 'import "base.proto";' not in individual_proto
+    assert "message Individual {" in individual_proto
+    assert "message OntologyClass {" in individual_proto
+
+
+def test_projectgen_mergeimports_respects_none_default_and_serialize_only(schema_path, tmp_path, monkeypatch):
+    """When config.mergeimports is None, generators keep their default (True); when a generator
+    marks mergeimports as serialize_only, it is omitted from the constructor call."""
+    captured = {}
+
+    @dataclass
+    class RecordingGenerator(Generator):
+        uses_schemaloader = False
+        requires_metamodel = False
+        valid_formats = ["rec"]
+
+        def serialize(self, **kwargs):
+            captured["init_mergeimports"] = self.mergeimports
+            captured["serialize_mergeimports"] = kwargs.get("mergeimports")
+            return None
+
+    monkeypatch.setitem(
+        projectgen.GEN_MAP,
+        "rec_default",
+        projectgen.GeneratorConfig(RecordingGenerator, "rec/{name}.rec", {}),
+    )
+    monkeypatch.setitem(
+        projectgen.GEN_MAP,
+        "rec_ser_only",
+        projectgen.GeneratorConfig(
+            RecordingGenerator,
+            "rec/{name}.rec",
+            {},
+            serialize_only=frozenset({"mergeimports"}),
+        ),
+    )
+
+    # Case 1: config.mergeimports is None -> constructor keeps Generator's default (True)
+    ProjectGenerator().generate(
+        str(schema_path),
+        ProjectConfiguration(directory=str(tmp_path / "out1"), includes=["rec_default"]),
+    )
+    assert captured["init_mergeimports"] is True
+
+    # Case 2: serialize_only excludes mergeimports from constructor, still passes to serialize()
+    captured.clear()
+    ProjectGenerator().generate(
+        str(schema_path),
+        ProjectConfiguration(directory=str(tmp_path / "out2"), mergeimports=False, includes=["rec_ser_only"]),
+    )
+    assert captured["init_mergeimports"] is True
+    assert captured["serialize_mergeimports"] is False
