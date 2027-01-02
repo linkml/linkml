@@ -5,6 +5,7 @@ from textwrap import dedent
 from unittest.mock import MagicMock, patch
 
 import pytest
+from click.testing import CliRunner
 
 from linkml.generators import markdowndatadictgen as mdd_module
 from linkml.generators.markdowndatadictgen import DiagramRenderer, MarkdownDataDictGen, MarkdownTable, SvgCache
@@ -393,7 +394,7 @@ def test_diagram_legend_is_optional_and_comes_first(input_path):
 
     assert "## Diagram Legend" not in MarkdownDataDictGen(schema).serialize()
 
-    output = MarkdownDataDictGen(schema, erd_legend=True).serialize()
+    output = MarkdownDataDictGen(schema, diagram_legend=True).serialize()
 
     assert output.index("## Diagram Legend") < output.index("## Class Diagram")
     for meaning in ("Exactly one", "Zero or one", "One or more", "Zero or more"):
@@ -408,6 +409,17 @@ def test_diagram_legend_is_optional_and_comes_first(input_path):
     assert "classDiagram\n    direction LR" in output
 
 
+@pytest.mark.parametrize("flag", ["--diagram-legend", "--erd-legend"])
+def test_cli_accepts_both_spellings_of_the_legend_flag(input_path, flag):
+    """The CLI adds the legend for the flag and for its older alias."""
+    schema = str(input_path("connected_components_test.yaml"))
+
+    result = CliRunner().invoke(mdd_module.cli, [schema, flag])
+
+    assert result.exit_code == 0, result.output
+    assert "## Diagram Legend" in result.output
+
+
 def test_diagram_legend_table_shows_the_connector_pictures(input_path, tmp_path):
     """With a Kroki server, each table row shows the picture of its connector."""
     schema = str(input_path("connected_components_test.yaml"))
@@ -418,7 +430,7 @@ def test_diagram_legend_table_shows_the_connector_pictures(input_path, tmp_path)
 
     with patch("urllib.request.urlopen", return_value=mock_response):
         output = MarkdownDataDictGen(
-            schema, erd_legend=True, kroki_server="https://kroki.example", diagram_dir=str(tmp_path)
+            schema, diagram_legend=True, kroki_server="https://kroki.example", diagram_dir=str(tmp_path)
         ).serialize()
 
     for shape, name in (

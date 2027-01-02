@@ -384,7 +384,7 @@ class MarkdownDataDictGen(Generator):
     kroki_server: str | None = None
     diagram_dir: str | None = None
     pretty_format_svg: bool = False
-    erd_legend: bool = False
+    diagram_legend: bool = False
     _diagram_counter: int = 0
 
     schema_classes = set[ClassDefinition]
@@ -443,7 +443,7 @@ class MarkdownDataDictGen(Generator):
         """Generate class and ERD diagrams."""
         items: list[str | None] = []
 
-        if self.erd_legend:
+        if self.diagram_legend:
             items.extend(self._generate_diagram_legend())
 
         # Class Diagram
@@ -1680,9 +1680,12 @@ def pad_heading(text: str) -> str:
     "Makes SVGs more readable but increases file size.",
 )
 @click.option(
-    "--erd-legend",
-    is_flag=True,
+    "--diagram-legend/--no-diagram-legend",
+    # Alias: the first name of the flag stays valid.
+    "--erd-legend/--no-erd-legend",
+    "diagram_legend",
     default=False,
+    show_default=True,
     help="Add a legend that explains the connector shapes of the class diagram and the ERD diagrams",
 )
 @click.version_option(__version__, "-V", "--version")
