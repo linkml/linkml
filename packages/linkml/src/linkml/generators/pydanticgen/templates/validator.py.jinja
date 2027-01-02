@@ -1,3 +1,4 @@
+{% if pattern is not none -%}
 @field_validator('{{name}}')
     def pattern_{{name}}(cls, v):
         pattern=re.compile({{ pattern | pyregex }})
@@ -10,3 +11,22 @@
             err_msg = f"Invalid {{name}} format: {v}"
             raise ValueError(err_msg)
         return v
+{%- endif %}
+{%- if boolean_constraint is not none -%}
+{% if pattern is not none %}{{ "\n\n    " }}{% endif %}@field_validator('{{name}}')
+    def validate_{{name}}_constraints(cls, v):
+        if v is None:
+            return v
+        {% if boolean_constraint_per_element %}
+        _items = v.values() if isinstance(v, dict) else v
+        for _item in _items:
+            if not ({{ boolean_constraint }}):
+                err_msg = f"Value {_item!r} for slot '{{name}}' does not satisfy boolean constraints"
+                raise ValueError(err_msg)
+        {% else %}
+        if not ({{ boolean_constraint }}):
+            err_msg = f"Value {v!r} for slot '{{name}}' does not satisfy boolean constraints"
+            raise ValueError(err_msg)
+        {% endif %}
+        return v
+{%- endif %}
