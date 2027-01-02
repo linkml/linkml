@@ -19,7 +19,7 @@ from rdflib.plugin import plugins as rdflib_plugins
 
 from linkml import METAMODEL_NAMESPACE_NAME
 from linkml._version import __version__
-from linkml.generators.common.annotations import declared_annotation
+from linkml.generators.common.annotations import declared_annotation, metaclasses
 from linkml.utils.deprecation import XSD_ANYURI_AS_IRI_OPTION, deprecation_warning
 from linkml.utils.generator import Generator, shared_arguments
 from linkml.utils.language_tags import LanguageTagResolver
@@ -32,6 +32,7 @@ from linkml_runtime.linkml_model.meta import (
     ClassDefinitionName,
     ClassRule,
     Definition,
+    Element,
     EnumDefinition,
     EnumDefinitionName,
     PermissibleValue,
@@ -527,9 +528,9 @@ class OwlSchemaGenerator(Generator):
         fmt = "turtle" if self.format in ["owl", "ttl"] else self.format
         return canonicalize_rdf_graph(self.graph, output_format=fmt, diff_stable=self.diff_stable)
 
-    def add_metadata(self, e: Definition | PermissibleValue, uri: URIRef) -> None:
+    def add_metadata(self, e: Element | PermissibleValue, uri: URIRef) -> None:
         """
-        Add annotation properties.
+        Add annotation properties and explicit metaclass membership.
 
         Set the profile attribute to the appropriate OWL profile.
         Human-readable string literals are language-tagged when
@@ -544,6 +545,8 @@ class OwlSchemaGenerator(Generator):
         this_sv = self.schemaview
         sn_mappings = msv.slot_name_mappings()
         lang = self._resolve_language(e)
+
+        self._add_instantiates(e, uri)
 
         # iterate through all the assigned metamodel slots
         for metaslot_name, metaslot_value in vars(e).items():
@@ -1336,10 +1339,38 @@ class OwlSchemaGenerator(Generator):
             self.graph.add((slot_uri, RDFS.range, self._enum_uri(slot.range)))
         self._add_super_properties(slot, slot_uri)
 
+    def _add_instantiates(self, element: Element | PermissibleValue, uri: URIRef) -> None:
+        """Assert each ``instantiates`` value as ``rdf:type`` of the emitted resource, not of its data instances.
+
+        The IRI of an instantiated class of the schema is the one the class is emitted with, unless several
+        classes share the ``class_uri`` that the value names. The class is declared, as OWL 2 DL requires for
+        every class a class assertion uses (Structural Specification §5.8.1). Ignored with a warning: a resource
+        in the reserved vocabulary (§2.4), which cannot be an individual, and a value that names no class and is
+        neither a CURIE nor an IRI, which would become a relative IRI.
+        """
+        reserved = tuple(str(ns) for ns in (RDF, RDFS, XSD, OWL))
+        if element.instantiates and str(uri).startswith(reserved):
+            logger.warning(f"Instantiates on {uri}, which is OWL 2 reserved vocabulary, is ignored")
+            return
+        for instantiated in element.instantiates:
+            classes = metaclasses(self.schemaview, instantiated)
+            if len(classes) == 1:
+                metaclass = self._class_uri(classes[0].name)
+            else:
+                metaclass = URIRef(self.schemaview.expand_curie(instantiated))
+            if ":" not in metaclass:
+                logger.warning(f"Instantiates {instantiated!r} on {uri}, which is no class, CURIE or IRI, is ignored")
+                continue
+            self.graph.add((uri, RDF.type, metaclass))
+            if not metaclass.startswith(reserved):
+                self.graph.add((metaclass, RDF.type, OWL.Class))
+
     def add_type(self, typ: TypeDefinition) -> None:
         type_uri = self._type_uri(typ.name)
         if typ.from_schema == "https://w3id.org/linkml/types":
             return
+
+        self._add_instantiates(typ, type_uri)
 
         if self.metaclasses:
             self.graph.add(
@@ -1452,6 +1483,8 @@ class OwlSchemaGenerator(Generator):
                 pv_node = Literal(pv.text)
                 if pv.meaning:
                     logger.warning(f"Meaning on literal {pv.text} in {e.name} is ignored")
+                if pv.instantiates:
+                    logger.warning(f"Instantiates on literal {pv.text} in {e.name} is ignored")
             else:
                 pv_node = self._permissible_value_uri(pv, enum_uri, e)
             pv_uris.append(pv_node)
