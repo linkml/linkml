@@ -1,0 +1,5 @@
+@prefix : <https://example.org/typeRange/float/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+[] a :SomeClass ;
+    :value "1.5"^^xsd:float .

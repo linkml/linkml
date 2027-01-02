@@ -1,0 +1,5 @@
+framework: python
+entries:
+  - suite: ../input/example/catalog/catalog-manifest.yaml
+    test: prefixes/linkmlPredefined
+    reason: gen-python loads schemas with SchemaLoader, which rejects the linkml prefix when it isn't declared

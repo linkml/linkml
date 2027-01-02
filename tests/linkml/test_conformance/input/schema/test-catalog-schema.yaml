@@ -1,0 +1,163 @@
+id: https://w3id.org/linkml/tests/catalog
+name: test-catalog
+title: LinkML test catalog
+description: |-
+  Test fixtures that any LinkML implementation can share: schemas, plus instance data for them in several
+  serialization formats.
+
+  A catalog manifest lists every schema and instance in a catalog folder and says which schema each instance is
+  checked against. All paths are relative to the manifest.
+license: https://creativecommons.org/publicdomain/zero/1.0/
+version: 0.1.0
+
+prefixes:
+  linkml: https://w3id.org/linkml/
+  catalog: https://w3id.org/linkml/tests/catalog/
+default_prefix: catalog
+default_range: string
+
+imports:
+  - linkml:types
+
+classes:
+  Catalog:
+    tree_root: true
+    description: A catalog manifest
+    slots:
+      - title
+      - description
+    attributes:
+      schemas:
+        description: The schemas in the catalog, keyed by name
+        range: Schema
+        multivalued: true
+        inlined: true
+      instances:
+        description: The instances in the catalog, keyed by name
+        range: Instance
+        multivalued: true
+        inlined: true
+
+  Schema:
+    description: A schema in the catalog
+    slots:
+      - name
+      - title
+      - description
+      - category
+      - tags
+      - see_also
+    attributes:
+      path:
+        description: Path to the schema's main file, usually `<name>/schema.yaml`. That file may import others.
+        required: true
+      kind:
+        description: |-
+          Whether implementations must accept the schema, must reject it, or should only use it when a test names it
+        range: SchemaKind
+        required: true
+
+  Instance:
+    description: |-
+      Data to check against one schema, in one or more serialization formats that all hold the same data.
+      Instances can share files, so the same data can be checked against more than one schema.
+    slots:
+      - name
+      - description
+    attributes:
+      schema:
+        description: The schema to check the instance against
+        range: Schema
+        required: true
+      kind:
+        description: Whether the instance conforms to its schema
+        range: InstanceKind
+        required: true
+      target_class:
+        description: The class to check the instance against. If left out, the schema's tree root is used.
+      files:
+        description: The instance's files, one per format, plus any extra files it needs
+        range: InstanceFile
+        multivalued: true
+        inlined_as_list: true
+        required: true
+
+  InstanceFile:
+    description: A file that holds an instance, or extra data the instance needs
+    attributes:
+      path:
+        description: Path to the file
+        required: true
+      format:
+        description: Serialization format of the file
+        range: Format
+        required: true
+      role:
+        description: Role the contents of the file plays
+        ifabsent: FileRole(data)
+        range: FileRole
+
+slots:
+  name:
+    identifier: true
+    description: Unique name of the test fixture. Usually set to the directory name, e.g. `basic`
+  title:
+    description: Human readable name for the fixture
+  description:
+    description: Additional information about the fixture's purpose
+  category:
+    description: The category it is listed under, such as `Core Structure` or `Enumerations`
+  tags:
+    description: The LinkML features it covers, used to pick and group tests
+    multivalued: true
+  see_also:
+    description: Related
+    range: uri
+    multivalued: true
+
+enums:
+  SchemaKind:
+    description: The kinds of catalog schema
+    permissible_values:
+      positive:
+        description: Implementations must accept this schema. Artifact tests run on it, and data tests on its instances.
+      negative:
+        description: Implementations must reject this schema. Only semantics tests use it.
+      opt_in:
+        description: Used only by tests that name it. Tests that run over every schema skip it.
+
+  InstanceKind:
+    description: The kinds of catalog instance
+    permissible_values:
+      positive:
+        description: Conforms to its schema, so validators must accept it
+      negative:
+        description: Does not conform to its schema, so validators must reject it
+
+  Format:
+    description: Serialization formats for instance files
+    permissible_values:
+      json:
+        description: JSON
+      yaml:
+        description: YAML
+      turtle:
+        description: RDF Turtle
+      jsonld:
+        description: JSON-LD
+      csv:
+        description: Comma-separated values, with one table per file
+      tsv:
+        description: Tab-separated values, with one table per file
+
+  FileRole:
+    description: What an instance file holds
+    permissible_values:
+      data:
+        description: The instance itself
+      context:
+        description: Additional information an instance refers to. It is added to the instance before validation.
+        notes:
+          - This is useful for SHACL validation
+      table:
+        description: One more table of an instance that is split over several tables. The table is named after the file.

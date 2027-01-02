@@ -1,0 +1,52 @@
+id: https://w3id.org/linkml/tests/expectations
+name: expectations
+title: LinkML test expectations
+description: |-
+  A standardized way of stating which LinkML features are supported by a generator or engine.
+  It is used in test runners to know which tests to expect to fail or to skip, and may be used to explain
+license: https://creativecommons.org/publicdomain/zero/1.0/
+version: 0.1.0
+
+prefixes:
+  linkml: https://w3id.org/linkml/
+  expectations: https://w3id.org/linkml/tests/expectations/
+default_prefix: expectations
+default_range: string
+
+imports:
+  - linkml:types
+
+classes:
+  Expectations:
+    tree_root: true
+    description: The expectations for one generator or engine
+    attributes:
+      framework:
+        description: |-
+          The generator or engine these expectations are for, using the name its test runner puts in test ids, such
+          as `pydantic` or `schemaview`
+        required: true
+      entries:
+        description: The individual entries of a
+        range: Expectation
+        multivalued: true
+        inlined_as_list: true
+
+  Expectation:
+    description: How the tests matched by this entry behave in the framework
+    attributes:
+      suite:
+        description: |-
+          Path to the manifest that holds the matching tests, relative to this file: a semantics manifest, or a
+          catalog manifest for artifact and data tests, which are named after the catalog schema or instance they take.
+        required: true
+      test:
+        description: Name of the test in the manifest. Allows a '*' glob
+        required: true
+      reason:
+        description: Human readable description of why this test is not run.
+        required: true
+      see_also:
+        description: Additional resources about the reason this test was not run, usually an issue link.
+        range: uri
+        multivalued: true

@@ -1,0 +1,5 @@
+framework: pydantic
+entries:
+  - suite: ../input/example/catalog/catalog-manifest.yaml
+    test: typeRange/float/negative/numericString
+    reason: Pydantic converts the numeric string "1.5" to a float

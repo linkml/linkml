@@ -1,0 +1,10 @@
+framework: schemaloader
+entries:
+  - suite: ../input/example/example-semantics-test.yaml
+    test: linkml_prefix_predefined
+    reason: SchemaLoader rejects schemas that use the linkml prefix without declaring it
+
+  - suite: ../input/example/example-semantics-test.yaml
+    test: slot_to_slot_rank_inherited
+    reason: SchemaLoader does not inherit rank from an is_a parent slot
+    see_also: [https://github.com/linkml/linkml/issues/3808]
