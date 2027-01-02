@@ -3,7 +3,7 @@
 from typing import ClassVar
 
 from jinja2 import Environment, PackageLoader
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, computed_field, field_validator
 
 from linkml.generators.common.template import (
     TemplateModel,
@@ -163,6 +163,12 @@ class CppModule(CppTemplateModel):
     includes: Includes = Includes()
     enums: dict[str, CppEnum] = Field(default_factory=dict)
     structs: dict[str, CppStruct] = Field(default_factory=dict)
+
+    @computed_field
+    @property
+    def declarations(self) -> list[str]:
+        """Struct names needed before recursively rendering definitions to strings."""
+        return [s.name for s in self.structs.values() if not s.is_type_alias]
 
     @field_validator("includes", mode="after")
     @classmethod
