@@ -1,5 +1,4 @@
 import importlib.util
-import logging
 import os
 from collections.abc import Iterable, Iterator
 from copy import deepcopy
@@ -193,7 +192,6 @@ class DocGenerator(Generator):
         if self.example_directory:
             self.example_runner = ExampleRunner(input_directory=Path(self.example_directory))
         super().__post_init__()
-        self.logger = logging.getLogger(__name__)
         # Forward importmap/base_dir; the call to ``super().__post_init__``
         # above built a ``self.schemaview`` with these honoured, and this
         # overwrite must not drop them or URI-style imports resolved via

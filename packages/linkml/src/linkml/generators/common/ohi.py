@@ -141,7 +141,9 @@ class OhiBackedGenerator(GeneratorBase, metaclass=ABCMeta):
     """Size of the source file in bytes."""
 
     logger: logging.Logger | None = None
-    """Logger to use for logging messages."""
+    """Logger to use for logging messages. Without one, each generator class logs through a child
+    of this module's logger, named after the class, so that :attr:`log_level` applies to that
+    class only."""
 
     verbose: bool | None = None
     """Verbosity."""
@@ -167,9 +169,7 @@ class OhiBackedGenerator(GeneratorBase, metaclass=ABCMeta):
     _ohi_schema: Any = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
-        if not self.logger:
-            self.logger = logger
-        self._init_common()
+        self._init_common(logger)
         if not isinstance(self.schema, str | Path):
             raise TypeError(
                 f"{type(self).__name__} needs a path to a schema file, or the schema as YAML "

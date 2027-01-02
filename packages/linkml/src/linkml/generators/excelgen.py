@@ -1,5 +1,4 @@
 import hashlib
-import logging
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,7 +26,6 @@ class ExcelGenerator(Generator):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        self.logger = logging.getLogger(__name__)
         # Forward importmap/base_dir; the call to ``super().__post_init__``
         # above built a ``self.schemaview`` with these honoured, and this
         # overwrite must not drop them or URI-style imports resolved via

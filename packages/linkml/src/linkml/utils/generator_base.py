@@ -22,7 +22,7 @@ class GeneratorBase(metaclass=abc.ABCMeta):
     Subclasses must:
 
     - declare a dataclass field for :attr:`schema` and for every option they honor,
-    - call :meth:`_init_common` from ``__post_init__``,
+    - call :meth:`_init_common` from ``__post_init__``, passing their module's logger,
     - implement :meth:`serialize`.
     """
 
@@ -98,11 +98,20 @@ class GeneratorBase(metaclass=abc.ABCMeta):
     stacktrace: bool
     """True means print stack trace, false just error message."""
 
-    def _init_common(self) -> None:
+    def _init_common(self, module_logger: logging.Logger) -> None:
         """Apply the common options that do not depend on a specific LinkML implementation.
 
+        :param module_logger: the calling module's logger. Without a :attr:`logger`, the generator
+            logs through a child of it, named after the generator's class.
         :raises ValueError: if :attr:`format` is not one of :attr:`valid_formats`.
         """
+        if not self.logger:
+            # A level set on the module's logger would apply to every generator that uses it, and
+            # to the module's own messages, for the rest of the process.
+            self.logger = module_logger.getChild(type(self).__name__)
+            # The command line passes log_level=None and leaves the level to the logging
+            # configuration, so clear any level that an earlier generator of this class set.
+            self.logger.setLevel(logging.NOTSET)
         if self.log_level is not None:
             self.logger.setLevel(self.log_level)
         if self.format is None:
