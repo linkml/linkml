@@ -978,11 +978,12 @@ class SchemaLoader:
                 new_slot.range = self.schema.default_range
             # copy base slot metalsot values across, except where already
             # populated/overridden, OR where propagation to induced slots is
-            # forbidden (inverses)
+            # forbidden (inverses), OR where it says which schema the base slot
+            # is from (imported_from): the new slot belongs to cls
             if base_slot is not None:
                 for metaslot_name in base_slot.__dict__.keys():
                     current_val = getattr(new_slot, metaslot_name)
-                    if not current_val and metaslot_name not in ["inverse"]:
+                    if not current_val and metaslot_name not in ["inverse", "imported_from"]:
                         new_val = deepcopy(getattr(base_slot, metaslot_name))
                         if new_val:
                             setattr(new_slot, metaslot_name, new_val)
