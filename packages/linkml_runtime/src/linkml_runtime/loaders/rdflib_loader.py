@@ -380,6 +380,11 @@ class RDFLibLoader(Loader):
         :param kwargs: additional arguments passed to from_rdf_graph
         :return: Instance of target_class
         """
+        # LinkML names Turtle data "ttl" or "rdf" in places (e.g. file
+        # suffixes and the converter's --input-format), but rdflib has no
+        # parser registered under those names in all versions.
+        if fmt is not None and fmt.lower() in ("ttl", "rdf"):
+            fmt = "turtle"
         if isinstance(source, Graph):
             g = source
         else:

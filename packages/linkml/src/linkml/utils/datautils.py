@@ -21,6 +21,7 @@ dumpers_loaders = {
 
 aliases = {
     "rdf": "ttl",
+    "turtle": "ttl",
     "jsonld": "json-ld",
 }
 
