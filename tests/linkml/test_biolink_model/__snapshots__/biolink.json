@@ -35995,6 +35995,7 @@
   "@context": [
     "https://w3id.org/linkml/meta.context.jsonld",
     {
+      "@version": 1.1,
       "xsd": "http://www.w3.org/2001/XMLSchema#",
       "AGRKB": "https://www.alliancegenome.org/",
       "APO": {
@@ -38523,7 +38524,17 @@
         "@id": "CaseToPhenotypicFeatureAssociation"
       },
       "CausalGeneToDiseaseAssociation": {
-        "@id": "CausalGeneToDiseaseAssociation"
+        "@id": "CausalGeneToDiseaseAssociation",
+        "@context": {
+          "subject_aspect_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/subject_aspect_qualifier"
+          }
+        }
       },
       "Cell": {
         "@id": "Cell"
@@ -38549,17 +38560,73 @@
       "ChemicalAffectsGeneAssociation": {
         "@id": "ChemicalAffectsGeneAssociation",
         "@context": {
+          "subject_form_or_variant_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/subject_form_or_variant_qualifier"
+          },
+          "subject_part_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/subject_part_qualifier"
+          },
+          "subject_derivative_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/subject_derivative_qualifier"
+          },
+          "subject_aspect_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/subject_aspect_qualifier"
+          },
           "subject_context_qualifier": {
-            "@id": "subject_context_qualifier",
-            "@type": "@id"
+            "@type": "@id",
+            "@id": "https://w3id.org/biolink/vocab/subject_context_qualifier"
+          },
+          "object_form_or_variant_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/object_form_or_variant_qualifier"
+          },
+          "object_part_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/object_part_qualifier"
+          },
+          "object_aspect_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/object_aspect_qualifier"
           },
           "object_context_qualifier": {
-            "@id": "object_context_qualifier",
-            "@type": "@id"
+            "@type": "@id",
+            "@id": "https://w3id.org/biolink/vocab/object_context_qualifier"
           },
           "anatomical_context_qualifier": {
-            "@id": "anatomical_context_qualifier",
-            "@type": "@id"
+            "@type": "@id",
+            "@id": "https://w3id.org/biolink/vocab/anatomical_context_qualifier"
           }
         }
       },
@@ -38587,17 +38654,57 @@
       "ChemicalGeneInteractionAssociation": {
         "@id": "ChemicalGeneInteractionAssociation",
         "@context": {
+          "subject_form_or_variant_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/subject_form_or_variant_qualifier"
+          },
+          "subject_part_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/subject_part_qualifier"
+          },
+          "subject_derivative_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/subject_derivative_qualifier"
+          },
           "subject_context_qualifier": {
-            "@id": "subject_context_qualifier",
-            "@type": "@id"
+            "@type": "@id",
+            "@id": "https://w3id.org/biolink/vocab/subject_context_qualifier"
+          },
+          "object_form_or_variant_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/object_form_or_variant_qualifier"
+          },
+          "object_part_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/object_part_qualifier"
           },
           "object_context_qualifier": {
-            "@id": "object_context_qualifier",
-            "@type": "@id"
+            "@type": "@id",
+            "@id": "https://w3id.org/biolink/vocab/object_context_qualifier"
           },
           "anatomical_context_qualifier": {
-            "@id": "anatomical_context_qualifier",
-            "@type": "@id"
+            "@type": "@id",
+            "@id": "https://w3id.org/biolink/vocab/anatomical_context_qualifier"
           }
         }
       },
@@ -38683,7 +38790,17 @@
         "@id": "ContributorAssociation"
       },
       "CorrelatedGeneToDiseaseAssociation": {
-        "@id": "CorrelatedGeneToDiseaseAssociation"
+        "@id": "CorrelatedGeneToDiseaseAssociation",
+        "@context": {
+          "subject_aspect_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/subject_aspect_qualifier"
+          }
+        }
       },
       "Dataset": {
         "@id": "Dataset"
@@ -38754,8 +38871,21 @@
       "DruggableGeneToDiseaseAssociation": {
         "@id": "DruggableGeneToDiseaseAssociation",
         "@context": {
+          "subject_aspect_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/subject_aspect_qualifier"
+          },
           "has_evidence": {
-            "@id": "has_evidence"
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/has_evidence"
           }
         }
       },
@@ -38852,22 +38982,88 @@
       "GeneAffectsChemicalAssociation": {
         "@id": "GeneAffectsChemicalAssociation",
         "@context": {
+          "subject_form_or_variant_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/subject_form_or_variant_qualifier"
+          },
+          "subject_part_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/subject_part_qualifier"
+          },
+          "subject_aspect_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/subject_aspect_qualifier"
+          },
           "subject_context_qualifier": {
-            "@id": "subject_context_qualifier",
-            "@type": "@id"
+            "@type": "@id",
+            "@id": "https://w3id.org/biolink/vocab/subject_context_qualifier"
+          },
+          "object_form_or_variant_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/object_form_or_variant_qualifier"
+          },
+          "object_part_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/object_part_qualifier"
+          },
+          "object_aspect_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/object_aspect_qualifier"
           },
           "object_context_qualifier": {
-            "@id": "object_context_qualifier",
-            "@type": "@id"
+            "@type": "@id",
+            "@id": "https://w3id.org/biolink/vocab/object_context_qualifier"
+          },
+          "object_derivative_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/object_derivative_qualifier"
           },
           "anatomical_context_qualifier": {
-            "@id": "anatomical_context_qualifier",
-            "@type": "@id"
+            "@type": "@id",
+            "@id": "https://w3id.org/biolink/vocab/anatomical_context_qualifier"
           }
         }
       },
       "GeneAsAModelOfDiseaseAssociation": {
-        "@id": "GeneAsAModelOfDiseaseAssociation"
+        "@id": "GeneAsAModelOfDiseaseAssociation",
+        "@context": {
+          "subject_aspect_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/subject_aspect_qualifier"
+          }
+        }
       },
       "GeneExpressionMixin": {
         "@id": "GeneExpressionMixin"
@@ -38879,7 +39075,17 @@
         "@id": "GeneGroupingMixin"
       },
       "GeneHasVariantThatContributesToDiseaseAssociation": {
-        "@id": "GeneHasVariantThatContributesToDiseaseAssociation"
+        "@id": "GeneHasVariantThatContributesToDiseaseAssociation",
+        "@context": {
+          "subject_aspect_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/subject_aspect_qualifier"
+          }
+        }
       },
       "GeneOrGeneProduct": {
         "@id": "GeneOrGeneProduct"
@@ -38891,13 +39097,43 @@
         "@id": "GeneProductMixin"
       },
       "GeneRegulatesGeneAssociation": {
-        "@id": "GeneRegulatesGeneAssociation"
+        "@id": "GeneRegulatesGeneAssociation",
+        "@context": {
+          "object_aspect_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/object_aspect_qualifier"
+          }
+        }
       },
       "GeneToDiseaseAssociation": {
-        "@id": "GeneToDiseaseAssociation"
+        "@id": "GeneToDiseaseAssociation",
+        "@context": {
+          "subject_aspect_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/subject_aspect_qualifier"
+          }
+        }
       },
       "GeneToDiseaseOrPhenotypicFeatureAssociation": {
-        "@id": "GeneToDiseaseOrPhenotypicFeatureAssociation"
+        "@id": "GeneToDiseaseOrPhenotypicFeatureAssociation",
+        "@context": {
+          "subject_aspect_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/subject_aspect_qualifier"
+          }
+        }
       },
       "GeneToEntityAssociationMixin": {
         "@id": "GeneToEntityAssociationMixin"
@@ -38927,7 +39163,17 @@
         "@id": "GeneToPathwayAssociation"
       },
       "GeneToPhenotypicFeatureAssociation": {
-        "@id": "GeneToPhenotypicFeatureAssociation"
+        "@id": "GeneToPhenotypicFeatureAssociation",
+        "@context": {
+          "subject_aspect_qualifier": {
+            "@context": {
+              "text": "skos:notation",
+              "description": "skos:prefLabel",
+              "meaning": "@id"
+            },
+            "@id": "https://w3id.org/biolink/vocab/subject_aspect_qualifier"
+          }
+        }
       },
       "GeneticInheritance": {
         "@id": "GeneticInheritance"
@@ -39086,12 +39332,12 @@
         "@id": "NamedThingAssociatedWithLikelihoodOfNamedThingAssociation",
         "@context": {
           "subject_context_qualifier": {
-            "@id": "subject_context_qualifier",
-            "@type": "@id"
+            "@type": "@id",
+            "@id": "https://w3id.org/biolink/vocab/subject_context_qualifier"
           },
           "object_context_qualifier": {
-            "@id": "object_context_qualifier",
-            "@type": "@id"
+            "@type": "@id",
+            "@id": "https://w3id.org/biolink/vocab/object_context_qualifier"
           }
         }
       },
