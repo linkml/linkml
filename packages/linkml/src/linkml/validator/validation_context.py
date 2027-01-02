@@ -56,10 +56,19 @@ _ROOT_METADATA_KEYS: tuple = ("$schema", "$id", "metamodel_version", "version", 
 class ValidationContext:
     """Provides state that may be shared between validation plugins"""
 
-    def __init__(self, schema: SchemaDefinition, target_class: str | None = None) -> None:
+    def __init__(
+        self,
+        schema: SchemaDefinition,
+        target_class: str | None = None,
+        *,
+        cache_schema: SchemaDefinition | None = None,
+    ) -> None:
         # Since SchemaDefinition is not hashable, to make caching simpler we store the schema
         # in a "private" property and assume it never changes.
         self._schema = schema
+        # A Validator copies a caller's schema to avoid mutating it. Key the
+        # generated artifacts by the original object, not the private copy.
+        self._cache_schema = schema if cache_schema is None else cache_schema
         self._schema_view = SchemaView(self._schema)
         self._target_class = self._get_target_class(target_class)
 
@@ -84,7 +93,7 @@ class ValidationContext:
                 json_schema = json.load(json_schema_file)
         else:
             not_closed = not closed
-            cache_key = _make_cache_key(self._schema, include_range_class_descendants)
+            cache_key = _make_cache_key(self._cache_schema, include_range_class_descendants)
 
             if cache_key not in _json_schema_cache:
                 # First call: generate and cache entire schema (full generation cost)
@@ -98,7 +107,7 @@ class ValidationContext:
                 json_schema = jsonschema_gen.generate()
                 _json_schema_cache[cache_key] = json_schema
                 # Pin the schema so id() cannot be recycled while this entry exists.
-                _schema_pins[cache_key] = self._schema
+                _schema_pins[cache_key] = self._cache_schema
                 while len(_json_schema_cache) > _JSON_SCHEMA_CACHE_MAXSIZE:
                     evicted_key, _ = _json_schema_cache.popitem(last=False)
                     _schema_pins.pop(evicted_key, None)
