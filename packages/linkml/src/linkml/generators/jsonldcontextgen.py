@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Any
 
 import click
-from jsonasobj2 import JsonObj, as_json
 from rdflib import SKOS, XSD, Namespace
 
 from linkml._version import __version__
@@ -18,6 +17,7 @@ from linkml.utils.deprecation import XSD_ANYURI_AS_IRI_OPTION, deprecated_fields
 from linkml.utils.generator import Generator, shared_arguments
 from linkml_runtime.linkml_model.meta import ClassDefinition, EnumDefinition, SlotDefinition
 from linkml_runtime.utils.formatutils import camelcase, underscore
+from linkml_runtime.utils.jsonasobj2 import JsonObj, as_json
 from linkml_runtime.utils.rdf_terms import type_term
 from linkml_runtime.utils.schemaview import SchemaView
 
