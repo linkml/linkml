@@ -2287,7 +2287,7 @@ def test_preconditions(framework, s1, s2, is_valid):
             {SLOT_S2: {"minimum_value": 10}},
             "None-1",
             {SLOT_S2: 1},
-            True,
+            False,
         ),
         (
             "no_postconditions",
