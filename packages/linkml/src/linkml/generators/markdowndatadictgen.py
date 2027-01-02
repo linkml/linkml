@@ -467,7 +467,8 @@ class MarkdownDataDictGen(Generator):
         items.append(
             self.para(
                 "An ERD line runs from the class that owns a slot to the class that is the range of the slot. "
-                "The label is the slot name. The owner end is always exactly one. "
+                "The label is the slot name. The shape at the owner end is fixed: it is always two bars "
+                "and says nothing about the schema. "
                 "The shape at the range end shows the cardinality of the slot."
             )
         )
@@ -483,7 +484,6 @@ class MarkdownDataDictGen(Generator):
         items.append(MarkdownTable(rows).get_markdown() + "\n")
         items.append(
             self.para(
-                "A many-to-many link appears as two one-to-many lines that meet at an association class. "
                 "In the class diagram, a solid line with a hollow triangle joins a parent class to a class "
                 "that inherits from it (`is_a`). A dashed arrow joins a class to a mixin that it uses."
             )
