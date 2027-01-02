@@ -516,7 +516,14 @@ class JsonSchemaGenerator(Generator, LifecycleMixin):
         classes = self.schemaview.all_classes().values()
         if self.top_class:
             return next((c for c in classes if self._names_match(self.top_class, c.name)), None)
-        return next((c for c in classes if c.tree_root), None)
+        roots = [c for c in classes if c.tree_root]
+        if len(roots) > 1:
+            ignored = ", ".join(repr(c.name) for c in roots[1:])
+            logger.warning(
+                f"Multiple tree_root classes; using {roots[0].name!r} and ignoring {ignored}. "
+                "Use --top-class to choose another."
+            )
+        return roots[0] if roots else None
 
     def _is_root_class(self, cls: ClassDefinition) -> bool:
         """Whether *cls* is the class the root of the document instantiates.
